@@ -1,0 +1,118 @@
+{
+  "world": {
+    "min_x": -1200.0,
+    "max_x": 1200.0,
+    "ground_y": 540.0,
+    "left_portal_x": -1100.0,
+    "right_portal_x": 1100.0
+  },
+  "king": {
+    "speed": 260.0,
+    "start_coins": 8,
+    "max_coins": 20,
+    "coin_pickup_radius": 44.0,
+    "hit_invuln_sec": 1.0
+  },
+  "cycle": {
+    "day_duration_sec": 120.0,
+    "dusk_warning_sec": 10.0,
+    "night_duration_sec": 90.0
+  },
+  "costs": {
+    "recruit_vagrant": 1,
+    "tool_bow": 2,
+    "tool_hammer": 3,
+    "tool_scythe": 2,
+    "farm_plot": 3,
+    "wall_tier_1": 1,
+    "wall_tier_2": 3,
+    "wall_tier_3": 6,
+    "tower_tier_1": 3,
+    "hidden_tree_cost": 3,
+    "peddler_bundle": 3,
+    "promote_officer": 4,
+    "mount_haetae": 4
+  },
+  "portals": {
+    "hp": 60.0,
+    "counter_wave_count": 3
+  },
+  "mounts": {
+    "stable_x": -150.0,
+    "horse": {
+      "label": "기본 말",
+      "speed": 260.0,
+      "max_stamina": 100.0,
+      "special": "질주",
+      "unlock_cost": 0
+    },
+    "haetae": {
+      "label": "해태",
+      "speed": 310.0,
+      "max_stamina": 130.0,
+      "special": "화염 포효",
+      "special_damage": 2.0,
+      "special_range": 200.0,
+      "unlock_cost": 4
+    }
+  },
+  "officer": {
+    "post_x": 150.0,
+    "attack_damage": 3.0,
+    "attack_range": 180.0,
+    "attack_cooldown_sec": 0.9,
+    "speed": 135.0
+  },
+  "peddler": {
+    "x": 520.0,
+    "cost": 3,
+    "daily_limit": 3,
+    "cooldown_sec": 15.0,
+    "in_game_coins_only": true,
+    "loot_table": [
+      {"id": "dud_dokkaebi", "label": "꽝(도깨비 출현)", "weight": 20, "coin_value": 0},
+      {"id": "small_coins", "label": "동전 주머니(+2)", "weight": 35, "coin_value": 2},
+      {"id": "big_coins", "label": "엽전 꾸러미(+4)", "weight": 30, "coin_value": 4},
+      {"id": "talisman", "label": "보호 부적 1장(가치 3)", "weight": 10, "coin_value": 3},
+      {"id": "jackpot_coins", "label": "황금 보따리(+5)", "weight": 5, "coin_value": 5}
+    ]
+  },
+  "walls": {
+    "hp_by_tier": [0, 30, 70, 140],
+    "repair_per_sec": 4.0
+  },
+  "units": {
+    "peasant_speed": 115.0,
+    "rabbit_income": 1,
+    "rabbit_hp": 1.5,
+    "deer_income": 3,
+    "deer_hp": 3.0,
+    "archer_hunt_income": 1,
+    "archer_hunt_interval_sec": 6.0,
+    "archer_attack_damage": 1.5,
+    "archer_attack_range": 220.0,
+    "archer_attack_cooldown_sec": 1.1,
+    "farmer_income": 1,
+    "farmer_interval_sec": 20.0
+  },
+  "general": {
+    "name": "궁장",
+    "speed": 185.0,
+    "attack_damage": 2.5,
+    "attack_range": 260.0,
+    "attack_cooldown_sec": 0.9,
+    "impulse_warn_sec": 2.0,
+    "impulse_chase_sec": 4.0
+  },
+  "dokkaebi": {
+    "base_hp": 3,
+    "hp_per_day": 0,
+    "speed_ratio_to_king": 0.6,
+    "speed": 156.0,
+    "attack_damage": 6,
+    "attack_cooldown_sec": 1.1,
+    "base_wave_count": 2,
+    "wave_growth_per_day": 2,
+    "wave_cap": 20
+  }
+}
