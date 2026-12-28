@@ -75,6 +75,8 @@ var ripple_timer := 0.0
 var ripple_world_pos := Vector2.ZERO
 var ripple_dir := 0.0
 var drop_fx_list: Array[Dictionary] = []
+var drop_btn_held := false
+var drop_hold_timer := 0.0
 var has_moved_once := false
 var has_dropped_once := false
 var anim_time := 0.0
@@ -116,6 +118,8 @@ var status_label: Label
 var banner_label: Label
 var guide_label: Label
 var btn_drop: Button
+var coin_count_label: Label
+var pouch_bar: ProgressBar
 
 
 func _ready() -> void:
@@ -338,7 +342,52 @@ func _setup_camera_and_hud() -> void:
 	banner_label.add_theme_constant_override("outline_size", 4)
 	hud_layer.add_child(banner_label)
 
-	# Large thumb-friendly Yeopjeon drop button at BOTTOM-RIGHT
+	# Prominent Top-Right Yeopjeon Counter + Pouch Fill Bar (designed for seq 49 compatibility)
+	var coin_bg := Panel.new()
+	coin_bg.anchor_left = 1.0
+	coin_bg.anchor_right = 1.0
+	coin_bg.offset_left = -210
+	coin_bg.offset_right = -16
+	coin_bg.offset_top = 12
+	coin_bg.offset_bottom = 86
+	var csb := StyleBoxFlat.new()
+	csb.bg_color = Color(0.10, 0.09, 0.06, 0.85)
+	csb.border_width_left = 2
+	csb.border_width_right = 2
+	csb.border_width_top = 2
+	csb.border_width_bottom = 2
+	csb.border_color = Color(0.95, 0.78, 0.28)
+	csb.corner_radius_top_left = 12
+	csb.corner_radius_top_right = 12
+	csb.corner_radius_bottom_left = 12
+	csb.corner_radius_bottom_right = 12
+	coin_bg.add_theme_stylebox_override("panel", csb)
+	hud_layer.add_child(coin_bg)
+
+	var coin_icon := TextureRect.new()
+	coin_icon.texture = _create_yeopjeon_icon_texture()
+	coin_icon.position = Vector2(14, 12)
+	coin_icon.size = Vector2(30, 30)
+	coin_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	coin_bg.add_child(coin_icon)
+
+	coin_count_label = Label.new()
+	coin_count_label.position = Vector2(52, 8)
+	coin_count_label.size = Vector2(130, 36)
+	coin_count_label.add_theme_font_override("font", KOREAN_FONT)
+	coin_count_label.add_theme_font_size_override("font_size", 28)
+	coin_count_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.36))
+	coin_bg.add_child(coin_count_label)
+
+	pouch_bar = ProgressBar.new()
+	pouch_bar.position = Vector2(14, 48)
+	pouch_bar.size = Vector2(166, 16)
+	pouch_bar.min_value = 0
+	pouch_bar.max_value = king_max_coins
+	pouch_bar.show_percentage = false
+	coin_bg.add_child(pouch_bar)
+
+	# Large thumb-friendly Yeopjeon drop button at BOTTOM-RIGHT (supports HOLD to drop one-by-one)
 	btn_drop = Button.new()
 	btn_drop.text = " 엽전 떨어뜨리기"
 	btn_drop.icon = _create_yeopjeon_icon_texture()
@@ -370,7 +419,15 @@ func _setup_camera_and_hud() -> void:
 	btn_drop.add_theme_stylebox_override("pressed", sb_press)
 	btn_drop.add_theme_stylebox_override("hover", sb_press)
 
-	btn_drop.pressed.connect(drop_coin)
+	btn_drop.button_down.connect(func() -> void:
+		drop_btn_held = true
+		drop_hold_timer = 0.28
+		drop_coin()
+	)
+	btn_drop.button_up.connect(func() -> void:
+		drop_btn_held = false
+		drop_hold_timer = 0.0
+	)
 	hud_layer.add_child(btn_drop)
 
 
@@ -473,6 +530,11 @@ func step_simulation(delta: float) -> void:
 		tap_nudge_timer = maxf(0.0, tap_nudge_timer - delta)
 	if ripple_timer > 0.0:
 		ripple_timer = maxf(0.0, ripple_timer - delta)
+	if drop_btn_held:
+		drop_hold_timer -= delta
+		if drop_hold_timer <= 0.0:
+			drop_hold_timer = 0.28
+			drop_coin()
 
 	for i in range(drop_fx_list.size() - 1, -1, -1):
 		drop_fx_list[i]["age"] = float(drop_fx_list[i]["age"]) + delta
@@ -1274,6 +1336,12 @@ func _update_hud() -> void:
 	if hud_label == null:
 		return
 	hud_label.text = get_hud_summary_text()
+	if coin_count_label != null:
+		coin_count_label.text = "x %d" % king_coins
+	if pouch_bar != null:
+		pouch_bar.max_value = king_max_coins
+		pouch_bar.value = king_coins
+		pouch_bar.modulate = Color(1.0, 0.45, 0.35) if king_coins >= king_max_coins else Color(0.95, 0.80, 0.32)
 	if is_game_over:
 		status_label.text = "패배: %s" % game_over_reason
 	else:
@@ -1288,9 +1356,9 @@ func _update_hud() -> void:
 		]
 	if guide_label != null:
 		if not has_moved_once:
-			guide_label.text = "목표: 해가 지기 전에 성벽을 쌓고 백성을 모으세요\n조작: 왕 기준 좌우 아무 곳이나 눌러 이동 · 오른쪽 아래 버튼으로 엽전 떨어뜨리기"
+			guide_label.text = "목표: 해가 지기 전에 성벽을 쌓고 백성을 모으세요\n조작: 왕 기준 좌우 아무 곳이나 눌러 이동 · 지점 앞에서 버튼 홀드로 엽전 투입"
 		elif not has_dropped_once:
-			guide_label.text = "잘했어요! 방랑자·상점·흙더미 앞에서 '엽전 떨어뜨리기' 버튼을 눌러 보세요"
+			guide_label.text = "지점 앞에서 오른쪽 아래 버튼을 누르고 있으면 엽전이 하나씩 떨어집니다"
 		else:
 			guide_label.text = ""
 	if banner_label != null:
@@ -1320,6 +1388,25 @@ func _draw_yeopjeon(pos: Vector2, r: float = 8.0) -> void:
 	draw_circle(pos, r - 1.5, Color(0.96, 0.78, 0.22))
 	var hs := maxf(2.0, r * 0.5)
 	draw_rect(Rect2(pos.x - hs * 0.5, pos.y - hs * 0.5, hs, hs), Color(0.22, 0.16, 0.10))
+
+
+func _draw_cost_pips(x: float, y: float, paid: int, total: int) -> void:
+	if total <= 0:
+		return
+	var need := maxi(0, total - paid)
+	var affordable := (king_coins >= need)
+	var spacing := 14.0
+	var start_x := x - float(total - 1) * spacing * 0.5
+	for i in range(total):
+		var px := start_x + float(i) * spacing
+		if i < paid:
+			_draw_yeopjeon(Vector2(px, y), 6.0)
+		else:
+			var ring_col := Color(0.96, 0.84, 0.32) if affordable else Color(0.96, 0.36, 0.36)
+			draw_arc(Vector2(px, y), 5.5, 0.0, TAU, 12, ring_col, 2.0)
+	if paid > 0 or absf(king_x - x) < 160.0:
+		var prog_col := Color(1.0, 0.94, 0.55) if affordable else Color(1.0, 0.45, 0.45)
+		_draw_nameplate(x, y - 10, "%d/%d" % [paid, total], prog_col)
 
 
 func _draw() -> void:
@@ -1419,16 +1506,19 @@ func _draw() -> void:
 		draw_circle(Vector2(tx - 24, ground_y - 120 + sin(anim_time * 3.0) * 6.0), 4, Color(0.65, 1.0, 0.65))
 		draw_circle(Vector2(tx + 26, ground_y - 106 + cos(anim_time * 2.7) * 6.0), 4, Color(0.65, 1.0, 0.65))
 	_draw_nameplate(tx, ground_y - 164, "고목(완료)" if hidden_tree.get("opened", false) else "고목(3)", Color(0.72, 1.0, 0.78))
+	if not hidden_tree.get("opened", false):
+		_draw_cost_pips(tx, ground_y - 194, int(hidden_tree["coins"]), int(hidden_tree["cost"]))
 
-	# 5. Shops (기와 가판대)
+	# 5. Shops (기와 가판대) + cost/progress pips
 	for s in shops:
 		var sx := float(s["x"])
 		draw_rect(Rect2(sx - 24, ground_y - 44, 48, 44), Color(0.62, 0.48, 0.32))
 		draw_rect(Rect2(sx - 28, ground_y - 52, 56, 10), Color(0.24, 0.26, 0.30))
 		draw_rect(Rect2(sx - 20, ground_y - 60, 40, 10), Color(0.28, 0.30, 0.34))
 		_draw_nameplate(sx, ground_y - 66, str(s["label"]), Color(1.0, 0.94, 0.76))
+		_draw_cost_pips(sx, ground_y - 96, int(s["stock"]), int(s["cost"]))
 
-	# 6. Farmlands (논)
+	# 6. Farmlands (논) + cost/progress pips
 	for fp in farm_plots:
 		var fx := float(fp["x"])
 		var built := bool(fp.get("built", false))
@@ -1437,8 +1527,10 @@ func _draw() -> void:
 			for gx in range(-26, 28, 12):
 				draw_rect(Rect2(fx + gx, ground_y - 20, 4, 14), Color(0.48, 0.78, 0.28))
 		_draw_nameplate(fx, ground_y - 26, "논(수확)" if built else "논(3)", Color(0.76, 0.96, 0.56))
+		if not built:
+			_draw_cost_pips(fx, ground_y - 56, int(fp["coins"]), int(balance.get_value("costs", "farm_plot", 3)))
 
-	# 7. Walls (흙더미 -> 목책 -> 석벽)
+	# 7. Walls (흙더미 -> 목책 -> 석벽) + cost/progress pips
 	for w in walls:
 		var wx := float(w["x"])
 		var tier := int(w["tier"])
@@ -1449,23 +1541,28 @@ func _draw() -> void:
 				Vector2(wx + 22, ground_y),
 			]), Color(0.48, 0.38, 0.26))
 			_draw_nameplate(wx, ground_y - 26, "흙더미(1)", Color(0.92, 0.85, 0.70))
+			_draw_cost_pips(wx, ground_y - 56, int(w["coins"]), _get_wall_upgrade_cost(1))
 		elif tier == 1:
 			for px in [-12, -4, 4, 12]:
 				draw_rect(Rect2(wx + px - 3, ground_y - 52, 6, 52), Color(0.58, 0.40, 0.20))
 			_draw_nameplate(wx, ground_y - 58, "목책", Color(1.0, 0.90, 0.70))
+			_draw_cost_pips(wx, ground_y - 88, int(w["coins"]), _get_wall_upgrade_cost(2))
 		else:
 			var h := 74.0 if tier == 2 else 98.0
 			draw_rect(Rect2(wx - 18, ground_y - h, 36, h), Color(0.62, 0.64, 0.68))
 			for cx in [-16, 0, 12]:
 				draw_rect(Rect2(wx + cx, ground_y - h - 8, 8, 8), Color(0.72, 0.74, 0.78))
 			_draw_nameplate(wx, ground_y - h - 14, "석벽 Lv.%d" % tier, Color(0.90, 0.94, 1.0))
+			if tier < 3:
+				_draw_cost_pips(wx, ground_y - h - 44, int(w["coins"]), _get_wall_upgrade_cost(tier + 1))
 
-	# 8. Watchtowers (망루)
+	# 8. Watchtowers (망루) + cost/progress pips
 	for t in towers:
 		var tx2 := float(t["x"])
 		if int(t["tier"]) == 0:
 			draw_rect(Rect2(tx2 - 16, ground_y - 16, 32, 16), Color(0.48, 0.42, 0.34))
 			_draw_nameplate(tx2, ground_y - 22, "망루 터(3)", Color(0.86, 0.82, 0.74))
+			_draw_cost_pips(tx2, ground_y - 52, int(t["coins"]), int(balance.get_value("costs", "tower_tier_1", 3)))
 		else:
 			draw_rect(Rect2(tx2 - 14, ground_y - 96, 8, 96), Color(0.52, 0.36, 0.20))
 			draw_rect(Rect2(tx2 + 6, ground_y - 96, 8, 96), Color(0.52, 0.36, 0.20))
@@ -1585,6 +1682,10 @@ func _draw() -> void:
 	if has_royal_seal:
 		draw_rect(Rect2(king_x - 6, ground_y - 82, 12, 10), Color(1.0, 0.92, 0.32)) # royal seal
 	_draw_nameplate(king_x, ground_y - 88, "왕", Color(1.0, 0.94, 0.45))
+	# Visual yeopjeon stack beside/above King proportional to carried amount
+	var stack_n := mini(6, int(ceil(float(king_coins) / 3.0)))
+	for si in range(stack_n):
+		_draw_yeopjeon(Vector2(king_x - 24, ground_y - 54 - float(si) * 6.0), 4.5)
 
 	# 16. Tap-to-move ripple & directional arrow indicator
 	if ripple_timer > 0.0:

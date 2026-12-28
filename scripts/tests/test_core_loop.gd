@@ -257,6 +257,30 @@ func _init() -> void:
 	var pressed_on_btn: bool = main.handle_world_pointer_press(Vector2(1100, 640), 640.0)
 	_assert(pressed_on_btn == false, "S6: Drop button takes priority over movement")
 
+	# =========================================================
+	# [Sprint 7] Hold-to-drop, partial progress retention, pouch UI
+	# =========================================================
+	main.king_coins = 6
+	main.king_x = 450.0 # unbuilt farm plot (cost 3)
+	main.farm_plots[1]["built"] = false
+	main.farm_plots[1]["coins"] = 0
+	main.drop_btn_held = true
+	main.drop_hold_timer = 0.05
+	main.step_simulation(0.1) # drops 1st coin
+	main.drop_btn_held = false
+	_assert(int(main.farm_plots[1]["coins"]) == 1 and main.farm_plots[1]["built"] == false, "S7: Partial yeopjeon investment kept at site (1/3)")
+	main.king_x = 0.0 # walk away
+	main.step_simulation(0.2)
+	_assert(int(main.farm_plots[1]["coins"]) == 1, "S7: Partial progress persists after walking away")
+	main.king_x = 450.0
+	main.drop_btn_held = true
+	main.drop_hold_timer = 0.01
+	main.step_simulation(0.1) # 2nd coin
+	main.drop_hold_timer = 0.01
+	main.step_simulation(0.1) # 3rd coin -> completes farm!
+	main.drop_btn_held = false
+	_assert(main.farm_plots[1]["built"] == true, "S7: Hold-to-drop completes build when cost reached")
+
 	main.queue_free()
 
 	if failures.is_empty():
