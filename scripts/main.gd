@@ -9,6 +9,7 @@ extends Node2D
 ## - Hidden Piece (고목) - coin investment unlocks 1-time protection talisman (1회 보호 부적)
 
 const BalanceScript := preload("res://scripts/balance.gd")
+const KOREAN_FONT: Font = preload("res://assets/fonts/NanumGothic-Regular.ttf")
 const AUTOSAVE_PATH := "user://autosave.json"
 
 enum Phase { DAY, DUSK_WARNING, NIGHT, DAWN_SUMMARY }
@@ -244,6 +245,7 @@ func _init_world() -> void:
 
 
 func _setup_camera_and_hud() -> void:
+	ThemeDB.fallback_font = KOREAN_FONT
 	cam = Camera2D.new()
 	cam.position = Vector2(king_x, 360.0)
 	add_child(cam)
@@ -253,16 +255,19 @@ func _setup_camera_and_hud() -> void:
 
 	hud_label = Label.new()
 	hud_label.position = Vector2(20, 14)
+	hud_label.add_theme_font_override("font", KOREAN_FONT)
 	hud_label.add_theme_font_size_override("font_size", 20)
 	layer.add_child(hud_label)
 
 	status_label = Label.new()
 	status_label.position = Vector2(20, 46)
+	status_label.add_theme_font_override("font", KOREAN_FONT)
 	status_label.add_theme_font_size_override("font_size", 16)
 	layer.add_child(status_label)
 
 	banner_label = Label.new()
 	banner_label.position = Vector2(360, 90)
+	banner_label.add_theme_font_override("font", KOREAN_FONT)
 	banner_label.add_theme_font_size_override("font_size", 24)
 	layer.add_child(banner_label)
 
@@ -270,6 +275,8 @@ func _setup_camera_and_hud() -> void:
 	left_btn.text = "◀ 이동"
 	left_btn.position = Vector2(24, 580)
 	left_btn.size = Vector2(180, 100)
+	left_btn.add_theme_font_override("font", KOREAN_FONT)
+	left_btn.add_theme_font_size_override("font_size", 22)
 	left_btn.button_down.connect(func() -> void: touch_left_held = true)
 	left_btn.button_up.connect(func() -> void: touch_left_held = false)
 	layer.add_child(left_btn)
@@ -278,6 +285,8 @@ func _setup_camera_and_hud() -> void:
 	btn_drop.text = "동전 떨구기"
 	btn_drop.position = Vector2(540, 580)
 	btn_drop.size = Vector2(200, 100)
+	btn_drop.add_theme_font_override("font", KOREAN_FONT)
+	btn_drop.add_theme_font_size_override("font_size", 22)
 	btn_drop.pressed.connect(drop_coin)
 	layer.add_child(btn_drop)
 
@@ -285,6 +294,8 @@ func _setup_camera_and_hud() -> void:
 	right_btn.text = "이동 ▶"
 	right_btn.position = Vector2(1076, 580)
 	right_btn.size = Vector2(180, 100)
+	right_btn.add_theme_font_override("font", KOREAN_FONT)
+	right_btn.add_theme_font_size_override("font_size", 22)
 	right_btn.button_down.connect(func() -> void: touch_right_held = true)
 	right_btn.button_up.connect(func() -> void: touch_right_held = false)
 	layer.add_child(right_btn)
