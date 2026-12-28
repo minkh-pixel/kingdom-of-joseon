@@ -281,6 +281,48 @@ func _init() -> void:
 	main.drop_btn_held = false
 	_assert(main.farm_plots[1]["built"] == true, "S7: Hold-to-drop completes build when cost reached")
 
+	# =========================================================
+	# [Sprint 8] Pouch System (20->30->40, jade 3 slots, vault, hit drop)
+	# =========================================================
+	main.day = 1
+	main.pouch_tier = 0
+	main.pouch_capacity = 20
+	main.king_coins = 0
+	main.king_jades = 0
+	main.vault_coins = 0
+	main.vault_jades = 0
+	_assert(main.add_jade(1) == false, "S8: No jade allowed on Day 1 (early onboarding care)")
+	main.day = 2
+	_assert(main.add_jade(3) == true, "S8: Day 2 added 3 jades (9 slots used)")
+	_assert(main.get_pouch_used() == 9 and main.get_pouch_free() == 11, "S8: 3 jades = 9 slots -> max 11 yeopjeon left")
+	_assert(main.add_yeopjeon(15) == 11, "S8: Pouch caps yeopjeon pickup at 11 when holding 3 jades")
+	_assert(main.is_pouch_full() == true, "S8: Pouch reports FULL at 20/20")
+
+	# Full pouch leaves dropped yeopjeon on the ground
+	main.dropped_coins.clear()
+	main.dropped_coins.append({"x": main.king_x, "age": 2.0, "claimed": false})
+	main._update_dropped_coins(0.1)
+	_assert(main.dropped_coins.size() == 1, "S8: Full pouch leaves yeopjeon on ground")
+
+	# Vault deposit frees space
+	_assert(main.deposit_jade_to_vault() == true and main.vault_jades == 1 and main.get_pouch_free() == 3, "S8: Depositing 1 jade frees 3 slots")
+	_assert(main.deposit_coin_to_vault(4) == 4 and main.vault_coins == 4, "S8: Deposited 4 yeopjeon to Hojo vault")
+	_assert(main.withdraw_coin_from_vault(2) == 2 and main.vault_coins == 2, "S8: Withdrew 2 yeopjeon from Hojo vault")
+
+	# Upgrade pouch 20 -> 30 -> 40
+	main.king_coins = 10
+	_assert(main.upgrade_pouch() == true and main.pouch_capacity == 30, "S8: Upgraded pouch 20 -> 30")
+	main.king_coins = 12
+	_assert(main.upgrade_pouch() == true and main.pouch_capacity == 40, "S8: Upgraded pouch 30 -> 40")
+
+	# Hit drops recoverable yeopjeon (hit_drop_coins = 2)
+	main.dropped_coins.clear()
+	main.has_protection_talisman = false
+	main.king_coins = 5
+	main.king_invuln = 0.0
+	main.damage_king()
+	_assert(main.king_coins == 3 and main.dropped_coins.size() == 2, "S8: Hit drops 2 recoverable yeopjeon")
+
 	main.queue_free()
 
 	if failures.is_empty():

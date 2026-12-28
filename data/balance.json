@@ -13,6 +13,15 @@
     "coin_pickup_radius": 44.0,
     "hit_invuln_sec": 1.0
   },
+  "pouch": {
+    "capacities": [20, 30, 40],
+    "upgrade_costs": [0, 6, 10],
+    "coin_slots": 1,
+    "jade_slots": 3,
+    "hit_drop_coins": 2,
+    "vault_x": -75.0,
+    "jade_allowed_from_day": 2
+  },
   "cycle": {
     "day_duration_sec": 120.0,
     "dusk_warning_sec": 10.0,

@@ -58,6 +58,12 @@ var king_facing := 1.0
 var king_speed := 260.0
 var king_coins := 8
 var king_max_coins := 20
+var king_jades := 0
+var pouch_tier := 0
+var pouch_capacity := 20
+var vault_coins := 0
+var vault_jades := 0
+var vault_x := -75.0
 var has_royal_seal := true # 어보 (옥새)
 var has_protection_talisman := false # 1회 보호 부적
 var royal_seal_dropped := false
@@ -155,6 +161,14 @@ func _init_world() -> void:
 	king_x = 0.0
 	king_facing = 1.0
 	king_coins = int(balance.get_value("king", "start_coins", 8))
+	king_jades = 0
+	pouch_tier = 0
+	var caps: Array = balance.get_value("pouch", "capacities", [20, 30, 40])
+	pouch_capacity = int(caps[0])
+	king_max_coins = pouch_capacity
+	vault_coins = 0
+	vault_jades = 0
+	vault_x = float(balance.get_value("pouch", "vault_x", -75.0))
 	has_royal_seal = true
 	has_protection_talisman = false
 	royal_seal_dropped = false
@@ -889,6 +903,78 @@ func _get_wall_upgrade_cost(target_tier: int) -> int:
 	return 999
 
 
+func get_pouch_used() -> int:
+	var c_slots := int(balance.get_value("pouch", "coin_slots", 1))
+	var j_slots := int(balance.get_value("pouch", "jade_slots", 3))
+	return king_coins * c_slots + king_jades * j_slots
+
+
+func get_pouch_free() -> int:
+	return maxi(0, pouch_capacity - get_pouch_used())
+
+
+func is_pouch_full() -> bool:
+	return get_pouch_free() <= 0
+
+
+func add_yeopjeon(amount: int) -> int:
+	if amount <= 0:
+		return 0
+	var free := get_pouch_free()
+	var added := mini(amount, free)
+	king_coins += added
+	return added
+
+
+func add_jade(amount: int) -> bool:
+	var min_day := int(balance.get_value("pouch", "jade_allowed_from_day", 2))
+	if day < min_day:
+		return false
+	var j_slots := int(balance.get_value("pouch", "jade_slots", 3))
+	if get_pouch_free() < amount * j_slots:
+		return false
+	king_jades += amount
+	return true
+
+
+func upgrade_pouch() -> bool:
+	var caps: Array = balance.get_value("pouch", "capacities", [20, 30, 40])
+	var costs: Array = balance.get_value("pouch", "upgrade_costs", [0, 6, 10])
+	if pouch_tier + 1 >= caps.size():
+		return false
+	var cost := int(costs[pouch_tier + 1])
+	if king_coins < cost:
+		return false
+	king_coins -= cost
+	pouch_tier += 1
+	pouch_capacity = int(caps[pouch_tier])
+	king_max_coins = pouch_capacity
+	_autosave("upgrade_pouch_t%d" % pouch_tier)
+	return true
+
+
+func deposit_jade_to_vault() -> bool:
+	if king_jades <= 0:
+		return false
+	king_jades -= 1
+	vault_jades += 1
+	return true
+
+
+func deposit_coin_to_vault(amount: int = 1) -> int:
+	var moved := mini(amount, king_coins)
+	king_coins -= moved
+	vault_coins += moved
+	return moved
+
+
+func withdraw_coin_from_vault(amount: int = 1) -> int:
+	var can_take := mini(amount, mini(vault_coins, get_pouch_free()))
+	vault_coins -= can_take
+	king_coins += can_take
+	return can_take
+
+
 func _update_dropped_coins(delta: float) -> void:
 	var pickup_r := float(balance.get_value("king", "coin_pickup_radius", 44.0))
 	for i in range(dropped_coins.size() - 1, -1, -1):
@@ -900,8 +986,9 @@ func _update_dropped_coins(delta: float) -> void:
 			dropped_coins.remove_at(i)
 			continue
 		if float(c["age"]) > 1.5 and absf(float(c["x"]) - king_x) <= pickup_r:
-			king_coins = mini(king_max_coins, king_coins + 1)
-			dropped_coins.remove_at(i)
+			# If pouch is full, leave yeopjeon on the ground!
+			if add_yeopjeon(1) > 0:
+				dropped_coins.remove_at(i)
 
 
 func _spawn_wildlife(kind: String, x_pos: float) -> void:
@@ -1217,7 +1304,10 @@ func damage_king() -> void:
 		has_protection_talisman = false
 		return
 	if king_coins > 0:
-		king_coins -= 1
+		var drop_cnt := mini(king_coins, int(balance.get_value("pouch", "hit_drop_coins", 2)))
+		king_coins -= drop_cnt
+		for di in range(drop_cnt):
+			dropped_coins.append({"x": king_x + float(di) * 14.0 - 7.0, "age": 0.0, "claimed": false})
 	elif has_royal_seal:
 		has_royal_seal = false
 		royal_seal_dropped = true
@@ -1337,11 +1427,11 @@ func _update_hud() -> void:
 		return
 	hud_label.text = get_hud_summary_text()
 	if coin_count_label != null:
-		coin_count_label.text = "x %d" % king_coins
+		coin_count_label.text = "x %d" % king_coins if king_jades <= 0 else "x %d  옥%d" % [king_coins, king_jades]
 	if pouch_bar != null:
-		pouch_bar.max_value = king_max_coins
-		pouch_bar.value = king_coins
-		pouch_bar.modulate = Color(1.0, 0.45, 0.35) if king_coins >= king_max_coins else Color(0.95, 0.80, 0.32)
+		pouch_bar.max_value = pouch_capacity
+		pouch_bar.value = get_pouch_used()
+		pouch_bar.modulate = Color(1.0, 0.36, 0.32) if is_pouch_full() else Color(0.95, 0.80, 0.32)
 	if is_game_over:
 		status_label.text = "패배: %s" % game_over_reason
 	else:
@@ -1495,6 +1585,11 @@ func _draw() -> void:
 		Vector2(7, ground_y - 10),
 	]), Color(1.0, 0.88, 0.28))
 	_draw_nameplate(0, ground_y - 54, "본진", Color(1.0, 0.90, 0.65))
+
+	# 3b. Hojo Treasury Vault Keeper (호조 금고지기)
+	draw_rect(Rect2(vault_x - 14, ground_y - 36, 28, 36), Color(0.28, 0.34, 0.46))
+	draw_rect(Rect2(vault_x - 18, ground_y - 44, 36, 10), Color(0.18, 0.22, 0.32))
+	_draw_nameplate(vault_x, ground_y - 50, "호조 금고지기" if (vault_coins == 0 and vault_jades == 0) else "금고(엽%d·옥%d)" % [vault_coins, vault_jades], Color(0.84, 0.92, 1.0))
 
 	# 4. Hidden Old Tree (고목)
 	var tx := float(hidden_tree["x"])
@@ -1681,7 +1776,7 @@ func _draw() -> void:
 	draw_rect(Rect2(king_x - 9, ground_y - 72, 18, 8), Color(0.14, 0.14, 0.18)) # ikseongwan
 	if has_royal_seal:
 		draw_rect(Rect2(king_x - 6, ground_y - 82, 12, 10), Color(1.0, 0.92, 0.32)) # royal seal
-	_draw_nameplate(king_x, ground_y - 88, "왕", Color(1.0, 0.94, 0.45))
+	_draw_nameplate(king_x, ground_y - 88, "주머니 가득" if is_pouch_full() else "왕", Color(1.0, 0.46, 0.42) if is_pouch_full() else Color(1.0, 0.94, 0.45))
 	# Visual yeopjeon stack beside/above King proportional to carried amount
 	var stack_n := mini(6, int(ceil(float(king_coins) / 3.0)))
 	for si in range(stack_n):
