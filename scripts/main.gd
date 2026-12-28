@@ -1309,9 +1309,10 @@ func _update_hud() -> void:
 # =========================================================
 func _draw_nameplate(x: float, y: float, label: String, color: Color = Color(1, 1, 1)) -> void:
 	var font_size := 13
-	var w := float(label.length()) * 11.0 + 10.0
-	draw_rect(Rect2(x - w * 0.5, y - 16, w, 18), Color(0.05, 0.06, 0.09, 0.70))
-	draw_string(KOREAN_FONT, Vector2(x - w * 0.5 + 5, y - 3), label, HORIZONTAL_ALIGNMENT_CENTER, w - 10, font_size, color)
+	var txt_size := KOREAN_FONT.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var w := txt_size.x + 12.0
+	draw_rect(Rect2(x - w * 0.5, y - 16, w, 19), Color(0.05, 0.06, 0.09, 0.72))
+	draw_string(KOREAN_FONT, Vector2(x - txt_size.x * 0.5, y - 2), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
 
 func _draw_yeopjeon(pos: Vector2, r: float = 8.0) -> void:
