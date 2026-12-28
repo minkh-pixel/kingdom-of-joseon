@@ -323,6 +323,136 @@ func _init() -> void:
 	main.damage_king()
 	_assert(main.king_coins == 3 and main.dropped_coins.size() == 2, "S8: Hit drops 2 recoverable yeopjeon")
 
+	# =========================================================
+	# [Sprint 9] Town center tiers, seasons/winter, fire cart, tower Lv.2, economy
+	# =========================================================
+	main.phase = main.Phase.DAY
+	main.phase_timer = main.day_duration
+	main.day = 1
+	main.is_game_over = false
+	main.town_center["tier"] = 1
+	main.town_center["coins"] = 0
+	_assert(main.get_town_tier() == 1 and main._town_label(1) == "모닥불", "S9: Town center starts at tier 1 (모닥불)")
+	_assert(main.get_season_name() == "봄", "S9: Day 1 season is 봄")
+	_assert(main.get_season_name(5) == "여름" and main.get_season_name(9) == "가을" and main.get_season_name(13) == "겨울" and main.get_season_name(17) == "봄", "S9: Season cycle rotates every 4 days")
+	_assert(not main.can_upgrade_wall_to(3) and main.can_upgrade_wall_to(2), "S9: Wall Lv.3 locked at town tier 1 (Lv.2 open)")
+
+	# Wall Lv.3 blocked before town tier 2
+	main.walls[0]["tier"] = 2
+	main.walls[0]["max_hp"] = 70.0
+	main.walls[0]["hp"] = 70.0
+	main.walls[0]["coins"] = 0
+	main.king_coins = 20
+	main.king_x = -340.0
+	for _i in range(10):
+		main.drop_coin()
+	_assert(int(main.walls[0]["tier"]) == 2 and int(main.walls[0]["coins"]) == 0, "S9: Wall Lv.3 refuses yeopjeon while town tier < 2")
+	main.dropped_coins.clear()
+
+	# Town center -> tier 2 (8 coins)
+	main.king_coins = 12
+	main.town_center["coins"] = 0
+	main.king_x = float(main.town_center["x"])
+	for _i in range(8):
+		main.drop_coin()
+	_assert(main.get_town_tier() == 2, "S9: Town center upgraded to tier 2 (8 yeopjeon)")
+	_assert(main.can_upgrade_wall_to(3) and main.can_upgrade_tower_to(2) and main.is_fire_cart_unlocked(1), "S9: Tier 2 unlocks wall Lv.3, tower Lv.2, fire cart")
+
+	# Wall Lv.3 now buildable (8 coins)
+	main.king_coins = 10
+	main.king_x = -340.0
+	main.walls[0]["coins"] = 0
+	for _i in range(8):
+		main.drop_coin()
+	_assert(int(main.walls[0]["tier"]) == 3 and is_equal_approx(float(main.walls[0]["max_hp"]), 140.0), "S9: Wall upgraded to Lv.3 after town tier 2 (8 yeopjeon, HP 140)")
+
+	# Fire cart site (left) 6 coins -> 화차
+	var fc_idx := 0
+	var fc_x := float(main.fire_carts[fc_idx]["x"])
+	main.king_coins = 10
+	main.king_x = fc_x
+	main.fire_carts[fc_idx]["coins"] = 0
+	for _i in range(6):
+		main.drop_coin()
+	_assert(int(main.fire_carts[fc_idx]["tier"]) == 1, "S9: Fire cart built at site (6 yeopjeon)")
+
+	# Fire cart AoE bombard at night
+	main.dropped_coins.clear()
+	main.dokkaebis.clear()
+	main.phase = main.Phase.NIGHT
+	main.wave_spawn_queue = 0
+	main.fire_carts[fc_idx]["attack_timer"] = 0.0
+	main.dokkaebis.append({"side": -1, "x": fc_x - 220.0, "hp": 6.0, "max_hp": 6.0, "attack_timer": 1.0})
+	main.step_simulation(0.1)
+	_assert(main.dokkaebis.size() == 1 and float(main.dokkaebis[0]["hp"]) < 6.0, "S9: Fire cart bombards dokkaebi with AoE at night")
+	main.dokkaebis.clear()
+	main.phase = main.Phase.DAY
+
+	# Town center -> tier 3 (16 coins), fire cart -> 신기전 (8 coins)
+	main.king_coins = 30
+	main.king_x = float(main.town_center["x"])
+	main.town_center["coins"] = 0
+	for _i in range(16):
+		main.drop_coin()
+	_assert(main.get_town_tier() == 3, "S9: Town center upgraded to tier 3 (16 yeopjeon)")
+	main.king_coins = 12
+	main.king_x = fc_x
+	main.fire_carts[fc_idx]["coins"] = 0
+	for _i in range(8):
+		main.drop_coin()
+	_assert(int(main.fire_carts[fc_idx]["tier"]) == 2 and str(main.get_fire_cart_tier_cfg(2).get("label", "")) == "신기전", "S9: Fire cart upgraded to 신기전 at town tier 3 (8 yeopjeon)")
+
+	# Watchtower Lv.2 (4 coins) + auto-arrow at night
+	main.king_coins = 6
+	main.king_x = -270.0
+	main.towers[0]["tier"] = 1
+	main.towers[0]["coins"] = 0
+	main.towers[0]["attack_timer"] = 0.0
+	for _i in range(4):
+		main.drop_coin()
+	_assert(int(main.towers[0]["tier"]) == 2, "S9: Watchtower upgraded to Lv.2 (4 yeopjeon)")
+	main.dropped_coins.clear()
+	main.dokkaebis.clear()
+	main.phase = main.Phase.NIGHT
+	main.wave_spawn_queue = 0
+	main.dokkaebis.append({"side": -1, "x": -270.0 - 200.0, "hp": 5.0, "max_hp": 5.0, "attack_timer": 1.0})
+	main.step_simulation(0.1)
+	_assert(float(main.dokkaebis[0]["hp"]) < 5.0, "S9: Watchtower shoots arrows at night")
+	main.dokkaebis.clear()
+	main.phase = main.Phase.DAY
+
+	# Seasons & winter effects
+	_assert(not main.is_winter(12) and main.is_winter(13), "S9: Winter starts on day 13")
+	main.day = 13
+	_assert(main.get_hunt_reward(1) == 0 and main.get_hunt_reward(3) == 1, "S9: Winter halves hunting income (rabbit 0, deer 1)")
+	_assert(is_equal_approx(main.get_farm_interval(), 72.0), "S9: Winter doubles farm interval (36s -> 72s)")
+	_assert(main.get_wildlife_respawn_interval() > 30.0, "S9: Winter slows wildlife respawn (x1.5)")
+
+	# Economy: decay after day 3 + upkeep from day 3
+	main.day = 3
+	_assert(is_equal_approx(main.get_wildlife_respawn_interval(), 18.0) and is_equal_approx(main.get_farm_interval(), 20.0), "S9: Day 3 base income intervals unchanged (18s/20s)")
+	main.day = 5
+	_assert(is_equal_approx(main.get_wildlife_respawn_interval(), 26.0) and is_equal_approx(main.get_farm_interval(), 28.0), "S9: Day 5 hunting/farm intervals decay (+4s per day after day 3)")
+	main.day = 12
+	_assert(is_equal_approx(main.get_wildlife_respawn_interval(), 30.0) and is_equal_approx(main.get_farm_interval(), 36.0), "S9: Day 12 harvest decay caps at 30s/36s")
+	main.units.clear()
+	main._spawn_unit(main.Job.ARCHER, 0.0)
+	main._spawn_unit(main.Job.OFFICER, 0.0)
+	main.day = 2
+	_assert(main.get_daily_upkeep() == 0, "S9: No upkeep before day 3")
+	main.day = 3
+	_assert(main.get_daily_upkeep() == 5, "S9: Day 3 upkeep = archer 1 + officer 2 + general 2 = 5")
+	main.king_coins = 10
+	main.vault_coins = 0
+	main.rest_day_today = false
+	var paid: int = main._apply_daily_upkeep()
+	_assert(paid == 5 and main.king_coins == 5, "S9: Day 3 upkeep deducted 5 yeopjeon from pouch")
+	main.day = 4
+	main.king_coins = 0
+	main.vault_coins = 6
+	paid = main._apply_daily_upkeep()
+	_assert(paid == 6 and main.vault_coins == 0, "S9: Upkeep spills over from pouch to Hojo vault")
+
 	main.queue_free()
 
 	if failures.is_empty():
