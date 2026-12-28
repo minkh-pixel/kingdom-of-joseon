@@ -600,6 +600,95 @@ func _init() -> void:
 	_assert(main.count_units(main.Job.FARMER) == 1, "S10: Load restores units")
 	_assert(main.portals[1]["destroyed"] == false and is_equal_approx(float(main.portals[1]["hp"]), 35.0), "S10: Load restores portal damage (60 -> 35)")
 
+	# =========================================================
+	# [Sprint 11] Tutorial badge, procedural SFX & day/night BGM, mute/volume, FX, upkeep floor (seq 67)
+	# =========================================================
+	main.restart_game()
+	main.tutorial_step = 0
+	_assert(main.get_tutorial_hint().contains("힌트 1/4") and main.get_tutorial_hint().contains("이동"), "S11: Tutorial step 1 hint badge (move) shown")
+	main.step_simulation(0.1)
+	_assert(main.tutorial_step == 0, "S11: Tutorial holds at step 1 until prince moves")
+	main.has_moved_once = true
+	main.step_simulation(0.1)
+	_assert(main.tutorial_step == 1, "S11: Tutorial advances to step 2 after moving")
+	main.has_dropped_once = true
+	main.step_simulation(0.1)
+	_assert(main.tutorial_step == 2 and main.get_tutorial_hint().contains("성벽"), "S11: Tutorial advances to step 3 (defense) after first drop")
+	main.walls[0]["tier"] = 1
+	main.walls[0]["max_hp"] = 30.0
+	main.walls[0]["hp"] = 30.0
+	main._spawn_unit(main.Job.ARCHER, 0.0)
+	main.step_simulation(0.1)
+	_assert(main.tutorial_step == 3 and main.get_tutorial_hint().contains("귀문"), "S11: Tutorial advances to step 4 (portal) after wall + 2 archers")
+	main._spawn_unit(main.Job.OFFICER, 0.0)
+	main.squad_order_active = true
+	main.squad_target_portal_idx = 0
+	main.step_simulation(0.1)
+	_assert(main.tutorial_step == 4 and main.get_tutorial_hint() == "", "S11: Tutorial completes after officer squad order")
+
+	# --- Procedural audio: SFX + day/night BGM ---
+	main.audio_unlocked = false
+	main.unlock_audio()
+	_assert(main.audio_unlocked == true and main.audio_built == true and main.sfx_streams.size() >= 9, "S11: First-touch unlock_audio builds 9 SFX + BGM streams")
+	var coin_wav: AudioStreamWAV = main.sfx_streams["coin"]
+	_assert(coin_wav != null and coin_wav.format == AudioStreamWAV.FORMAT_16_BITS and coin_wav.mix_rate == 16000 and coin_wav.data.size() > 1000, "S11: Coin SFX is valid 16-bit 16kHz PCM WAV")
+	var has_all_sfx := true
+	for sname in ["coin", "build", "bow", "cannon", "hit", "gong_night", "gong_dawn", "win", "lose"]:
+		if not main.sfx_streams.has(sname) or (main.sfx_streams[sname] as AudioStreamWAV).data.size() < 500:
+			has_all_sfx = false
+	_assert(has_all_sfx, "S11: All 9 SFX buffers generated (coin/build/bow/cannon/hit/gongs/win/lose)")
+	var day_len: float = float(main.bgm_day_stream.data.size()) / 2.0 / 16000.0
+	var night_len: float = float(main.bgm_night_stream.data.size()) / 2.0 / 16000.0
+	_assert(main.bgm_day_stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and day_len > 10.0, "S11: Day BGM seamless loop generated (%.1fs)" % day_len)
+	_assert(main.bgm_night_stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and night_len > 14.0, "S11: Night BGM seamless loop generated (%.1fs)" % night_len)
+	_assert(main.bgm_night_stream.data != main.bgm_day_stream.data, "S11: Day and Night BGM are distinct streams")
+
+	# --- Mute & volume controls ---
+	main.sfx_muted = false
+	main.volume_step = 2
+	_assert(is_equal_approx(main.get_volume_linear(), 0.7) and main.get_volume_label() == "중간", "S11: Volume step 2 = 중간 (0.7 linear)")
+	_assert(main.toggle_mute() == true and main.get_volume_linear() == 0.0, "S11: Mute toggle sets volume to 0")
+	main.toggle_mute()
+	_assert(main.get_volume_linear() > 0.0, "S11: Unmute restores volume")
+	main.volume_step = 2
+	_assert(main.cycle_volume() == 3 and main.get_volume_linear() == 1.0, "S11: Volume button cycles to 높음 (1.0)")
+	main.volume_step = 0
+	_assert(main.get_volume_linear() == 0.0 and main.get_volume_label() == "끔", "S11: Volume step 0 = 끔")
+	main.volume_step = 2
+
+	# --- Hit flash / shake / particles ---
+	main.hit_flash_timer = 0.0
+	main.shake_timer = 0.0
+	main.king_invuln = 0.0
+	main.has_protection_talisman = false
+	main.king_coins = 5
+	main.damage_king()
+	_assert(main.hit_flash_timer > 0.0 and main.shake_timer > 0.0, "S11: King hit triggers screen flash & shake timers")
+	var pc_before: int = main.particles.size()
+	main.king_coins = 5
+	main.drop_coin()
+	_assert(main.particles.size() > pc_before, "S11: Dropping yeopjeon spawns spark particles")
+
+	# --- seq 67: upkeep reserve floor works in actual game code (day 7-8) ---
+	main.restart_game()
+	main.day = 7
+	main.rest_day_today = false
+	_assert(main.get_daily_upkeep() == 6, "S11: Day 7 upkeep with starter squad = ceil(4 x 1.32) = 6")
+	main.day = 8
+	_assert(main.get_daily_upkeep() == 6, "S11: Day 8 upkeep = ceil(4 x 1.40) = 6")
+	main.king_coins = 5
+	main.vault_coins = 0
+	var paid8: int = main._apply_daily_upkeep()
+	_assert(paid8 == 2 and main.king_coins == 3, "S11: Upkeep floor keeps 3 yeopjeon on day 8 (5 coins, due 6 -> pay 2)")
+	main.king_coins = 2
+	main.vault_coins = 0
+	paid8 = main._apply_daily_upkeep()
+	_assert(paid8 == 0 and main.king_coins == 2, "S11: With <=3 yeopjeon upkeep takes nothing (never drains to 0)")
+	main.king_coins = 0
+	main.vault_coins = 10
+	paid8 = main._apply_daily_upkeep()
+	_assert(paid8 == 6 and main.vault_coins == 4, "S11: Vault pays upkeep while keeping the 3-coin floor")
+
 	main.queue_free()
 
 	if failures.is_empty():

@@ -125,7 +125,7 @@ def new_rules_day(day, comp):
     return hunt, farm, night, bonus, upkeep
 
 
-def run(label, day_fn, purchases, days=14):
+def run(label, day_fn, purchases, days=14, spend_reserve=0):
     pouch = 8
     vault = 0
     rows = []
@@ -136,12 +136,14 @@ def run(label, day_fn, purchases, days=14):
         spend = sum(c for _, c in purchases.get(d, []))
         # 구매는 수입 합산 후 지불 (부족하면 금고/주머니 차감, 음수 불가 → 미지출로 이월)
         avail = pouch + vault + income
-        # 군량 차감 후 최소 보유(reserve)는 남긴다
+        # 군량 차감 후 최소 보유(reserve)는 남긴다 (게임 코드 _apply_daily_upkeep와 동일)
         reserve = int(ECO.get("upkeep_reserve_coins", 0))
         payable = max(0, min(upkeep, avail - min(reserve, avail)))
         pay_upkeep = payable
         avail -= pay_upkeep
-        pay_spend = min(avail, spend)
+        # spend_reserve>0 이면 구매도 최소 보유액을 남기고 지출 (플레이어가 완충을 유지하는 경우)
+        max_spend = avail - min(spend_reserve, avail) if spend_reserve > 0 else avail
+        pay_spend = min(spend, max(0, max_spend))
         remaining = avail - pay_spend
         # 주머니 상한 20 (업그레이드는 단순화를 위해 무시), 초과분은 금고로
         pouch = min(20, remaining)
@@ -160,11 +162,13 @@ def run(label, day_fn, purchases, days=14):
 if __name__ == "__main__":
     old = run("구 밸런스 (Sprint 8: 감쇠/군량/계절 페널티 없음)", old_rules_day, PURCHASES_OLD, days=14)
     new = run("신규 밸런스 (Sprint 9~12 최종안)", new_rules_day, PURCHASES_NEW, days=14)
+    new_cushion = run("신규 밸런스 (구매도 3엽전 하한 유지 플레이)", new_rules_day, PURCHASES_NEW, days=14, spend_reserve=int(ECO.get("upkeep_reserve_coins", 0)))
     print("\n=== 1~7일차 일별 보유 엽전 추이 (주머니+금고) ===")
     print("일차:     " + "  ".join(f"{d:>4}일" for d in range(1, 8)))
     print("구 밸런스: " + "  ".join(f"{old[d-1]['end']:>5.1f}" for d in range(1, 8)))
     print("신규:     " + "  ".join(f"{new[d-1]['end']:>5.1f}" for d in range(1, 8)))
-    print("\n신규 밸런스 8~14일차 보유: " + ", ".join(f"{new[d-1]['end']:.1f}" for d in range(8, 15)))
+    print("신규 밸런스 8~14일차 보유: " + ", ".join(f"{new[d-1]['end']:.1f}" for d in range(8, 15)))
+    print("구매 하한 유지: " + "  ".join(f"{new_cushion[d-1]['end']:>4.1f}" for d in range(1, 8)) + " | 8~14일차: " + ", ".join(f"{new_cushion[d-1]['end']:.1f}" for d in range(8, 15)))
     # 겨울 비축 지표
     winter_days = [d for d in range(1, 21) if is_winter(d)]
     first_winter = [d for d in range(1, 21) if is_winter(d)][:4]

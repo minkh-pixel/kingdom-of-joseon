@@ -163,7 +163,23 @@ var btn_continue: Button
 var btn_restart: Button
 var btn_next_region: Button
 var hint_label: Label
+var btn_mute: Button
+var btn_volume: Button
+var hit_flash_rect: ColorRect
+var hit_flash_timer := 0.0
+var shake_timer := 0.0
+var sfx_streams: Dictionary = {}
+var bgm_day_stream: AudioStreamWAV
+var bgm_night_stream: AudioStreamWAV
+var bgm_player: AudioStreamPlayer
+var sfx_players: Array[AudioStreamPlayer] = []
+var sfx_next_player := 0
+var audio_unlocked := false
+var audio_built := false
+var sfx_play_count := 0
+var bgm_current := ""
 var cheongryong_unlocked := false
+const AUDIO_RATE := 16000
 
 
 func _ready() -> void:
@@ -251,6 +267,12 @@ func _init_world(region_index: int = -1) -> void:
 	shrine_blessing = false
 	morale_timer = 0.0
 	tutorial_step = 0
+	has_moved_once = false
+	has_dropped_once = false
+	drop_btn_held = false
+	drop_hold_timer = 0.0
+	hit_flash_timer = 0.0
+	shake_timer = 0.0
 
 	# Fixed-slot walls (흙더미 -> 나무 성벽 -> 석벽)
 	walls = [
@@ -541,6 +563,73 @@ func _setup_camera_and_hud() -> void:
 	)
 	hud_layer.add_child(btn_drop)
 
+	# --- Sprint 11: mute / volume buttons (top-right, under yeopjeon panel) ---
+	btn_mute = Button.new()
+	btn_mute.anchor_left = 1.0
+	btn_mute.anchor_right = 1.0
+	btn_mute.offset_left = -210.0
+	btn_mute.offset_right = -16.0
+	btn_mute.offset_top = 92.0
+	btn_mute.offset_bottom = 128.0
+	_style_hud_small_button(btn_mute)
+	btn_mute.pressed.connect(func() -> void:
+		unlock_audio()
+		toggle_mute()
+	)
+	hud_layer.add_child(btn_mute)
+
+	btn_volume = Button.new()
+	btn_volume.anchor_left = 1.0
+	btn_volume.anchor_right = 1.0
+	btn_volume.offset_left = -210.0
+	btn_volume.offset_right = -16.0
+	btn_volume.offset_top = 132.0
+	btn_volume.offset_bottom = 168.0
+	_style_hud_small_button(btn_volume)
+	btn_volume.pressed.connect(func() -> void:
+		unlock_audio()
+		cycle_volume()
+	)
+	hud_layer.add_child(btn_volume)
+
+	# --- Hit flash overlay (red vignette flash on damage) ---
+	hit_flash_rect = ColorRect.new()
+	hit_flash_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hit_flash_rect.color = Color(0.95, 0.18, 0.14, 0.0)
+	hit_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(hit_flash_rect)
+
+	# --- Audio players (BGM + SFX pool) ---
+	bgm_player = AudioStreamPlayer.new()
+	add_child(bgm_player)
+	for _i in range(4):
+		var sp := AudioStreamPlayer.new()
+		add_child(sp)
+		sfx_players.append(sp)
+	_update_audio_button_labels()
+
+
+func _style_hud_small_button(btn: Button) -> void:
+	btn.add_theme_font_override("font", KOREAN_FONT)
+	btn.add_theme_font_size_override("font_size", 16)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.09, 0.12, 0.78)
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.border_color = Color(0.72, 0.62, 0.36)
+	sb.corner_radius_top_left = 9
+	sb.corner_radius_top_right = 9
+	sb.corner_radius_bottom_left = 9
+	sb.corner_radius_bottom_right = 9
+	btn.add_theme_stylebox_override("normal", sb)
+	var sb_hover := sb.duplicate()
+	sb_hover.bg_color = Color(0.16, 0.17, 0.22, 0.9)
+	btn.add_theme_stylebox_override("hover", sb_hover)
+	btn.add_theme_stylebox_override("pressed", sb_hover)
+	btn.add_theme_color_override("font_color", Color(0.96, 0.90, 0.74))
+
 
 func _process(delta: float) -> void:
 	if is_headless_test:
@@ -549,23 +638,40 @@ func _process(delta: float) -> void:
 	if not game_started:
 		queue_redraw()
 		return
+	if hit_flash_timer > 0.0:
+		hit_flash_timer = maxf(0.0, hit_flash_timer - delta)
+	if shake_timer > 0.0:
+		shake_timer = maxf(0.0, shake_timer - delta)
 	step_simulation(delta)
+	_update_bgm_for_phase()
 	if cam != null:
-		cam.position = Vector2(lerpf(cam.position.x, king_x, minf(1.0, delta * 6.0)), 360.0)
+		var shake_amp := 0.0
+		if shake_timer > 0.0:
+			shake_amp = 8.0 * (shake_timer / 0.32)
+		cam.position = Vector2(
+			lerpf(cam.position.x, king_x, minf(1.0, delta * 6.0)) + sin(anim_time * 73.0) * shake_amp,
+			360.0 + cos(anim_time * 61.0) * shake_amp
+		)
+	if hit_flash_rect != null:
+		hit_flash_rect.color = Color(0.95, 0.18, 0.14, clampf(hit_flash_timer * 1.0, 0.0, 0.32))
 	_update_hud()
 	queue_redraw()
 
 
 func _is_point_on_drop_button(screen_pos: Vector2) -> bool:
-	if btn_drop == null or not btn_drop.visible:
-		return false
-	return btn_drop.get_global_rect().has_point(screen_pos)
+	if btn_drop != null and btn_drop.visible and btn_drop.get_global_rect().has_point(screen_pos):
+		return true
+	for b in [btn_mute, btn_volume]:
+		if b != null and b.visible and b.get_global_rect().has_point(screen_pos):
+			return true
+	return false
 
 
 func handle_world_pointer_press(screen_pos: Vector2, king_screen_x: float) -> bool:
 	# Drop button takes priority and never triggers movement
 	if _is_point_on_drop_button(screen_pos):
 		return false
+	unlock_audio()
 	var dir := -1.0 if screen_pos.x < king_screen_x else 1.0
 	pointer_held = true
 	pointer_screen_pos = screen_pos
@@ -714,6 +820,7 @@ func step_simulation(delta: float) -> void:
 
 	# 6c. Battle fx & particles
 	_update_fx(delta)
+	_update_tutorial()
 
 	# 7. General AI (궁장)
 	_update_general(delta)
@@ -928,6 +1035,43 @@ func add_banner(text: String, duration: float = 3.0) -> void:
 	banner_override_timer = duration
 
 
+func get_tutorial_hint() -> String:
+	var steps: Array = balance.get_value("tutorial", "steps", [])
+	if tutorial_step >= steps.size() or steps.is_empty():
+		return ""
+	return "[힌트 %d/%d] %s" % [tutorial_step + 1, steps.size(), str(steps[tutorial_step].get("text", ""))]
+
+
+func _any_wall_built() -> bool:
+	for w in walls:
+		if int(w["tier"]) >= 1:
+			return true
+	return false
+
+
+func _update_tutorial() -> void:
+	var steps: Array = balance.get_value("tutorial", "steps", [])
+	if tutorial_step >= steps.size() or steps.is_empty():
+		return
+	var sid := str(steps[tutorial_step].get("id", ""))
+	var advanced := false
+	match sid:
+		"move":
+			advanced = has_moved_once
+		"drop":
+			advanced = has_dropped_once
+		"defense":
+			advanced = _any_wall_built() and count_units(Job.ARCHER) >= 2
+		"portal":
+			advanced = count_units(Job.OFFICER) >= 1 and squad_order_active and not is_victory
+	if advanced:
+		tutorial_step += 1
+		if tutorial_step < steps.size():
+			add_banner("다음 힌트: " + str(steps[tutorial_step].get("text", "")), 2.5)
+		else:
+			add_banner("힌트 완료! 이제 한양을 지켜낼 차례입니다.", 2.5)
+
+
 func _get_region(idx: int = -1) -> Dictionary:
 	var regs: Array = balance.data.get("regions", [])
 	if regs.is_empty():
@@ -994,16 +1138,311 @@ func get_unit_cooldown_mult() -> float:
 	return 1.0
 
 
-func play_sfx(_sfx_name: String) -> void:
-	pass
+# =========================================================
+# Sprint 11: Procedural audio (SFX + Day/Night BGM)
+# =========================================================
+func _mix_new(dur: float, parts: Array) -> PackedFloat32Array:
+	var n := int(dur * float(AUDIO_RATE))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for p in parts:
+		var src: PackedFloat32Array = p[0]
+		_mix_into(buf, src, int(float(p[1]) * float(AUDIO_RATE)))
+	return buf
+
+
+func _mix_into(dst: PackedFloat32Array, src: PackedFloat32Array, offset: int, gain: float = 1.0) -> void:
+	for i in range(src.size()):
+		var j := offset + i
+		if j < 0:
+			continue
+		if j >= dst.size():
+			break
+		dst[j] += src[i] * gain
+
+
+func _synth_tone(freq: float, dur: float, amp: float, decay: float, kind: String = "sine") -> PackedFloat32Array:
+	var n := int(dur * float(AUDIO_RATE))
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var phase := 0.0
+	var dt := TAU * freq / float(AUDIO_RATE)
+	for i in range(n):
+		var t := float(i) / float(AUDIO_RATE)
+		var env := exp(-decay * t)
+		var s := 0.0
+		match kind:
+			"square":
+				s = 1.0 if sin(phase) >= 0.0 else -1.0
+			"triangle":
+				s = 2.0 / PI * asin(sin(phase))
+			"pluck":
+				s = sin(phase) * 0.72 + sin(phase * 2.0) * 0.20 * exp(-decay * 1.6 * t) + sin(phase * 3.0) * 0.08 * exp(-decay * 2.6 * t)
+			_:
+				s = sin(phase)
+		out[i] = s * env * amp
+		phase += dt
+	return out
+
+
+func _synth_noise(dur: float, amp: float, decay: float, lowpass: float = 0.0) -> PackedFloat32Array:
+	var n := int(dur * float(AUDIO_RATE))
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var seed_v := 12345
+	var lp := 0.0
+	for i in range(n):
+		seed_v = (seed_v * 1103515245 + 12345) & 0x7fffffff
+		var r := float(seed_v) / float(0x7fffffff) * 2.0 - 1.0
+		if lowpass > 0.0:
+			lp = lerpf(lp, r, clampf(1.0 - lowpass, 0.02, 1.0))
+			r = lp
+		var t := float(i) / float(AUDIO_RATE)
+		out[i] = r * exp(-decay * t) * amp
+	return out
+
+
+func _make_wav(samples: PackedFloat32Array, loop: bool = false) -> AudioStreamWAV:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = AUDIO_RATE
+	wav.stereo = false
+	var n := samples.size()
+	var bytes := PackedByteArray()
+	bytes.resize(n * 2)
+	for i in range(n):
+		var v := clampf(samples[i], -1.0, 1.0)
+		bytes.encode_s16(i * 2, int(round(v * 32000.0)))
+	wav.data = bytes
+	if loop:
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = 0
+		wav.loop_end = n
+	else:
+		wav.loop_mode = AudioStreamWAV.LOOP_DISABLED
+	return wav
+
+
+func _build_sfx() -> void:
+	sfx_streams.clear()
+	# coin: bright two-blip jingle
+	sfx_streams["coin"] = _make_wav(_mix_new(0.30, [
+		[_synth_tone(1760.0, 0.08, 0.50, 26.0), 0.0],
+		[_synth_tone(2349.0, 0.15, 0.42, 20.0), 0.07],
+	]))
+	# build: hammer thud x2
+	sfx_streams["build"] = _make_wav(_mix_new(0.36, [
+		[_synth_tone(150.0, 0.12, 0.80, 28.0), 0.0],
+		[_synth_noise(0.06, 0.45, 60.0), 0.0],
+		[_synth_tone(118.0, 0.14, 0.70, 26.0), 0.13],
+		[_synth_noise(0.06, 0.40, 60.0), 0.13],
+	]))
+	# bow: plucked string twang
+	sfx_streams["bow"] = _make_wav(_mix_new(0.24, [
+		[_synth_tone(520.0, 0.17, 0.55, 34.0, "pluck"), 0.0],
+		[_synth_noise(0.05, 0.30, 80.0), 0.0],
+	]))
+	# cannon: low boom
+	sfx_streams["cannon"] = _make_wav(_mix_new(0.56, [
+		[_synth_tone(68.0, 0.50, 0.95, 9.0), 0.0],
+		[_synth_noise(0.36, 0.50, 12.0, 0.85), 0.0],
+		[_synth_tone(122.0, 0.30, 0.38, 14.0), 0.0],
+	]))
+	# hit: short square thump
+	sfx_streams["hit"] = _make_wav(_mix_new(0.16, [
+		[_synth_tone(190.0, 0.14, 0.55, 30.0, "square"), 0.0],
+		[_synth_noise(0.05, 0.25, 70.0), 0.0],
+	]))
+	# night gong (low, dark)
+	sfx_streams["gong_night"] = _make_wav(_mix_new(1.15, [
+		[_synth_tone(98.0, 1.08, 0.52, 4.2), 0.0],
+		[_synth_tone(147.0, 1.05, 0.30, 4.6), 0.0],
+		[_synth_tone(196.0, 0.92, 0.20, 5.5), 0.0],
+		[_synth_noise(0.08, 0.32, 40.0), 0.0],
+	]))
+	# dawn gong (brighter)
+	sfx_streams["gong_dawn"] = _make_wav(_mix_new(1.15, [
+		[_synth_tone(220.0, 1.08, 0.44, 4.0), 0.0],
+		[_synth_tone(330.0, 1.00, 0.28, 4.4), 0.0],
+		[_synth_tone(440.0, 0.90, 0.18, 5.0), 0.0],
+		[_synth_noise(0.08, 0.28, 40.0), 0.0],
+	]))
+	# win / lose arpeggios (pentatonic)
+	var win_notes := [392.0, 440.0, 523.25, 587.33, 659.25, 783.99]
+	var win_parts: Array = []
+	for i in range(win_notes.size()):
+		win_parts.append([_synth_tone(float(win_notes[i]), 0.45, 0.38, 6.0, "pluck"), 0.11 * float(i)])
+	sfx_streams["win"] = _make_wav(_mix_new(1.15, win_parts))
+	var lose_notes := [440.0, 392.0, 329.63, 293.66, 220.0]
+	var lose_parts: Array = []
+	for i in range(lose_notes.size()):
+		lose_parts.append([_synth_tone(float(lose_notes[i]), 0.52, 0.40, 5.0, "pluck"), 0.14 * float(i)])
+	sfx_streams["lose"] = _make_wav(_mix_new(1.25, lose_parts))
+
+
+func _synth_bgm(events: Array, total_beats: float, beat_sec: float, drone_freqs: Array, wind_amp: float) -> PackedFloat32Array:
+	var dur := total_beats * beat_sec
+	var n := int(dur * float(AUDIO_RATE))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	# plucked melody notes (가야금 느낌)
+	for ev in events:
+		var f := float(ev[1])
+		var start := int(float(ev[0]) * beat_sec * float(AUDIO_RATE))
+		var dur_s := float(ev[2]) * beat_sec
+		var amp := float(ev[3]) if ev.size() > 3 else 0.34
+		var note := _synth_tone(f, dur_s + 0.35, amp, 4.4, "pluck")
+		_mix_into(buf, note, start)
+		if f > 300.0:
+			_mix_into(buf, _synth_tone(f * 0.5, dur_s + 0.5, amp * 0.32, 3.6, "sine"), start)
+	# drone pad (integer cycles so the loop is seamless)
+	for df in drone_freqs:
+		var f2 := float(df)
+		var cycles := maxf(1.0, round(f2 * dur))
+		var w := TAU * cycles / float(n)
+		var ph := 0.0
+		for i in range(n):
+			var t := float(i) / float(AUDIO_RATE)
+			var trem := 0.55 + 0.25 * sin(TAU * 0.11 * t)
+			buf[i] += sin(ph) * 0.075 * trem
+			ph += w
+	# wind / night breeze (low-passed noise swell)
+	if wind_amp > 0.0:
+		var seed_v := 98765
+		var lp := 0.0
+		for i in range(n):
+			seed_v = (seed_v * 1103515245 + 12345) & 0x7fffffff
+			var r := float(seed_v) / float(0x7fffffff) * 2.0 - 1.0
+			lp = lerpf(lp, r, 0.02)
+			var t2 := float(i) / float(AUDIO_RATE)
+			buf[i] += lp * wind_amp * (0.5 + 0.5 * sin(TAU * 0.07 * t2))
+	# normalize
+	var peak := 0.0
+	for i in range(n):
+		peak = maxf(peak, absf(buf[i]))
+	if peak > 0.92:
+		var k := 0.92 / peak
+		for i in range(n):
+			buf[i] *= k
+	return buf
+
+
+func _build_bgm() -> void:
+	# 낮: 평조 (G4 A4 C5 D5 E5) — 맑고 서정적인 가야금 아르페지오, 72 BPM
+	var day_notes := [
+		[0.0, 392.0, 1.0], [1.0, 440.0, 1.0], [2.0, 523.25, 1.5], [3.5, 440.0, 0.5],
+		[4.0, 587.33, 1.0], [5.0, 523.25, 1.0], [6.0, 440.0, 1.8],
+		[8.0, 659.25, 1.0], [9.0, 587.33, 1.0], [10.0, 523.25, 1.5], [11.5, 587.33, 0.5],
+		[12.0, 783.99, 1.0], [13.0, 659.25, 1.0], [14.0, 523.25, 1.0], [15.0, 392.0, 0.9],
+		[0.0, 196.0, 2.0, 0.20], [4.0, 261.63, 2.0, 0.18], [8.0, 196.0, 2.0, 0.20], [12.0, 293.66, 2.0, 0.18],
+	]
+	bgm_day_stream = _make_wav(_synth_bgm(day_notes, 16.0, 60.0 / 72.0, [196.0, 293.66], 0.0), true)
+	# 밤: 계면조 (A3 C4 D4 E4 G4) — 낮은 음역의 고요하고 긴장감 있는 선율 + 바람, 52 BPM
+	var night_notes := [
+		[0.0, 220.0, 2.0], [2.0, 261.63, 1.0], [3.0, 293.66, 1.0],
+		[4.0, 329.63, 2.0], [6.0, 293.66, 1.8],
+		[8.0, 261.63, 1.5], [9.5, 220.0, 2.4],
+		[12.0, 196.0, 2.0], [14.0, 220.0, 1.8],
+		[0.0, 110.0, 3.0, 0.26], [8.0, 164.81, 3.0, 0.22],
+	]
+	bgm_night_stream = _make_wav(_synth_bgm(night_notes, 16.0, 60.0 / 52.0, [110.0, 164.81], 0.09), true)
+
+
+func _build_all_audio() -> void:
+	if audio_built:
+		return
+	_build_sfx()
+	_build_bgm()
+	audio_built = true
+
+
+func unlock_audio() -> void:
+	if audio_unlocked:
+		return
+	_build_all_audio()
+	audio_unlocked = true
+	if bgm_player == null and not is_headless_test:
+		return
+	_update_bgm_for_phase(true)
+	_apply_audio_volume()
+
+
+func _update_bgm_for_phase(force: bool = false) -> void:
+	if bgm_player == null or not audio_unlocked:
+		return
+	var want := "night" if (phase == Phase.NIGHT or phase == Phase.DUSK_WARNING) else "day"
+	if not force and want == bgm_current and bgm_player.playing:
+		return
+	bgm_current = want
+	bgm_player.stream = bgm_night_stream if want == "night" else bgm_day_stream
+	if bgm_player.stream != null:
+		bgm_player.play()
+
+
+func get_volume_linear() -> float:
+	if sfx_muted:
+		return 0.0
+	var steps: Array = balance.get_value("audio", "volume_steps", [0.0, 0.35, 0.7, 1.0])
+	var i := clampi(volume_step, 0, steps.size() - 1)
+	return float(steps[i])
+
+
+func _apply_audio_volume() -> void:
+	var v := get_volume_linear()
+	if bgm_player != null:
+		bgm_player.volume_db = linear_to_db(maxf(0.0001, v * 0.70))
+	for p in sfx_players:
+		p.volume_db = linear_to_db(maxf(0.0001, v * 0.90))
+	_update_audio_button_labels()
+
+
+func toggle_mute() -> bool:
+	sfx_muted = not sfx_muted
+	_apply_audio_volume()
+	return sfx_muted
+
+
+func cycle_volume() -> int:
+	var steps: Array = balance.get_value("audio", "volume_steps", [0.0, 0.35, 0.7, 1.0])
+	volume_step = (volume_step + 1) % steps.size()
+	_apply_audio_volume()
+	return volume_step
+
+
+func get_volume_label() -> String:
+	var names := ["끔", "낮음", "중간", "높음"]
+	return str(names[clampi(volume_step, 0, names.size() - 1)])
+
+
+func _update_audio_button_labels() -> void:
+	if btn_mute != null:
+		btn_mute.text = "소리: 끔" if (sfx_muted or volume_step == 0) else "소리: 켬"
+	if btn_volume != null:
+		btn_volume.text = "음량: %s" % get_volume_label()
+
+
+func play_sfx(sfx_name: String) -> void:
+	if is_headless_test or sfx_muted or volume_step <= 0:
+		return
+	if not audio_unlocked:
+		return
+	if not sfx_streams.has(sfx_name) or sfx_players.is_empty():
+		return
+	var p: AudioStreamPlayer = sfx_players[sfx_next_player]
+	sfx_next_player = (sfx_next_player + 1) % sfx_players.size()
+	p.stream = sfx_streams[sfx_name]
+	p.play()
+	sfx_play_count += 1
 
 
 func drop_coin() -> bool:
-	if is_game_over or king_coins <= 0:
+	if is_game_over or is_victory or king_coins <= 0:
 		return false
 	king_coins -= 1
 	has_dropped_once = true
 	drop_fx_list.append({"x": king_x, "age": 0.0})
+	_spawn_particles("spark", king_x, 3)
+	play_sfx("coin")
 	dropped_coins.append({"x": king_x, "age": 0.0, "claimed": false})
 	_resolve_coin_interaction(dropped_coins.size() - 1)
 	return true
@@ -1866,6 +2305,9 @@ func damage_king() -> void:
 	if is_game_over or king_invuln > 0.0:
 		return
 	king_invuln = float(balance.get_value("king", "hit_invuln_sec", 1.0))
+	hit_flash_timer = 0.35
+	shake_timer = 0.32
+	play_sfx("hit")
 	if has_protection_talisman:
 		has_protection_talisman = false
 		return
@@ -2254,10 +2696,12 @@ func _update_hud() -> void:
 			get_daily_upkeep(),
 		]
 	if guide_label != null:
-		if not has_moved_once:
-			guide_label.text = "목표: 해가 지기 전에 성벽을 쌓고 백성을 모으세요\n조작: 세자 기준 좌우 아무 곳이나 눌러 이동 · 지점 앞에서 버튼 홀드로 엽전 투입"
-		elif not has_dropped_once:
-			guide_label.text = "지점 앞에서 오른쪽 아래 버튼을 누르고 있으면 엽전이 하나씩 떨어집니다"
+		var th := get_tutorial_hint()
+		if th != "":
+			if tutorial_step == 0:
+				guide_label.text = "목표: 해가 지기 전에 성벽을 쌓고 백성을 모으세요\n" + th
+			else:
+				guide_label.text = th
 		else:
 			guide_label.text = ""
 	if banner_label != null:
@@ -2396,6 +2840,14 @@ func _setup_overlays() -> void:
 	btn_restart.pressed.connect(restart_game)
 	rv.add_child(btn_restart)
 	result_overlay.visible = false
+	title_overlay.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed:
+			unlock_audio()
+	)
+	result_overlay.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and ev.pressed:
+			unlock_audio()
+	)
 
 
 func _hide_overlays() -> void:
@@ -2442,11 +2894,13 @@ func _show_result_overlay(victory: bool) -> void:
 
 
 func start_new_game() -> void:
+	unlock_audio()
 	_init_world()
 	game_started = true
 
 
 func continue_game() -> void:
+	unlock_audio()
 	if load_game():
 		game_started = true
 	else:
@@ -2455,11 +2909,13 @@ func continue_game() -> void:
 
 
 func restart_game() -> void:
+	unlock_audio()
 	_init_world()
 	game_started = true
 
 
 func start_next_region() -> void:
+	unlock_audio()
 	var regions: Array = balance.data.get("regions", [])
 	if region_idx + 1 < regions.size():
 		_init_world(region_idx + 1)
