@@ -2264,7 +2264,7 @@ func _draw() -> void:
 			if can_upgrade_wall_to(2):
 				_draw_cost_pips(wx, ground_y - 88.0, int(w["coins"]), next_cost)
 			else:
-				_draw_nameplate(wx, ground_y - 80.0, "본진 2단계 해금", Color(0.90, 0.62, 0.56))
+				_draw_nameplate(wx, ground_y - 80.0, "본진 2단계", Color(0.90, 0.62, 0.56))
 		else:
 			var h := 74.0 if tier == 2 else 98.0
 			draw_rect(Rect2(wx - 18.0, ground_y - h, 36.0, h), Color(0.58, 0.60, 0.64))
@@ -2282,7 +2282,7 @@ func _draw() -> void:
 				if can_upgrade_wall_to(tier + 1):
 					_draw_cost_pips(wx, ground_y - h - 44.0, int(w["coins"]), _get_wall_upgrade_cost(tier + 1))
 				else:
-					_draw_nameplate(wx, ground_y - h - 36.0, "본진 2단계 해금", Color(0.90, 0.62, 0.56))
+					_draw_nameplate(wx, ground_y - h - 36.0, "본진 2단계", Color(0.90, 0.62, 0.56))
 		# torch glow on built walls (night / dusk)
 		if phase == Phase.NIGHT or phase == Phase.DUSK_WARNING:
 			var fl := sin(anim_time * 9.0 + wx * 0.05) * 2.0
@@ -2316,7 +2316,7 @@ func _draw() -> void:
 				if can_upgrade_tower_to(2):
 					_draw_cost_pips(tx2, ground_y - th - 64.0, int(t["coins"]), int(balance.get_value("costs", "tower_tier_2", 4)))
 				else:
-					_draw_nameplate(tx2, ground_y - th - 56.0, "본진 2단계 해금", Color(0.90, 0.62, 0.56))
+					_draw_nameplate(tx2, ground_y - th - 56.0, "본진 2단계", Color(0.90, 0.62, 0.56))
 
 	# 3i. Fire carts (화차 / 신기전)
 	_draw_fire_carts()
@@ -2541,7 +2541,7 @@ func _draw_town_center() -> void:
 			var sp_age := fmod(anim_time * 0.9 + float(sp) * 0.33, 1.0)
 			draw_rect(Rect2(tx - 6.0 + float(sp) * 6.0 + sin(anim_time * 3.0 + float(sp)) * 4.0, gy - 40.0 - sp_age * 36.0, 2.0, 2.0), Color(1.0, 0.72, 0.30, 1.0 - sp_age))
 	var label := "%s Lv.%d" % [_town_label(tier), tier]
-	var top_y := gy - 188.0 if tier >= 3 else (gy - 122.0 if tier >= 2 else gy - 54.0)
+	var top_y := gy - 190.0 if tier >= 3 else (gy - 126.0 if tier >= 2 else gy - 112.0)
 	_draw_nameplate(tx, top_y, label, Color(1.0, 0.90, 0.68))
 	if can_upgrade_town():
 		_draw_cost_pips(tx, top_y - 30.0, int(town_center["coins"]), get_town_upgrade_cost(tier + 1))
@@ -2561,7 +2561,7 @@ func _draw_fire_carts() -> void:
 			if is_fire_cart_unlocked(1):
 				_draw_cost_pips(fx, gy - 52.0, int(fc["coins"]), get_fire_cart_cost(1))
 			else:
-				_draw_nameplate(fx, gy - 44.0, "본진 2단계 해금", Color(0.90, 0.62, 0.56))
+				_draw_nameplate(fx, gy - 44.0, "본진 2단계", Color(0.90, 0.62, 0.56))
 		else:
 			# cart base + wheels
 			draw_rect(Rect2(fx - 24.0, gy - 26.0, 48.0, 16.0), Color(0.40, 0.28, 0.16))
@@ -2589,7 +2589,7 @@ func _draw_fire_carts() -> void:
 				if is_fire_cart_unlocked(next_ft):
 					_draw_cost_pips(fx, gy - 96.0, int(fc["coins"]), get_fire_cart_cost(next_ft))
 				else:
-					_draw_nameplate(fx, gy - 88.0, "본진 3단계 해금", Color(0.90, 0.62, 0.56))
+					_draw_nameplate(fx, gy - 88.0, "본진 3단계", Color(0.90, 0.62, 0.56))
 
 
 func _draw_dokkaebi(e: Dictionary) -> void:

@@ -66,7 +66,7 @@
     "cooldown_by_tier": [0, 1.4, 1.1]
   },
   "fire_cart": {
-    "sites": [-980.0, 580.0],
+    "sites": [-980.0, 600.0],
     "tier_costs": [0, 6, 8],
     "required_town_tier": [0, 2, 3],
     "tiers": [
@@ -177,7 +177,7 @@
     ]
   },
   "hidden_shrine": {
-    "x": 860.0,
+    "x": 920.0,
     "cost": 5,
     "hint": "성황당",
     "permanent_damage_mult": 1.1,
