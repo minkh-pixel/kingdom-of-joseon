@@ -43,9 +43,13 @@ PURCHASES_NEW = {
     2: [("farm_L", 3), ("wall_L2", 3), ("wall_R2", 3), ("bow", 2), ("recruit", 1)],
     3: [("town2", 8), ("firecart_L", 6), ("tower_L2", 4)],
     4: [("firecart_R", 6), ("wall_L3", 8), ("wall_R3", 8)],
-    5: [("town3", 16), ("haetae", 4), ("pouch1", 6)],
-    6: [("fire_master", 8), ("shrine", 5), ("pouch2", 10)],
-    7: [("cheongryong", 8), ("tower_R2", 4)],
+    5: [("town3", 16)],
+    6: [("haetae", 4)],
+    7: [("pouch1", 6), ("fire_master", 8)],
+    8: [("pouch2", 10)],
+    9: [("shrine", 5)],
+    10: [("cheongryong", 8)],
+    11: [("tower_R2", 4)],
 }
 # 구매 계획 (구 Sprint 8 밸런스에는 본진/화차/성황당/화포장/청룡/주머니 업그레이드 없음)
 PURCHASES_OLD = {
@@ -102,9 +106,10 @@ def new_rules_day(day, comp):
     if w:
         farm_interval *= WINTER["farm_interval_mult"]
     farm = comp["farmer"] * (DAY_SEC / farm_interval)
-    wave = min(20, 2 + 2 * (day - 1))
+    wave_cap = B["dokkaebi"]["wave_cap"]
+    wave = min(wave_cap, 2 + 2 * (day - 1))
     if blood_moon(day):
-        wave = math.ceil(wave * B["blood_moon"]["wave_mult"])
+        wave = min(wave_cap, math.ceil(wave * B["blood_moon"]["wave_mult"]))
     if rest_day(day):
         wave = max(1, wave - B["blood_moon"]["rest_day_wave_reduction"])
     night = math.floor(wave * 0.85)
@@ -131,7 +136,10 @@ def run(label, day_fn, purchases, days=14):
         spend = sum(c for _, c in purchases.get(d, []))
         # 구매는 수입 합산 후 지불 (부족하면 금고/주머니 차감, 음수 불가 → 미지출로 이월)
         avail = pouch + vault + income
-        pay_upkeep = min(avail, upkeep)
+        # 군량 차감 후 최소 보유(reserve)는 남긴다
+        reserve = int(ECO.get("upkeep_reserve_coins", 0))
+        payable = max(0, min(upkeep, avail - min(reserve, avail)))
+        pay_upkeep = payable
         avail -= pay_upkeep
         pay_spend = min(avail, spend)
         remaining = avail - pay_spend

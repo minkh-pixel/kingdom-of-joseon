@@ -425,7 +425,7 @@ func _init() -> void:
 	_assert(not main.is_winter(12) and main.is_winter(13), "S9: Winter starts on day 13")
 	main.day = 13
 	_assert(main.get_hunt_reward(1) == 0 and main.get_hunt_reward(3) == 1, "S9: Winter halves hunting income (rabbit 0, deer 1)")
-	_assert(is_equal_approx(main.get_farm_interval(), 72.0), "S9: Winter doubles farm interval (36s -> 72s)")
+	_assert(is_equal_approx(main.get_farm_interval(), 54.0), "S9: Winter lengthens farm interval (36s -> 54s)")
 	_assert(main.get_wildlife_respawn_interval() > 30.0, "S9: Winter slows wildlife respawn (x1.5)")
 
 	# Economy: decay after day 3 + upkeep from day 3
@@ -451,7 +451,154 @@ func _init() -> void:
 	main.king_coins = 0
 	main.vault_coins = 6
 	paid = main._apply_daily_upkeep()
-	_assert(paid == 6 and main.vault_coins == 0, "S9: Upkeep spills over from pouch to Hojo vault")
+	_assert(paid == 3 and main.vault_coins == 3, "S9: Upkeep spills to vault and keeps 3-yeopjeon reserve")
+	main.day = 3
+	main.king_coins = 4
+	main.vault_coins = 0
+	paid = main._apply_daily_upkeep()
+	_assert(paid == 1 and main.king_coins == 3, "S9: Upkeep reserves at least 3 yeopjeon (anticipates 0-stall)")
+
+	# =========================================================
+	# [Sprint 10] Enemy variants, Blood Moon, Victory/Defeat/Restart, real Save/Load
+	# =========================================================
+	main._init_world()
+	main.game_started = true
+	main.day = 2
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(1, "normal")
+	main._spawn_dokkaebi(-1, "swift")
+	main._spawn_dokkaebi(1, "brute")
+	var e_normal: Dictionary = main.dokkaebis[0]
+	var e_swift: Dictionary = main.dokkaebis[1]
+	var e_brute: Dictionary = main.dokkaebis[2]
+	_assert(str(e_swift["variant"]) == "swift" and float(e_swift["speed_mult"]) > 1.5 and float(e_swift["hp"]) < float(e_normal["hp"]), "S10: Swift 잡귀 is faster and lower HP than normal")
+	_assert(str(e_brute["variant"]) == "brute" and float(e_brute["hp"]) > float(e_normal["hp"]) * 2.5 and float(e_brute["speed_mult"]) < 0.7, "S10: Brute 거대 도깨비 has 2.6x HP and slower speed")
+	_assert(float(e_brute["wall_damage_mult"]) >= 2.0 and float(e_brute["damage_mult"]) > 1.0, "S10: Brute deals double damage to walls")
+	# Brute wall hit: 6 * 1.5 * 2.0 = 18 damage
+	main.dokkaebis.clear()
+	main.walls[0]["tier"] = 2
+	main.walls[0]["max_hp"] = 70.0
+	main.walls[0]["hp"] = 70.0
+	main._spawn_dokkaebi(-1, "brute")
+	main.dokkaebis[0]["x"] = -340.0
+	main.dokkaebis[0]["attack_timer"] = 0.0
+	main.step_simulation(0.1)
+	_assert(float(main.walls[0]["hp"]) <= 52.01, "S10: Brute hits wall for 18 damage (70 -> 52)")
+	main.dokkaebis.clear()
+	# Spawn pools by day
+	var seen: Dictionary = {}
+	for _i in range(80):
+		seen[main.pick_dokkaebi_variant()] = true
+	_assert(seen.has("swift") and not seen.has("brute"), "S10: Day 2 spawn pool includes swift but not brute")
+	main.day = 4
+	seen.clear()
+	for _i in range(80):
+		seen[main.pick_dokkaebi_variant()] = true
+	_assert(seen.has("brute") and seen.has("swift") and seen.has("normal"), "S10: Day 4 spawn pool includes brute")
+
+	# --- Blood Moon ---
+	_assert(main.is_blood_moon_night(5) and main.is_blood_moon_night(10) and not main.is_blood_moon_night(4), "S10: Blood Moon every 5th day (5, 10, ...)")
+	_assert(main.get_night_wave_count(5) == 15 and main.get_wave_count_for_day(5) == 10, "S10: Blood Moon night wave = ceil(10*1.5) = 15")
+	_assert(main.is_rest_day(6) == true and main.is_rest_day(5) == false, "S10: Day after Blood Moon is a rest day")
+	_assert(main.get_night_wave_count(6) == 10, "S10: Rest day night wave = 12 - 2 = 10")
+	main.day = 5
+	main.king_coins = 5
+	main.vault_coins = 0
+	main.king_jades = 0
+	main.dropped_coins.clear()
+	main.dokkaebis.clear()
+	main._enter_night()
+	_assert(main.wave_spawn_queue == 15 and main.is_blood_moon_night(), "S10: _enter_night on day 5 queues Blood Moon wave of 15")
+	main.night_dokkaebi_defeated = 12
+	main.night_dokkaebi_spawned = 15
+	main.dokkaebis.clear()
+	main._enter_dawn_summary()
+	_assert("붉은 달" in main.last_dawn_summary and main.king_coins == 8, "S10: Blood Moon dawn grants +3 bonus yeopjeon")
+	main._enter_day()
+	_assert(main.day == 6 and main.rest_day_today == true, "S10: Day 6 is flagged as rest day")
+	_assert(is_equal_approx(main.phase_timer, main.day_duration + 20.0), "S10: Rest day daytime lasts +20s longer")
+
+	# --- Victory / Restart ---
+	main._init_world()
+	main.game_started = true
+	main.day = 3
+	_assert(main.is_victory == false and main.portals[0]["destroyed"] == false and main.portals[1]["destroyed"] == false, "S10: Fresh world has both portals intact")
+	main.damage_portal(0, 999.0)
+	_assert(main.portals[0]["destroyed"] == true and main.is_victory == false, "S10: Destroying one portal does not end the region")
+	main.damage_portal(1, 999.0)
+	_assert(main.portals[1]["destroyed"] == true and main.is_victory == true, "S10: Destroying both portals triggers victory")
+	var day_at_victory: int = main.day
+	main.king_x = -900.0
+	main.step_simulation(0.5)
+	_assert(is_equal_approx(main.king_x, -900.0) and main.day == day_at_victory, "S10: Simulation freezes after victory")
+	main.restart_game()
+	_assert(main.is_victory == false and main.day == 1 and main.king_coins == 8 and main.get_town_tier() == 1, "S10: Restart resets victory, day, coins, town center")
+	_assert(main.portals[0]["destroyed"] == false and main.portals[1]["destroyed"] == false and main.is_game_over == false, "S10: Restart rebuilds portals and clears game over")
+	_assert(main.count_units(main.Job.VAGRANT) == 3 and main.count_units(main.Job.ARCHER) == 1, "S10: Restart restores starter units")
+
+	# --- Defeat / Restart ---
+	main.has_protection_talisman = false
+	main.king_coins = 0
+	main.has_royal_seal = true
+	main.royal_seal_dropped = false
+	main.king_invuln = 0.0
+	main.damage_king()
+	_assert(main.royal_seal_dropped == true and main.is_game_over == false, "S10: First hit at 0 coins drops royal seal")
+	main.king_invuln = 0.0
+	main.damage_king()
+	_assert(main.is_game_over == true and main.game_over_reason != "", "S10: Second hit triggers defeat state")
+	main.restart_game()
+	_assert(main.is_game_over == false and main.has_royal_seal == true and main.king_coins == 8, "S10: Restart after defeat clears defeat state")
+
+	# --- Real Save / Load (user://save.json) ---
+	main.restart_game()
+	main.day = 4
+	main.king_coins = 13
+	main.vault_coins = 5
+	main.king_jades = 2
+	main.pouch_tier = 1
+	main.pouch_capacity = 30
+	main.king_max_coins = 30
+	main.town_center["tier"] = 2
+	main.walls[0]["tier"] = 2
+	main.walls[0]["max_hp"] = 70.0
+	main.walls[0]["hp"] = 45.0
+	main.farm_plots[0]["built"] = true
+	main.hidden_tree["opened"] = true
+	main.king_x = 123.0
+	main.haetae_unlocked = true
+	main._apply_mount_stats("haetae")
+	main._spawn_unit(main.Job.FARMER, 50.0)
+	main.damage_portal(1, 25.0)
+	main._autosave("s10_test_save")
+	_assert(main.has_save() == true, "S10: _autosave writes user://save.json (has_save true)")
+	var save_raw := FileAccess.get_file_as_string("user://save.json")
+	var save_parsed: Variant = JSON.parse_string(save_raw)
+	_assert(save_parsed is Dictionary and int((save_parsed as Dictionary).get("day", 0)) == 4, "S10: save.json is valid JSON with serialized day")
+	# mutate then load
+	main.day = 9
+	main.king_coins = 0
+	main.vault_coins = 0
+	main.town_center["tier"] = 1
+	main.walls[0]["tier"] = 0
+	main.farm_plots[0]["built"] = false
+	main.hidden_tree["opened"] = false
+	main.king_x = -500.0
+	main.current_mount = "horse"
+	main.haetae_unlocked = false
+	main.units.clear()
+	main.portals[1]["hp"] = 60.0
+	main.portals[1]["destroyed"] = false
+	main.pouch_tier = 0
+	main.pouch_capacity = 20
+	_assert(main.load_game() == true, "S10: load_game restores from save.json")
+	_assert(main.day == 4 and main.king_coins == 13 and main.vault_coins == 5 and main.king_jades == 2, "S10: Load restores day, coins, vault, jades")
+	_assert(main.pouch_tier == 1 and main.pouch_capacity == 30 and main.king_max_coins == 30, "S10: Load restores pouch upgrade")
+	_assert(main.get_town_tier() == 2 and int(main.walls[0]["tier"]) == 2 and is_equal_approx(float(main.walls[0]["hp"]), 45.0), "S10: Load restores town center & wall state")
+	_assert(main.farm_plots[0]["built"] == true and main.hidden_tree["opened"] == true, "S10: Load restores farm & hidden tree")
+	_assert(is_equal_approx(main.king_x, 123.0) and main.current_mount == "haetae" and main.haetae_unlocked == true, "S10: Load restores position & mount")
+	_assert(main.count_units(main.Job.FARMER) == 1, "S10: Load restores units")
+	_assert(main.portals[1]["destroyed"] == false and is_equal_approx(float(main.portals[1]["hp"]), 35.0), "S10: Load restores portal damage (60 -> 35)")
 
 	main.queue_free()
 

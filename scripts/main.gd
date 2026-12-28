@@ -11,7 +11,7 @@ extends Node2D
 
 const BalanceScript := preload("res://scripts/balance.gd")
 const KOREAN_FONT: Font = preload("res://assets/fonts/NanumGothic-Regular.ttf")
-const AUTOSAVE_PATH := "user://autosave.json"
+const AUTOSAVE_PATH := "user://save.json"
 
 enum Phase { DAY, DUSK_WARNING, NIGHT, DAWN_SUMMARY }
 enum Job { VAGRANT, PEASANT, ARCHER, BUILDER, FARMER, OFFICER }
@@ -43,7 +43,11 @@ var dawn_summary_sec := 4.0
 var dusk_triggered_today := false
 var last_dawn_summary := ""
 var is_game_over := false
+var is_victory := false
 var game_over_reason := ""
+var game_started := false
+var total_dokkaebi_defeated := 0
+var brute_warned_tonight := false
 
 # Night & economy stats
 var night_dokkaebi_spawned := 0
@@ -128,6 +132,11 @@ var fire_master: Dictionary = {}
 var hidden_shrine: Dictionary = {}
 var dice_board: Dictionary = {}
 var region_idx := 0
+var shrine_blessing := false
+var morale_timer := 0.0
+var tutorial_step := 0
+var sfx_muted := false
+var volume_step := 2
 
 var wave_spawn_queue := 0
 var wave_spawn_timer := 0.0
@@ -145,14 +154,29 @@ var btn_drop: Button
 var coin_count_label: Label
 var pouch_bar: ProgressBar
 var season_label: Label
+var title_overlay: Control
+var result_overlay: Control
+var result_title_label: Label
+var result_stats_label: Label
+var btn_new_game: Button
+var btn_continue: Button
+var btn_restart: Button
+var btn_next_region: Button
+var hint_label: Label
+var cheongryong_unlocked := false
 
 
 func _ready() -> void:
 	balance = BalanceScript.load_from_file()
 	_apply_balance()
 	_init_world()
-	if not is_headless_test:
+	if is_headless_test:
+		game_started = true
+	else:
+		game_started = false
 		_setup_camera_and_hud()
+		_setup_overlays()
+		_show_title_overlay()
 
 
 func _apply_balance() -> void:
@@ -169,14 +193,20 @@ func _apply_balance() -> void:
 	night_duration = float(balance.get_value("cycle", "night_duration_sec", night_duration))
 
 
-func _init_world() -> void:
+func _init_world(region_index: int = -1) -> void:
+	if region_index >= 0:
+		var regs: Array = balance.data.get("regions", [])
+		region_idx = clampi(region_index, 0, maxi(0, regs.size() - 1))
 	day = 1
 	phase = Phase.DAY
 	phase_timer = day_duration
 	dusk_triggered_today = false
 	last_dawn_summary = ""
 	is_game_over = false
+	is_victory = false
 	game_over_reason = ""
+	total_dokkaebi_defeated = 0
+	brute_warned_tonight = false
 	king_x = 0.0
 	king_facing = 1.0
 	king_coins = int(balance.get_value("king", "start_coins", 8))
@@ -218,6 +248,9 @@ func _init_world() -> void:
 	rest_day_today = false
 	king_moving = false
 	ride_cycle = 0.0
+	shrine_blessing = false
+	morale_timer = 0.0
+	tutorial_step = 0
 
 	# Fixed-slot walls (흙더미 -> 나무 성벽 -> 석벽)
 	walls = [
@@ -248,15 +281,6 @@ func _init_world() -> void:
 			"attack_timer": 0.0,
 			"side": -1 if float(fc_sites[si]) < 0.0 else 1,
 		})
-	battle_fx.clear()
-	particles.clear()
-	banner_override_text = ""
-	banner_override_timer = 0.0
-	last_upkeep_paid = 0
-	last_upkeep_day = 0
-	rest_day_today = false
-	king_moving = false
-	ride_cycle = 0.0
 	# Tool shops (활 2, 망치 3, 낫 2)
 	shops = [
 		{"id": "shop_bow", "label": "활 상점(2)", "x": -110.0, "job": Job.ARCHER, "cost": int(balance.get_value("costs", "tool_bow", 2)), "stock": 0},
@@ -273,7 +297,8 @@ func _init_world() -> void:
 		{"x": 780.0},
 	]
 	# Portals (귀문) with HP & counterattack wave on destruction
-	var p_hp := float(balance.get_value("portals", "hp", 60.0))
+	var reg: Dictionary = _get_region()
+	var p_hp := float(reg.get("portal_hp", balance.get_value("portals", "hp", 60.0)))
 	portals = [
 		{"id": "portal_L", "x": left_portal_x, "side": -1, "hp": p_hp, "max_hp": p_hp, "destroyed": false},
 		{"id": "portal_R", "x": right_portal_x, "side": 1, "hp": p_hp, "max_hp": p_hp, "destroyed": false},
@@ -282,11 +307,16 @@ func _init_world() -> void:
 	squad_order_active = false
 	squad_target_portal_idx = 1
 
-	# Mounts (기본 말 / 해태)
+	# Mounts (기본 말 / 해태 / 청룡)
 	mount_stable_x = float(balance.get_value("mounts", "stable_x", -150.0))
 	current_mount = "horse"
 	haetae_unlocked = false
+	cheongryong_unlocked = false
 	_apply_mount_stats("horse")
+
+	# Sprint 12: hidden shrine & dice board
+	hidden_shrine = {}
+	dice_board = {}
 
 	# Hidden piece: Old Tree (고목)
 	hidden_tree = {
@@ -342,6 +372,7 @@ func _init_world() -> void:
 	_spawn_wildlife("rabbit", -430.0)
 	_spawn_wildlife("rabbit", 420.0)
 	_spawn_wildlife("deer", 560.0)
+	_hide_overlays()
 
 
 func _create_yeopjeon_icon_texture() -> ImageTexture:
@@ -515,6 +546,9 @@ func _process(delta: float) -> void:
 	if is_headless_test:
 		return
 	anim_time += delta
+	if not game_started:
+		queue_redraw()
+		return
 	step_simulation(delta)
 	if cam != null:
 		cam.position = Vector2(lerpf(cam.position.x, king_x, minf(1.0, delta * 6.0)), 360.0)
@@ -559,7 +593,7 @@ func _get_king_screen_x() -> float:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_game_over:
+	if is_game_over or is_victory or not game_started:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode in [KEY_SPACE, KEY_DOWN, KEY_S]:
@@ -601,7 +635,7 @@ func _get_move_axis() -> float:
 
 
 func step_simulation(delta: float) -> void:
-	if is_game_over:
+	if is_game_over or is_victory or not game_started:
 		return
 
 	if king_invuln > 0.0:
@@ -874,9 +908,13 @@ func _apply_daily_upkeep() -> int:
 	if due <= 0:
 		last_upkeep_paid = 0
 		return 0
-	var from_pouch := mini(king_coins, due)
+	# 차감 후 최소 보유 엽전은 남긴다 (0으로 오래 붙지 않도록)
+	var reserve := int(balance.get_value("economy", "upkeep_reserve_coins", 3))
+	var total_avail := king_coins + vault_coins
+	var payable := maxi(0, mini(due, total_avail - mini(reserve, total_avail)))
+	var from_pouch := mini(king_coins, payable)
 	king_coins -= from_pouch
-	var remain := due - from_pouch
+	var remain := payable - from_pouch
 	var from_vault := mini(vault_coins, remain)
 	vault_coins -= from_vault
 	last_upkeep_paid = from_pouch + from_vault
@@ -903,6 +941,49 @@ func is_blood_moon_night(for_day: int = -1) -> bool:
 	var every := int(balance.get_value("blood_moon", "every_days", 5))
 	var first := int(balance.get_value("blood_moon", "first_day", 5))
 	return every > 0 and d >= first and (d - first) % every == 0
+
+
+func is_rest_day(for_day: int = -1) -> bool:
+	var d := day if for_day < 0 else for_day
+	return d > 1 and is_blood_moon_night(d - 1)
+
+
+func get_night_wave_count(for_day: int = -1) -> int:
+	var d := day if for_day < 0 else for_day
+	var base := get_wave_count_for_day(d)
+	var reg: Dictionary = _get_region()
+	var cnt := int(ceil(float(base) * float(reg.get("wave_mult", 1.0))))
+	if is_blood_moon_night(d):
+		cnt = int(ceil(float(cnt) * float(balance.get_value("blood_moon", "wave_mult", 1.5))))
+	elif is_rest_day(d):
+		cnt = maxi(1, cnt - int(balance.get_value("blood_moon", "rest_day_wave_reduction", 2)))
+	var wave_cap := int(balance.get_value("dokkaebi", "wave_cap", 20))
+	return mini(cnt, wave_cap)
+
+
+func get_variant_cfg(variant_id: String) -> Dictionary:
+	var variants: Dictionary = balance.get_value("dokkaebi", "variants", {})
+	return variants.get(variant_id, {})
+
+
+func pick_dokkaebi_variant() -> String:
+	var variants: Dictionary = balance.get_value("dokkaebi", "variants", {})
+	var total_w := 0
+	var candidates: Array = []
+	for vid in variants.keys():
+		var cfg: Dictionary = variants[vid]
+		if day >= int(cfg.get("from_day", 1)):
+			total_w += int(cfg.get("weight", 1))
+			candidates.append(str(vid))
+	if candidates.is_empty() or total_w <= 0:
+		return "normal"
+	var roll := randi_range(1, total_w)
+	var acc := 0
+	for vid in candidates:
+		acc += int(variants[vid].get("weight", 1))
+		if roll <= acc:
+			return vid
+	return "normal"
 
 
 func get_unit_damage_mult() -> float:
@@ -1172,6 +1253,12 @@ func damage_portal(portal_idx: int, dmg: float) -> void:
 		squad_order_active = false
 		_trigger_counter_wave(int(p["side"]))
 		_autosave("portal_destroyed_%s" % str(p["id"]))
+		var all_destroyed := true
+		for pp in portals:
+			if not pp.get("destroyed", false):
+				all_destroyed = false
+		if all_destroyed:
+			_trigger_victory()
 
 
 func _trigger_counter_wave(side: int) -> void:
@@ -1378,6 +1465,7 @@ func _update_towers(delta: float) -> void:
 			if float(dokkaebis[e_idx]["hp"]) <= 0.0:
 				dokkaebis.remove_at(e_idx)
 				night_dokkaebi_defeated += 1
+				total_dokkaebi_defeated += 1
 				king_coins = mini(king_max_coins, king_coins + 1)
 				night_coins_earned += 1
 				_spawn_particles("hit", target_x, 5)
@@ -1412,6 +1500,7 @@ func _update_fire_carts(delta: float) -> void:
 				if float(dokkaebis[i]["hp"]) <= 0.0:
 					dokkaebis.remove_at(i)
 					night_dokkaebi_defeated += 1
+					total_dokkaebi_defeated += 1
 					king_coins = mini(king_max_coins, king_coins + 1)
 					night_coins_earned += 1
 
@@ -1554,6 +1643,7 @@ func _update_units(delta: float) -> void:
 						if float(dokkaebis[enemy_idx]["hp"]) <= 0.0:
 							dokkaebis.remove_at(enemy_idx)
 							night_dokkaebi_defeated += 1
+							total_dokkaebi_defeated += 1
 							king_coins = mini(king_max_coins, king_coins + 1)
 							night_coins_earned += 1
 							_spawn_particles("hit", ux, 4)
@@ -1702,6 +1792,7 @@ func _update_general(delta: float) -> void:
 		if float(dokkaebis[target_e]["hp"]) <= 0.0:
 			dokkaebis.remove_at(target_e)
 			night_dokkaebi_defeated += 1
+			total_dokkaebi_defeated += 1
 			king_coins = mini(king_max_coins, king_coins + 1)
 			night_coins_earned += 1
 
@@ -1725,12 +1816,16 @@ func _find_damaged_wall() -> int:
 
 
 func _update_dokkaebis(delta: float) -> void:
-	var dmg := float(balance.get_value("dokkaebi", "attack_damage", 6))
-	var cd := float(balance.get_value("dokkaebi", "attack_cooldown_sec", 1.1))
-	var spd := get_dokkaebi_speed()
+	var base_dmg := float(balance.get_value("dokkaebi", "attack_damage", 6))
+	var base_cd := float(balance.get_value("dokkaebi", "attack_cooldown_sec", 1.1))
+	var base_spd := get_dokkaebi_speed()
 
 	for i in range(dokkaebis.size() - 1, -1, -1):
 		var e: Dictionary = dokkaebis[i]
+		var dmg := base_dmg * float(e.get("damage_mult", 1.0))
+		var wall_dmg := dmg * float(e.get("wall_damage_mult", 1.0))
+		var cd := base_cd * float(e.get("cd_mult", 1.0))
+		var spd := base_spd * float(e.get("speed_mult", 1.0))
 		e["attack_timer"] = maxf(0.0, float(e["attack_timer"]) - delta)
 		var ex := float(e["x"])
 
@@ -1746,10 +1841,13 @@ func _update_dokkaebis(delta: float) -> void:
 		if blocked_wall != -1:
 			if float(e["attack_timer"]) <= 0.0:
 				e["attack_timer"] = cd
-				walls[blocked_wall]["hp"] = maxf(0.0, float(walls[blocked_wall]["hp"]) - dmg)
+				walls[blocked_wall]["hp"] = maxf(0.0, float(walls[blocked_wall]["hp"]) - wall_dmg)
+				play_sfx("hit")
+				_spawn_particles("hit", float(walls[blocked_wall]["x"]), 4)
 				if float(walls[blocked_wall]["hp"]) <= 0.0:
 					walls[blocked_wall]["tier"] = 0
 					walls[blocked_wall]["max_hp"] = 0.0
+					add_banner("성벽이 무너졌습니다!", 2.0)
 			continue
 
 		var target_x := royal_seal_x if royal_seal_dropped else king_x
@@ -1785,40 +1883,67 @@ func damage_king() -> void:
 
 
 func _trigger_game_over(reason: String) -> void:
+	if is_game_over:
+		return
 	is_game_over = true
 	game_over_reason = reason
 	game_over_triggered.emit(day, reason)
+	play_sfx("lose")
+	_show_result_overlay(false)
+
+
+func _trigger_victory() -> void:
+	if is_victory:
+		return
+	is_victory = true
+	game_over_triggered.emit(day, "victory")
+	play_sfx("win")
+	_show_result_overlay(true)
 
 
 func _enter_night() -> void:
 	phase = Phase.NIGHT
 	phase_timer = night_duration
-	wave_spawn_queue = get_wave_count_for_day(day)
+	wave_spawn_queue = get_night_wave_count(day)
 	wave_spawn_timer = 0.5
 	night_dokkaebi_spawned = 0
 	night_dokkaebi_defeated = 0
 	night_coins_earned = 0
+	brute_warned_tonight = false
 	general["impulse_triggered"] = false
+	if is_blood_moon_night():
+		add_banner("붉은 달이 떴습니다! 강화된 도깨비 웨이브!", 3.5)
 	phase_changed.emit(phase, day)
+	play_sfx("gong_night")
 	_autosave("night_start_d%d" % day)
 
 
 func _enter_dawn_summary() -> void:
 	phase = Phase.DAWN_SUMMARY
 	phase_timer = dawn_summary_sec
-	last_dawn_summary = "%d일차 밤 정산: 처치 %d/%d, 획득 +%d엽전, 잔여 %d엽전" % [
-		day, night_dokkaebi_defeated, night_dokkaebi_spawned, night_coins_earned, king_coins
+	var extra_txt := ""
+	if is_blood_moon_night():
+		var bonus := int(balance.get_value("blood_moon", "next_day_bonus_coins", 3))
+		var added := add_yeopjeon(bonus)
+		vault_coins += bonus - added
+		extra_txt = " | 붉은 달 보상 +%d엽전" % bonus
+	last_dawn_summary = "%d일차 밤 정산: 처치 %d/%d, 획득 +%d엽전, 잔여 %d엽전%s" % [
+		day, night_dokkaebi_defeated, night_dokkaebi_spawned, night_coins_earned, king_coins, extra_txt
 	]
 	dokkaebis.clear()
 	phase_changed.emit(phase, day)
+	play_sfx("gong_dawn")
 
 
 func _enter_day() -> void:
 	phase = Phase.DAY
 	day += 1
-	phase_timer = day_duration
+	rest_day_today = is_rest_day(day)
+	phase_timer = day_duration + (float(balance.get_value("blood_moon", "rest_day_day_sec_bonus", 20.0)) if rest_day_today else 0.0)
 	dusk_triggered_today = false
 	peddler["purchases_today"] = 0
+	if rest_day_today:
+		add_banner("붉은 달이 지나간 휴식일 — 낮이 조금 더 깁니다.", 3.0)
 	if is_winter() and not is_winter(day - 1):
 		add_banner("겨울이 시작되었습니다 — 봄까지 엽전을 비축하세요!", 4.0)
 	_apply_daily_upkeep()
@@ -1826,26 +1951,218 @@ func _enter_day() -> void:
 	_autosave("day_start_d%d" % day)
 
 
-func _autosave(reason: String) -> void:
-	autosave_events.append(reason)
-	var payload := {
+func _serialize_state() -> Dictionary:
+	return {
+		"version": 2,
+		"region_idx": region_idx,
 		"day": day,
 		"phase": int(phase),
+		"phase_timer": phase_timer,
+		"dusk_triggered_today": dusk_triggered_today,
 		"king_x": king_x,
+		"king_facing": king_facing,
 		"king_coins": king_coins,
+		"king_jades": king_jades,
+		"pouch_tier": pouch_tier,
+		"pouch_capacity": pouch_capacity,
+		"vault_coins": vault_coins,
+		"vault_jades": vault_jades,
 		"has_royal_seal": has_royal_seal,
 		"has_protection_talisman": has_protection_talisman,
 		"walls": walls,
 		"towers": towers,
+		"shops": shops,
 		"farm_plots": farm_plots,
-		"hidden_tree_opened": hidden_tree.get("opened", false),
-		"reason": reason,
+		"hidden_tree": hidden_tree,
+		"hidden_shrine": hidden_shrine,
+		"peddler": peddler,
+		"dice_board": dice_board,
+		"town_center": town_center,
+		"fire_carts": fire_carts,
+		"portals": portals,
+		"units": units,
+		"current_mount": current_mount,
+		"haetae_unlocked": haetae_unlocked,
+		"cheongryong_unlocked": cheongryong_unlocked,
+		"mount_stamina": mount_stamina,
+		"general_x": float(general.get("x", 0.0)),
+		"fire_master": fire_master,
+		"rest_day_today": rest_day_today,
+		"total_hunt_coins": total_hunt_coins,
+		"total_farm_coins": total_farm_coins,
+		"total_wildlife_hunted": total_wildlife_hunted,
+		"total_dokkaebi_defeated": total_dokkaebi_defeated,
+		"shrine_blessing": shrine_blessing,
+		"morale_timer": morale_timer,
+		"tutorial_step": tutorial_step,
+		"sfx_muted": sfx_muted,
+		"volume_step": volume_step,
 	}
+
+
+func _autosave(reason: String) -> void:
+	autosave_events.append(reason)
+	var payload := _serialize_state()
+	payload["reason"] = reason
 	var f := FileAccess.open(AUTOSAVE_PATH, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(payload))
 		f.close()
 	autosaved.emit(reason)
+
+
+func has_save() -> bool:
+	if not FileAccess.file_exists(AUTOSAVE_PATH):
+		return false
+	var raw := FileAccess.get_file_as_string(AUTOSAVE_PATH)
+	var parsed: Variant = JSON.parse_string(raw)
+	return parsed is Dictionary and (parsed as Dictionary).has("version")
+
+
+func _merge_saved_dict(target: Dictionary, src: Variant) -> void:
+	if not (src is Dictionary):
+		return
+	for k in (src as Dictionary).keys():
+		var v: Variant = src[k]
+		if v is float:
+			if absf(float(v) - round(float(v))) < 0.000001:
+				target[k] = int(round(float(v)))
+			else:
+				target[k] = float(v)
+		else:
+			target[k] = v
+
+
+func load_game() -> bool:
+	if not has_save():
+		return false
+	var raw := FileAccess.get_file_as_string(AUTOSAVE_PATH)
+	var parsed: Variant = JSON.parse_string(raw)
+	if not (parsed is Dictionary):
+		return false
+	var d: Dictionary = parsed
+	_init_world(int(d.get("region_idx", 0)))
+	day = int(d.get("day", 1))
+	var ph := int(d.get("phase", 0))
+	match ph:
+		1: phase = Phase.DUSK_WARNING
+		2: phase = Phase.NIGHT
+		3: phase = Phase.DAWN_SUMMARY
+		_: phase = Phase.DAY
+	phase_timer = maxf(1.0, float(d.get("phase_timer", day_duration)))
+	dusk_triggered_today = bool(d.get("dusk_triggered_today", false))
+	king_x = float(d.get("king_x", 0.0))
+	king_facing = float(d.get("king_facing", 1.0))
+	king_coins = int(d.get("king_coins", 8))
+	king_jades = int(d.get("king_jades", 0))
+	pouch_tier = int(d.get("pouch_tier", 0))
+	pouch_capacity = int(d.get("pouch_capacity", 20))
+	king_max_coins = pouch_capacity
+	vault_coins = int(d.get("vault_coins", 0))
+	vault_jades = int(d.get("vault_jades", 0))
+	has_royal_seal = bool(d.get("has_royal_seal", true))
+	has_protection_talisman = bool(d.get("has_protection_talisman", false))
+	rest_day_today = bool(d.get("rest_day_today", false))
+	total_hunt_coins = int(d.get("total_hunt_coins", 0))
+	total_farm_coins = int(d.get("total_farm_coins", 0))
+	total_wildlife_hunted = int(d.get("total_wildlife_hunted", 0))
+	total_dokkaebi_defeated = int(d.get("total_dokkaebi_defeated", 0))
+	shrine_blessing = bool(d.get("shrine_blessing", false))
+	morale_timer = float(d.get("morale_timer", 0.0))
+	tutorial_step = int(d.get("tutorial_step", 0))
+	if d.has("sfx_muted"):
+		sfx_muted = bool(d.get("sfx_muted", false))
+	if d.has("volume_step"):
+		volume_step = int(d.get("volume_step", 2))
+	if d.get("walls", []) is Array and (d["walls"] as Array).size() == walls.size():
+		for i in range(walls.size()):
+			var w: Dictionary = d["walls"][i]
+			walls[i]["tier"] = int(w.get("tier", 0))
+			walls[i]["hp"] = float(w.get("hp", 0.0))
+			walls[i]["max_hp"] = float(w.get("max_hp", 0.0))
+			walls[i]["coins"] = int(w.get("coins", 0))
+	if d.get("towers", []) is Array and (d["towers"] as Array).size() == towers.size():
+		for i in range(towers.size()):
+			var t: Dictionary = d["towers"][i]
+			towers[i]["tier"] = int(t.get("tier", 0))
+			towers[i]["coins"] = int(t.get("coins", 0))
+			towers[i]["attack_timer"] = float(t.get("attack_timer", 0.0))
+	if d.get("shops", []) is Array and (d["shops"] as Array).size() == shops.size():
+		for i in range(shops.size()):
+			var s: Dictionary = d["shops"][i]
+			shops[i]["stock"] = int(s.get("stock", 0))
+	if d.get("farm_plots", []) is Array and (d["farm_plots"] as Array).size() == farm_plots.size():
+		for i in range(farm_plots.size()):
+			var fp: Dictionary = d["farm_plots"][i]
+			farm_plots[i]["built"] = bool(fp.get("built", false))
+			farm_plots[i]["coins"] = int(fp.get("coins", 0))
+	if d.get("hidden_tree", {}) is Dictionary:
+		var ht: Dictionary = d["hidden_tree"]
+		hidden_tree["coins"] = int(ht.get("coins", 0))
+		hidden_tree["opened"] = bool(ht.get("opened", false))
+	_merge_saved_dict(hidden_shrine, d.get("hidden_shrine", {}))
+	_merge_saved_dict(peddler, d.get("peddler", {}))
+	_merge_saved_dict(dice_board, d.get("dice_board", {}))
+	_merge_saved_dict(town_center, d.get("town_center", {}))
+	if d.get("fire_carts", []) is Array and (d["fire_carts"] as Array).size() == fire_carts.size():
+		for i in range(fire_carts.size()):
+			var fc: Dictionary = d["fire_carts"][i]
+			fire_carts[i]["tier"] = int(fc.get("tier", 0))
+			fire_carts[i]["coins"] = int(fc.get("coins", 0))
+			fire_carts[i]["attack_timer"] = float(fc.get("attack_timer", 0.0))
+	# portals
+	var reg: Dictionary = _get_region()
+	var p_hp := float(reg.get("portal_hp", balance.get_value("portals", "hp", 60.0)))
+	if d.get("portals", []) is Array and (d["portals"] as Array).size() == 2:
+		for i in range(2):
+			var p: Dictionary = d["portals"][i]
+			portals[i]["hp"] = float(p.get("hp", p_hp))
+			portals[i]["max_hp"] = float(p.get("max_hp", p_hp))
+			portals[i]["destroyed"] = bool(p.get("destroyed", false))
+	# units
+	units.clear()
+	if d.get("units", []) is Array:
+		for u in d["units"]:
+			units.append({
+				"job": int(u.get("job", 0)),
+				"x": float(u.get("x", 0.0)),
+				"home_x": float(u.get("home_x", 0.0)),
+				"work_timer": float(u.get("work_timer", 3.0)),
+				"attack_timer": float(u.get("attack_timer", 0.0)),
+			})
+	# mount
+	current_mount = str(d.get("current_mount", "horse"))
+	if not balance.data.get("mounts", {}).has(current_mount):
+		current_mount = "horse"
+	haetae_unlocked = bool(d.get("haetae_unlocked", false))
+	cheongryong_unlocked = bool(d.get("cheongryong_unlocked", false))
+	_apply_mount_stats(current_mount)
+	mount_stamina = clampf(float(d.get("mount_stamina", mount_max_stamina)), 0.0, mount_max_stamina)
+	general["x"] = float(d.get("general_x", general.get("x", 0.0)))
+	general["state"] = GeneralState.FOLLOW_KING
+	general["bubble"] = ""
+	general["target_wall_idx"] = -1
+	if d.get("fire_master", {}) is Dictionary:
+		var fm: Dictionary = d["fire_master"]
+		fire_master["unlocked"] = bool(fm.get("unlocked", false))
+		fire_master["x"] = float(fm.get("x", balance.get_value("fire_master", "post_x", -230.0)))
+		fire_master["coins"] = int(fm.get("coins", 0))
+		fire_master["attack_timer"] = 0.0
+		fire_master["bubble"] = ""
+	# 적 목록은 저장하지 않으므로 밤이면 웨이브를 새로 시작한다
+	dokkaebis.clear()
+	dropped_coins.clear()
+	night_dokkaebi_spawned = 0
+	night_dokkaebi_defeated = 0
+	night_coins_earned = 0
+	if phase == Phase.NIGHT:
+		wave_spawn_queue = get_night_wave_count(day)
+		wave_spawn_timer = 0.6
+	elif phase == Phase.DAWN_SUMMARY:
+		phase_timer = maxf(phase_timer, dawn_summary_sec)
+	game_started = true
+	_hide_overlays()
+	return true
 
 
 func _spawn_unit(job: Job, x_pos: float) -> void:
@@ -1858,10 +2175,17 @@ func _spawn_unit(job: Job, x_pos: float) -> void:
 	})
 
 
-func _spawn_dokkaebi(side: int) -> void:
+func _spawn_dokkaebi(side: int, variant_id: String = "") -> void:
 	var base_hp := float(balance.get_value("dokkaebi", "base_hp", 3))
-	var per_day := float(balance.get_value("dokkaebi", "hp_per_day", 0))
+	var per_day := float(balance.get_value("dokkaebi", "hp_per_day", 0.5))
 	var hp := base_hp + float(day - 1) * per_day
+	var vid := variant_id if variant_id != "" else pick_dokkaebi_variant()
+	var vcfg := get_variant_cfg(vid)
+	var reg: Dictionary = _get_region()
+	var hp_mult := float(vcfg.get("hp_mult", 1.0)) * float(reg.get("dokkaebi_hp_mult", 1.0))
+	if is_blood_moon_night():
+		hp_mult *= float(balance.get_value("blood_moon", "hp_mult", 1.25))
+	hp = hp * hp_mult
 	var spawn_x := left_portal_x if side < 0 else right_portal_x
 	dokkaebis.append({
 		"side": side,
@@ -1869,7 +2193,16 @@ func _spawn_dokkaebi(side: int) -> void:
 		"hp": hp,
 		"max_hp": hp,
 		"attack_timer": 0.0,
+		"variant": vid,
+		"label": str(vcfg.get("label", "도깨비")),
+		"speed_mult": float(vcfg.get("speed_mult", 1.0)),
+		"damage_mult": float(vcfg.get("damage_mult", 1.0)),
+		"cd_mult": float(vcfg.get("cd_mult", 1.0)),
+		"wall_damage_mult": float(vcfg.get("wall_damage_mult", 1.0)),
 	})
+	if vid == "brute" and not brute_warned_tonight:
+		brute_warned_tonight = true
+		add_banner("거대 도깨비 출현! 성벽이 위험합니다!", 2.5)
 
 
 func count_units(job_filter: int) -> int:
@@ -1888,8 +2221,9 @@ func get_hud_summary_text() -> String:
 		Phase.DAWN_SUMMARY: p_str = "새벽 정산"
 	var seal_str := "보유" if has_royal_seal else ("떨어짐!" if royal_seal_dropped else "상실")
 	var tal_str := "보유" if has_protection_talisman else "없음"
-	return "%d일차 · %s · %s (%.0f초)  |  엽전: %d/%d  |  어보: %s  |  부적: %s" % [
-		day, get_season_name(), p_str, maxf(0.0, phase_timer), king_coins, king_max_coins, seal_str, tal_str
+	var region_name := str(_get_region().get("name", "한양 외곽"))
+	return "%s · %d일차 · %s · %s (%.0f초)  |  엽전: %d/%d  |  어보: %s  |  부적: %s" % [
+		region_name, day, get_season_name(), p_str, maxf(0.0, phase_timer), king_coins, king_max_coins, seal_str, tal_str
 	]
 
 
@@ -1905,6 +2239,8 @@ func _update_hud() -> void:
 		pouch_bar.modulate = Color(1.0, 0.36, 0.32) if is_pouch_full() else Color(0.95, 0.80, 0.32)
 	if is_game_over:
 		status_label.text = "패배: %s" % game_over_reason
+	elif is_victory:
+		status_label.text = "승리: %s 지역 클리어!" % str(_get_region().get("name", ""))
 	else:
 		status_label.text = "방랑자 %d | 백성 %d | 활잡이 %d | 목수 %d | 농민 %d | 무관 %d | 도깨비 %d  |  본진 %d단계 · 군량 %d" % [
 			count_units(Job.VAGRANT),
@@ -1933,8 +2269,204 @@ func _update_hud() -> void:
 			banner_label.text = last_dawn_summary
 		elif str(general.get("bubble", "")) != "":
 			banner_label.text = "[%s] %s" % [general["name"], general["bubble"]]
+		elif phase == Phase.DAY and is_blood_moon_night(day):
+			banner_label.text = "오늘 밤 붉은 달이 뜱니다 — 방어를 강화하세요!"
+		elif phase == Phase.DAY and is_rest_day(day):
+			banner_label.text = "휴식일 — 오늘 밤 도깨비가 줄어듭니다."
 		else:
 			banner_label.text = ""
+
+
+# =========================================================
+# Sprint 10: Title / Result overlays, New Game / Continue / Restart
+# =========================================================
+func _style_button(btn: Button, bg: Color = Color(0.22, 0.17, 0.10, 0.95), border: Color = Color(0.95, 0.78, 0.28)) -> void:
+	btn.add_theme_font_override("font", KOREAN_FONT)
+	btn.add_theme_font_size_override("font_size", 24)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_width_left = 3
+	sb.border_width_right = 3
+	sb.border_width_top = 3
+	sb.border_width_bottom = 3
+	sb.border_color = border
+	sb.corner_radius_top_left = 14
+	sb.corner_radius_top_right = 14
+	sb.corner_radius_bottom_left = 14
+	sb.corner_radius_bottom_right = 14
+	btn.add_theme_stylebox_override("normal", sb)
+	var sb_hover := sb.duplicate()
+	sb_hover.bg_color = bg.lightened(0.16)
+	btn.add_theme_stylebox_override("hover", sb_hover)
+	btn.add_theme_stylebox_override("pressed", sb_hover)
+	var sb_dis := sb.duplicate()
+	sb_dis.bg_color = Color(0.14, 0.14, 0.17, 0.75)
+	sb_dis.border_color = Color(0.42, 0.42, 0.46)
+	btn.add_theme_stylebox_override("disabled", sb_dis)
+	btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.82))
+	btn.add_theme_color_override("font_disabled_color", Color(0.56, 0.56, 0.60))
+
+
+func _make_overlay() -> Dictionary:
+	var ov := Control.new()
+	ov.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ov.mouse_filter = Control.MOUSE_FILTER_STOP
+	hud_layer.add_child(ov)
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.04, 0.05, 0.09, 0.74)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ov.add_child(dim)
+	var vbox := VBoxContainer.new()
+	vbox.anchor_left = 0.5
+	vbox.anchor_right = 0.5
+	vbox.anchor_top = 0.5
+	vbox.anchor_bottom = 0.5
+	vbox.offset_left = -330.0
+	vbox.offset_right = 330.0
+	vbox.offset_top = -240.0
+	vbox.offset_bottom = 240.0
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 14)
+	ov.add_child(vbox)
+	return {"root": ov, "vbox": vbox}
+
+
+func _make_label(text: String, font_size: int, color: Color, outline: bool = false) -> Label:
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	lbl.add_theme_font_override("font", KOREAN_FONT)
+	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_color_override("font_color", color)
+	if outline:
+		lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.04, 0.04, 0.9))
+		lbl.add_theme_constant_override("outline_size", 6)
+	return lbl
+
+
+func _setup_overlays() -> void:
+	# ---------- Title overlay ----------
+	var t := _make_overlay()
+	title_overlay = t["root"]
+	var tv: VBoxContainer = t["vbox"]
+	tv.add_child(_make_label("킹덤오브조선", 56, Color(1.0, 0.92, 0.68), true))
+	tv.add_child(_make_label("세자의 한양 지키기 — 낮에는 엽전을 모으고, 밤에는 귀문을 막아내세요", 20, Color(0.90, 0.92, 0.96)))
+	tv.add_child(_make_label(" ", 10, Color(1, 1, 1)))
+	btn_new_game = Button.new()
+	btn_new_game.text = "새 게임 시작"
+	btn_new_game.custom_minimum_size = Vector2(400, 64)
+	btn_new_game.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_style_button(btn_new_game)
+	btn_new_game.pressed.connect(start_new_game)
+	tv.add_child(btn_new_game)
+	btn_continue = Button.new()
+	btn_continue.text = "이어하기"
+	btn_continue.custom_minimum_size = Vector2(400, 64)
+	btn_continue.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_style_button(btn_continue, Color(0.14, 0.24, 0.24, 0.95), Color(0.52, 0.86, 0.80))
+	btn_continue.pressed.connect(continue_game)
+	tv.add_child(btn_continue)
+	hint_label = _make_label("화면을 터치하면 배경음이 재생됩니다", 16, Color(0.74, 0.80, 0.88))
+	tv.add_child(hint_label)
+
+	# ---------- Result overlay (victory / defeat) ----------
+	var r := _make_overlay()
+	result_overlay = r["root"]
+	var rv: VBoxContainer = r["vbox"]
+	result_title_label = _make_label("지역 클리어!", 52, Color(1.0, 0.88, 0.45), true)
+	rv.add_child(result_title_label)
+	result_stats_label = _make_label("", 20, Color(0.92, 0.94, 0.98))
+	result_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	result_stats_label.custom_minimum_size = Vector2(600, 0)
+	rv.add_child(result_stats_label)
+	btn_next_region = Button.new()
+	btn_next_region.text = "다음 지역으로 →"
+	btn_next_region.custom_minimum_size = Vector2(400, 64)
+	btn_next_region.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_style_button(btn_next_region, Color(0.14, 0.26, 0.22, 0.95), Color(0.62, 0.92, 0.68))
+	btn_next_region.pressed.connect(start_next_region)
+	rv.add_child(btn_next_region)
+	btn_restart = Button.new()
+	btn_restart.text = "다시 시작"
+	btn_restart.custom_minimum_size = Vector2(400, 64)
+	btn_restart.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_style_button(btn_restart)
+	btn_restart.pressed.connect(restart_game)
+	rv.add_child(btn_restart)
+	result_overlay.visible = false
+
+
+func _hide_overlays() -> void:
+	if title_overlay != null:
+		title_overlay.visible = false
+	if result_overlay != null:
+		result_overlay.visible = false
+
+
+func _show_title_overlay() -> void:
+	if title_overlay == null:
+		return
+	title_overlay.visible = true
+	if result_overlay != null:
+		result_overlay.visible = false
+	if btn_continue != null:
+		btn_continue.disabled = not has_save()
+
+
+func _show_result_overlay(victory: bool) -> void:
+	if result_overlay == null:
+		return
+	title_overlay.visible = false
+	result_overlay.visible = true
+	if victory:
+		result_title_label.text = "지역 클리어!"
+		result_title_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45))
+		var regions: Array = balance.data.get("regions", [])
+		var has_next := region_idx + 1 < regions.size()
+		result_stats_label.text = "%s 클리어 — %d일차 · 도깨비 처치 %d · 남은 엽전 %d · 본진 %d단계\n%s" % [
+			str(_get_region().get("name", "지역")), day, total_dokkaebi_defeated, king_coins, get_town_tier(),
+			"다음 지역에서 더 강한 도깨비가 기다립니다." if has_next else "모든 지역의 귀문을 봉인했습니다! 승리의 세자!"
+		]
+		if btn_next_region != null:
+			btn_next_region.visible = has_next
+			if has_next:
+				btn_next_region.text = "다음 지역으로: %s →" % str(regions[region_idx + 1].get("name", ""))
+	else:
+		result_title_label.text = "패배"
+		result_title_label.add_theme_color_override("font_color", Color(1.0, 0.46, 0.42))
+		result_stats_label.text = "%s\n도달: %d일차 · 처치한 도깨비 %d · 남은 엽전 %d" % [game_over_reason, day, total_dokkaebi_defeated, king_coins]
+		if btn_next_region != null:
+			btn_next_region.visible = false
+
+
+func start_new_game() -> void:
+	_init_world()
+	game_started = true
+
+
+func continue_game() -> void:
+	if load_game():
+		game_started = true
+	else:
+		_init_world()
+		game_started = true
+
+
+func restart_game() -> void:
+	_init_world()
+	game_started = true
+
+
+func start_next_region() -> void:
+	var regions: Array = balance.data.get("regions", [])
+	if region_idx + 1 < regions.size():
+		_init_world(region_idx + 1)
+	else:
+		_init_world(region_idx)
+	game_started = true
+	add_banner("%s 입성! 더 강한 도깨비가 기다립니다." % str(_get_region().get("name", "")), 3.5)
 
 
 # =========================================================
