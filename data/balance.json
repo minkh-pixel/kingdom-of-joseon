@@ -1,7 +1,7 @@
 {
   "world": {
-    "min_x": -1200.0,
-    "max_x": 1200.0,
+    "min_x": -3200.0,
+    "max_x": 3200.0,
     "ground_y": 540.0,
     "left_portal_x": -1100.0,
     "right_portal_x": 1100.0
@@ -251,7 +251,9 @@
         "weight": 5,
         "coin_value": 5
       }
-    ]
+    ],
+    "guide_radius": 160.0,
+    "coins": 0
   },
   "dice_board": {
     "x": 680.0,
@@ -394,11 +396,20 @@
   },
   "regions": [
     {
-      "id": "outer",
-      "name": "한양 외곽",
+      "id": "ganghwa",
+      "name": "강화도(초지진)",
+      "island_name": "강화도",
+      "island_no": 1,
+      "subtitle": "초지진",
       "portal_hp": 60.0,
       "dokkaebi_hp_mult": 1.0,
       "wave_mult": 1.0,
+      "unlock_after_region": -1,
+      "unlock_text": "처음부터 열려 있음",
+      "map_pos": [
+        215,
+        220
+      ],
       "sky_day_top": [
         0.36,
         0.52,
@@ -421,11 +432,20 @@
       ]
     },
     {
-      "id": "gate",
-      "name": "한양 관문",
+      "id": "hansan",
+      "name": "한산도",
+      "island_name": "한산도",
+      "island_no": 2,
+      "subtitle": "제2섬",
       "portal_hp": 90.0,
       "dokkaebi_hp_mult": 1.35,
       "wave_mult": 1.15,
+      "unlock_after_region": 0,
+      "unlock_text": "강화도(초지진)의 귀문 봉인",
+      "map_pos": [
+        600,
+        150
+      ],
       "sky_day_top": [
         0.42,
         0.38,
@@ -446,6 +466,78 @@
         0.26,
         0.28
       ]
+    },
+    {
+      "id": "jeju",
+      "name": "제주도",
+      "island_name": "제주도",
+      "island_no": 3,
+      "subtitle": "제3섬",
+      "portal_hp": 120.0,
+      "dokkaebi_hp_mult": 1.7,
+      "wave_mult": 1.3,
+      "unlock_after_region": 1,
+      "unlock_text": "한산도의 귀문 봉인",
+      "map_pos": [
+        330,
+        385
+      ],
+      "sky_day_top": [
+        0.3,
+        0.56,
+        0.68
+      ],
+      "sky_day_bot": [
+        0.8,
+        0.86,
+        0.76
+      ],
+      "mtn_far": [
+        0.4,
+        0.5,
+        0.46
+      ],
+      "mtn_near": [
+        0.26,
+        0.38,
+        0.26
+      ]
+    },
+    {
+      "id": "ulleung",
+      "name": "울릉도",
+      "island_name": "울릉도",
+      "island_no": 4,
+      "subtitle": "제4섬",
+      "portal_hp": 160.0,
+      "dokkaebi_hp_mult": 2.1,
+      "wave_mult": 1.5,
+      "unlock_after_region": 2,
+      "unlock_text": "제주도의 귀문 봉인",
+      "map_pos": [
+        890,
+        320
+      ],
+      "sky_day_top": [
+        0.28,
+        0.4,
+        0.58
+      ],
+      "sky_day_bot": [
+        0.7,
+        0.78,
+        0.84
+      ],
+      "mtn_far": [
+        0.36,
+        0.44,
+        0.56
+      ],
+      "mtn_near": [
+        0.2,
+        0.3,
+        0.32
+      ]
     }
   ],
   "tutorial": {
@@ -464,19 +556,138 @@
       },
       {
         "id": "portal",
-        "text": "무관을 승진시켜(4엽전) 양쪽 귀문을 모두 파괴하면 지역 클리어!"
+        "text": "무관을 승진시켜(4엽전) 양쪽 귀문을 모두 파괴하면 섬 클리어! (월드맵 M)"
       }
     ]
   },
   "audio": {
-    "bgm_day_bpm": 72,
-    "bgm_night_bpm": 52,
+    "bgm_day_bpm": 60,
+    "bgm_night_bpm": 44,
     "default_volume_step": 2,
     "volume_steps": [
       0.0,
       0.35,
       0.7,
       1.0
-    ]
+    ],
+    "bgm_crossfade_sec": 3.0,
+    "bgm_master_gain": 0.62
+  },
+  "movement": {
+    "gallop_ramp_sec": 0.9,
+    "gallop_mult": 1.28,
+    "signpost_radius": 90.0,
+    "signpost_return_cooldown_sec": 15.0
+  },
+  "water": {
+    "y_offset": 88.0,
+    "flow_speed": 46.0,
+    "reflection_strength": 0.3,
+    "reflection_squash": 0.45,
+    "wave_count": 40,
+    "ripple_min_radius": 26.0,
+    "ripple_max_radius": 62.0
+  },
+  "weather": {
+    "rain_chance": {
+      "봄": 0.35,
+      "여름": 0.55,
+      "가을": 0.25,
+      "겨울": 0.0
+    },
+    "rain_min_sec": 28.0,
+    "rain_max_sec": 48.0,
+    "rain_ramp_sec": 1.6,
+    "rain_ripple_interval": 0.11,
+    "rain_max_ripples": 22,
+    "rain_streak_count": 90,
+    "rain_speed": 800.0,
+    "dusk_torch_lead_sec": 6.0
+  },
+  "mount_sites": {
+    "haetae": {
+      "x": -2450.0,
+      "label": "해태 석상 제단",
+      "discover_radius": 105.0,
+      "unlock_cost": 4,
+      "required_town_tier": 0
+    },
+    "cheongryong": {
+      "x": 1900.0,
+      "label": "청룡 연못",
+      "discover_radius": 105.0,
+      "unlock_cost": 8,
+      "required_town_tier": 2
+    }
+  },
+  "signposts": [
+    {
+      "id": "sign_west",
+      "x": -1550.0,
+      "label": "이정표 (서쪽)"
+    },
+    {
+      "id": "sign_east",
+      "x": 1550.0,
+      "label": "이정표 (동쪽)"
+    }
+  ],
+  "shipyard": {
+    "x": 1350.0,
+    "name": "조선소",
+    "ship_name": "판옥선",
+    "stages": [
+      {
+        "id": "hull",
+        "label": "선체 수리",
+        "cost": 4
+      },
+      {
+        "id": "sail",
+        "label": "돛·돛대 수리",
+        "cost": 4
+      },
+      {
+        "id": "oar",
+        "label": "노·키 수리",
+        "cost": 4
+      }
+    ],
+    "total_cost": 12
+  },
+  "landmarks": [
+    {
+      "id": "ruins",
+      "label": "폐허 (무너진 봉수대)",
+      "x": -1850.0,
+      "cost": 4,
+      "reward": "ruins"
+    },
+    {
+      "id": "spring",
+      "label": "약수터 (산삼)",
+      "x": -2900.0,
+      "cost": 3,
+      "reward": "stamina"
+    },
+    {
+      "id": "beacon",
+      "label": "봉화대",
+      "x": 2400.0,
+      "cost": 5,
+      "reward": "beacon"
+    },
+    {
+      "id": "lighthouse",
+      "label": "뱃길 등대",
+      "x": 2900.0,
+      "cost": 4,
+      "reward": "lighthouse"
+    }
+  ],
+  "world_map": {
+    "canvas_w": 1120.0,
+    "canvas_h": 520.0,
+    "island_radius": 54.0
   }
 }

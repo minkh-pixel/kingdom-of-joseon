@@ -206,7 +206,13 @@ func _init() -> void:
 	var sp_h: Dictionary = main.use_mount_special()
 	_assert(sp_h["ok"] == true and main.king_x > pre_sprint_x, "S5: Horse sprint burst moves king forward")
 	main.king_coins = 10
-	_assert(main.switch_mount("haetae") == true, "S5: Unlocked and switched to Haetae (cost 4)")
+	_assert(main.switch_mount("haetae") == false and main.haetae_unlocked == false, "S5: Haetae locked before discovery at altar")
+	main.king_x = float(main._get_mount_site_runtime("haetae")["x"])
+	main.step_simulation(0.1)
+	_assert(main.haetae_discovered == true, "S5: Haetae altar discovered by approaching (Sprint 13)")
+	for _i in range(4):
+		main.drop_coin()
+	_assert(main.haetae_unlocked == true and main.switch_mount("haetae") == true, "S5: Unlocked and switched to Haetae (cost 4)")
 	_assert(main.king_speed > 260.0 and main.mount_max_stamina > 100.0, "S5: Haetae is faster and has higher stamina")
 	main.dokkaebis.append({"side": 1, "x": main.king_x + 50.0, "hp": 3.0, "max_hp": 3.0, "attack_timer": 1.0})
 	var sp_ht: Dictionary = main.use_mount_special()
@@ -693,13 +699,19 @@ func _init() -> void:
 	# [Sprint 12] Region 2 (한양 관문), 화포장, 청룡, 성황당, 저잦거리 주사위
 	# =========================================================
 	main.restart_game()
-	_assert(str(main._get_region().get("name", "")) == "한양 외곽" and main.region_idx == 0, "S12: Default region is 한양 외곽 (region 0)")
+	_assert(str(main._get_region().get("name", "")) == "강화도(초지진)" and main.region_idx == 0, "S12: Default region is 강화도(초지진) (region 0)")
 	_assert(is_equal_approx(float(main.portals[0]["max_hp"]), 60.0), "S12: Region 1 portal HP = 60")
+	# Sprint 13: 판옥선 수리 (4+4+4=12엽전) → 귀문 봉인 → 출항
+	main.king_coins = 20
+	main.king_x = float(main.shipyard["x"])
+	for _i in range(12):
+		main.drop_coin()
+	_assert(main.is_ship_repaired() == true and main.king_coins == 8, "S12: Ship repaired at shipyard (12 yeopjeon) before sailing (Sprint 13)")
 	main.damage_portal(0, 999.0)
 	main.damage_portal(1, 999.0)
 	_assert(main.is_victory == true, "S12: Clearing region 1 triggers victory")
 	main.start_next_region()
-	_assert(main.region_idx == 1 and str(main._get_region().get("name", "")) == "한양 관문", "S12: Next-region button enters 한양 관문")
+	_assert(main.region_idx == 1 and str(main._get_region().get("name", "")) == "한산도", "S12: Next-region button sails to 한산도")
 	_assert(is_equal_approx(float(main.portals[0]["max_hp"]), 90.0) and main.is_victory == false and main.day == 1, "S12: Region 2 starts day 1 with portal HP 90")
 	main.dropped_coins.clear()
 	main.dokkaebis.clear()
@@ -728,13 +740,22 @@ func _init() -> void:
 	main.dokkaebis.clear()
 	main.phase = main.Phase.DAY
 
-	# --- 청룡 (Cheongryong mount) ---
+	# --- 청룡 (Cheongryong mount) — Sprint 13: 연못 발견 + 봉헌 + 본진 2단계 ---
 	main.restart_game()
 	main.king_coins = 20
 	main.town_center["tier"] = 1
-	_assert(main.switch_mount("cheongryong") == false and main.cheongryong_unlocked == false, "S12: Cheongryong blocked before town tier 2")
+	_assert(main.switch_mount("cheongryong") == false and main.cheongryong_unlocked == false, "S12: Cheongryong blocked before discovery/town tier 2")
+	main.king_x = float(main._get_mount_site_runtime("cheongryong")["x"])
+	main.step_simulation(0.1)
+	_assert(main.cheongryong_discovered == true, "S12: Cheongryong pond discovered by approaching (Sprint 13)")
+	for _i in range(8):
+		main.drop_coin()
+	_assert(main.cheongryong_unlocked == false and main.king_coins == 20, "S12: Cheongryong blocked before town tier 2 (coins refunded)")
 	main.town_center["tier"] = 2
-	_assert(main.switch_mount("cheongryong") == true and main.cheongryong_unlocked == true and main.king_coins == 12, "S12: Cheongryong unlocked at town tier 2 (8 yeopjeon)")
+	for _i in range(8):
+		main.drop_coin()
+	_assert(main.cheongryong_unlocked == true and main.king_coins == 12, "S12: Cheongryong unlocked at town tier 2 (8 yeopjeon)")
+	_assert(main.switch_mount("cheongryong") == true, "S12: Switched to Cheongryong after unlock")
 	_assert(is_equal_approx(main.king_speed, 350.0) and is_equal_approx(main.mount_max_stamina, 160.0), "S12: Cheongryong speed 350 / stamina 160")
 	main.king_x = 0.0
 	main.dokkaebis.append({"side": 1, "x": 120.0, "hp": 10.0, "max_hp": 10.0, "attack_timer": 1.0})
@@ -785,6 +806,264 @@ func _init() -> void:
 	_assert(str(main._get_context_action().get("id", "")) == "peddler", "S12: Context button offers peddler bundle near peddler")
 	main.king_x = float(main.dice_board["x"])
 	_assert(str(main._get_context_action().get("id", "")) == "dice", "S12: Context button offers dice roll near dice board")
+
+	# =========================================================
+	# [Sprint 13] 대개편: 잔잔한 BGM 크로스페이드 · 광활한 맵·탈것 발견 · 물/비/파문 ·
+	#   조선소/배 수리 · 섬 월드맵 · 밤 횃불 · 보부상 근접 안내 · 구버전 세이브 호환
+	# =========================================================
+	# --- 1. BGM 크로스페이드 + 음량/음소거 연동 ---
+	main.restart_game()
+	_assert(main.bgm_players.size() == 2, "S13: Two BGM AudioStreamPlayers exist for crossfade")
+	var fade_sec: float = float(main.balance.get_value("audio", "bgm_crossfade_sec", 0.0))
+	_assert(fade_sec >= 2.5 and fade_sec <= 4.0, "S13: BGM crossfade duration in 2.5~4s (%.1fs)" % fade_sec)
+	main.sfx_muted = false
+	main.volume_step = 2
+	main.phase = main.Phase.DAY
+	main._update_bgm_for_phase()
+	_assert(main.bgm_current == "day" and main.get_bgm_gain(main.bgm_active) == 1.0 and not main.bgm_fading, "S13: Day BGM active at full gain")
+	main.phase = main.Phase.DUSK_WARNING
+	main.phase_timer = 5.0
+	main._update_bgm_for_phase()
+	_assert(main.bgm_current == "night" and main.bgm_fading == true and main.bgm_fade_t == 0.0, "S13: Dusk/night switch starts crossfade (fade_t=0)")
+	var old_idx: int = 1 - main.bgm_active
+	var new_idx: int = main.bgm_active
+	main._step_bgm_crossfade(fade_sec * 0.5)
+	var g_new_half: float = main.get_bgm_gain(new_idx)
+	var g_old_half: float = main.get_bgm_gain(old_idx)
+	_assert(g_new_half > 0.3 and g_old_half > 0.3 and is_equal_approx(g_new_half + g_old_half, 1.0), "S13: Mid-crossfade both streams audible, gains sum to 1 (%.2f/%.2f)" % [g_new_half, g_old_half])
+	main.toggle_mute()
+	_assert(main.bgm_players[new_idx].volume_db <= -70.0 and main.bgm_players[old_idx].volume_db <= -70.0, "S13: Mute silences both BGM players during crossfade")
+	main.toggle_mute()
+	main._step_bgm_crossfade(fade_sec * 0.6)
+	_assert(main.bgm_fading == false and main.get_bgm_gain(new_idx) == 1.0 and main.get_bgm_gain(old_idx) == 0.0, "S13: Crossfade completes — new stream full, old silent")
+	_assert(main.bgm_players[new_idx].volume_db > -40.0, "S13: Unmuted BGM volume restored after unmute & fade")
+	main.phase = main.Phase.DAY
+	main._update_bgm_for_phase()
+	_assert(main.bgm_current == "day" and main.bgm_fading == true, "S13: Night -> Day also crossfades without cutting")
+	main._step_bgm_crossfade(fade_sec + 0.1)
+	_assert(main.bgm_fading == false and main.bgm_current == "day", "S13: Day crossfade finishes cleanly")
+
+	# --- 2. 광활한 맵 + 탐험 랜드마크 + 탈것 발견 경험 ---
+	main.restart_game()
+	var world_w: float = main.world_max_x - main.world_min_x
+	_assert(world_w >= 4800.0 and world_w >= 2400.0 * 2.0, "S13: World width widened to %.0fpx (>=2x original 2400)" % world_w)
+	_assert(main.world_min_x <= -3000.0 and main.world_max_x >= 3000.0, "S13: Exploration zones extend past ±3000")
+	_assert(main.landmarks.size() == 4 and float(main._get_landmark("ruins")["x"]) < -1500.0 and float(main._get_landmark("beacon")["x"]) > 2000.0, "S13: 4 distant landmarks placed (폐허·약수터·봉화대·등대)")
+	_assert(float(main._get_mount_site_runtime("haetae")["x"]) < -2000.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) > 1500.0, "S13: Mount discovery sites far left/right (해태 -2450 / 청룡 1900)")
+	_assert(main.signposts.size() == 2 and absf(float(main.signposts[0]["x"])) > 1400.0, "S13: Signposts placed mid-way for quick night return")
+	_assert(main.get_exploration_summary_text().contains("배 수리"), "S13: Exploration HUD summary shows ship/mount progress")
+	main.king_coins = 20
+	_assert(main.switch_mount("haetae") == false and main.haetae_discovered == false, "S13: Haetae cannot be switched before discovery")
+	main.king_x = float(main._get_mount_site_runtime("haetae")["x"])
+	main.step_simulation(0.1)
+	_assert(main.haetae_discovered == true and main.haetae_unlocked == false, "S13: Approaching 해태 석상 제단 discovers it")
+	_assert(main.get_mount_site_guide_text("haetae").contains("해금"), "S13: Mount site guide explains unlock after discovery")
+	for _i in range(4):
+		main.drop_coin()
+	_assert(main.haetae_unlocked == true and main.king_coins == 16, "S13: Haetae unlocked at altar with 4 yeopjeon")
+	_assert(main.switch_mount("haetae") == true and main.current_mount == "haetae", "S13: Unlocked haetae can be switched")
+	main.king_x = main.mount_stable_x
+	_assert(str(main._get_context_action().get("id", "")) == "mount" and str(main._get_context_action().get("label", "")).contains("기본 말"), "S13: Stable context button cycles only unlocked mounts")
+	main._do_context_action()
+	_assert(main.current_mount == "horse", "S13: Context mount button switched back to horse")
+	main.king_x = -500.0
+	main.move_input_override = 1.0
+	for _i in range(15):
+		main.step_simulation(0.1)
+	var x_a: float = main.king_x
+	main.step_simulation(0.1)
+	var gallop_dx: float = main.king_x - x_a
+	main.move_input_override = 0.0
+	_assert(gallop_dx > main.king_speed * 0.1 * 1.1, "S13: Gallop bonus raises sustained speed (%.1f > %.1f)" % [gallop_dx, main.king_speed * 0.11])
+	main.king_x = float(main.signposts[1]["x"])
+	_assert(str(main._get_context_action().get("id", "")) == "signpost", "S13: Signpost offers fast-return context action")
+	_assert(main.use_signpost_return() == true and absf(main.king_x) < 1.0 and main.signpost_cooldown > 0.0, "S13: Signpost returns king to town center with cooldown")
+	_assert(main.use_signpost_return() == false, "S13: Signpost return blocked during cooldown")
+
+	# --- 3. 물 · 수면 반사 · 비 · 파문 ---
+	main.restart_game()
+	_assert(main.water_y > main.ground_y and main.water_y < 720.0, "S13: Foreground water band below ground (water_y=%.0f)" % main.water_y)
+	var srcs: Array = main.get_water_reflection_sources()
+	var kinds: Array = []
+	for s in srcs:
+		kinds.append(str(s["kind"]))
+	_assert(kinds.has("sky") and kinds.has("prince") and kinds.has("town") and kinds.has("ship"), "S13: Water reflections include sky/prince/town/ship")
+	_assert(not kinds.has("torch"), "S13: Torch reflections only appear at night/dusk")
+	main.force_weather("rain")
+	_assert(main.is_raining() == true and main.rain_intensity >= 1.0, "S13: force_weather('rain') starts rain")
+	for _i in range(12):
+		main.step_simulation(0.1)
+	_assert(main.water_ripples.size() > 0, "S13: Rain spawns concentric water ripples (%d)" % main.water_ripples.size())
+	main.water_ripples.clear()
+	main.spawn_water_ripple(0.0, 50.0, 1.0)
+	var rip_r0: float = main.get_ripple_radius(main.water_ripples[0])
+	main.update_weather_water(0.25)
+	var rip_r1: float = main.get_ripple_radius(main.water_ripples[0])
+	_assert(rip_r1 > rip_r0, "S13: Ripple radius expands over time (%.1f -> %.1f)" % [rip_r0, rip_r1])
+	_assert(main.water_ripples.size() <= int(main.balance.get_value("weather", "rain_max_ripples", 22)) + 1, "S13: Ripple count is capped")
+	main.force_weather("clear")
+	for _i in range(50):
+		main.step_simulation(0.1)
+	_assert(main.is_raining() == false and main.rain_intensity <= 0.01 and main.water_ripples.size() == 0, "S13: Rain stops and ripples fade out")
+
+	# --- 4. 조선소 & 판옥선 3단계 수리 (4+4+4=12엽전) ---
+	main.restart_game()
+	main.king_coins = 20
+	_assert(is_equal_approx(float(main.shipyard["x"]), 1350.0) and (main.shipyard["stages"] as Array).size() == 3, "S13: Shipyard at x=1350 with 3 repair stages")
+	_assert(is_equal_approx(float(main.shipyard["stages"][0]["cost"]), 4.0) and is_equal_approx(float(main.shipyard["stages"][1]["cost"]), 4.0) and is_equal_approx(float(main.shipyard["stages"][2]["cost"]), 4.0) and int(main.balance.get_value("shipyard", "total_cost", 0)) == 12, "S13: Ship repair 4+4+4 = 12 yeopjeon")
+	_assert(main.is_ship_repaired() == false, "S13: Ship starts unrepaired")
+	main.king_x = float(main.shipyard["x"])
+	_assert(main.get_nearby_guide_text().contains("조선소") and main.get_nearby_guide_text().contains("선체"), "S13: Shipyard guide explains stage & how to pay")
+	for _i in range(4):
+		main.drop_coin()
+	_assert(int(main.shipyard["stage"]) == 1 and int(main.shipyard["coins"]) == 0, "S13: 4 yeopjeon completes stage 1 (선체)")
+	for _i in range(4):
+		main.drop_coin()
+	_assert(int(main.shipyard["stage"]) == 2 and main.is_ship_repaired() == false, "S13: 4 more completes stage 2 (돛)")
+	for _i in range(4):
+		main.drop_coin()
+	_assert(int(main.shipyard["stage"]) == 3 and main.is_ship_repaired() == true and main.king_coins == 8, "S13: Total 12 yeopjeon completes all 3 stages (ship repaired)")
+	_assert(main.get_nearby_guide_text().contains("수리 완료"), "S13: Shipyard guide updates to repaired state")
+
+	# --- 5. 섬 지역명 & 월드맵 (해금/미해금/현재 위치/출항) ---
+	_assert(main.get_region_count() == 4, "S13: 4 islands defined (강화도·한산도·제주도·울릉도)")
+	var r_names: Array = []
+	for ri in range(main.get_region_count()):
+		r_names.append(str(main.balance.data["regions"][ri]["name"]))
+	_assert(r_names[0] == "강화도(초지진)" and r_names[1] == "한산도" and r_names[2] == "제주도" and r_names[3] == "울릉도", "S13: Island-form region names")
+	_assert(main.get_island_status(0) == "current" and main.get_island_status(1) == "locked" and main.is_island_unlocked(1) == false, "S13: Island 2 locked before island 1 clear; island 1 is current")
+	_assert(main.can_sail_to(1) == false, "S13: Cannot sail to locked island")
+	var wm_txt: String = main.get_world_map_summary_text()
+	_assert(wm_txt.contains("강화도(초지진)") and wm_txt.contains("한산도") and wm_txt.contains("현재 위치") and wm_txt.contains("잠김"), "S13: World map summary shows current & locked islands")
+	main.open_world_map()
+	_assert(main.world_map_open == true, "S13: open_world_map toggles map state")
+	main.close_world_map()
+	_assert(main.world_map_open == false, "S13: close_world_map hides map")
+	main.damage_portal(0, 999.0)
+	_assert(main.is_island_unlocked(1) == false, "S13: One portal down does not unlock next island yet")
+	main.damage_portal(1, 999.0)
+	_assert(main.is_victory == true and main.cleared_regions.has(0), "S13: Clearing both portals marks island 1 cleared")
+	_assert(main.is_island_unlocked(1) == true and main.get_island_status(1) == "available" and main.can_sail_to(1) == true, "S13: Island 2 unlocked & sailable with repaired ship + cleared island 1")
+	_assert(main.can_sail_to(2) == false and main.get_island_status(2) == "locked", "S13: Island 3 still locked behind island 2 clear")
+	main.king_x = -900.0
+	main.step_simulation(0.5)
+	_assert(is_equal_approx(main.king_x, -900.0), "S13: Simulation frozen on victory screen until continue")
+	main.continue_after_victory()
+	main.move_input_override = 1.0
+	main.step_simulation(0.2)
+	main.move_input_override = 0.0
+	_assert(main.king_x > -900.0, "S13: continue_after_victory lets player keep exploring/repairing")
+	_assert(main.sail_to_region(1) == true, "S13: sail_to_region(1) succeeds via world map")
+	_assert(main.region_idx == 1 and str(main._get_region().get("name", "")) == "한산도", "S13: Arrived at 한산도")
+	_assert(main.is_ship_repaired() == true and main.cleared_regions.has(0) and main.is_victory == false, "S13: Voyage progress kept after sailing (ship repaired, cleared islands)")
+	_assert(is_equal_approx(main.water_y, main.ground_y + 88.0), "S13: Water band maintained on new island")
+	main.restart_game()
+	_assert(main.region_idx == 0 and main.is_ship_repaired() == false and main.cleared_regions.is_empty(), "S13: Restart resets island/voyage progress")
+
+	# --- 6. 밤 연출 & 횃불 조명 (flicker + glow) ---
+	main.phase = main.Phase.DAY
+	main.phase_timer = 60.0
+	_assert(main.are_torches_lit() == false and main.get_torch_light_level(0) == 0.0, "S13: Torches off during day")
+	var torch_list: Array = main.get_torches()
+	_assert(torch_list.size() >= 8, "S13: Torches placed at town/portals/shipyard/sites/signposts (%d)" % torch_list.size())
+	main.phase = main.Phase.DUSK_WARNING
+	main.phase_timer = 9.0
+	_assert(main.are_torches_lit() == false, "S13: Torches still off in early dusk")
+	main.phase_timer = 3.0
+	_assert(main.are_torches_lit() == true, "S13: Torches lit in late dusk (<=6s)")
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	_assert(main.are_torches_lit() == true and main.get_torch_light_level(0) > 0.5, "S13: Torches lit at night with warm glow level")
+	var lv_a: float = main.get_torch_flicker(0, 1.0)
+	var lv_b: float = main.get_torch_flicker(0, 1.37)
+	_assert(absf(lv_a - lv_b) > 0.01, "S13: Torch flame flickers over time (%.2f -> %.2f)" % [lv_a, lv_b])
+	var lit_kinds: Array = []
+	for s in main.get_water_reflection_sources():
+		lit_kinds.append(str(s["kind"]))
+	_assert(lit_kinds.has("torch"), "S13: Lit torches are reflected on the water at night")
+	main.phase = main.Phase.DAY
+	main.phase_timer = 60.0
+
+	# --- 7. 보부상 발견 가능성 & 근접 안내 + 엽전 떨어뜨리기 결제 ---
+	main.restart_game()
+	main.king_coins = 12
+	main.king_x = 0.0
+	_assert(main.is_near_peddler() == false and main.get_peddler_guide_text() == "" and main.get_peddler_bubble_text() == "", "S13: Peddler guide hidden when far away")
+	main.king_x = float(main.peddler["x"])
+	_assert(main.is_near_peddler() == true, "S13: Approaching peddler shows guidance")
+	var bubble: String = main.get_peddler_bubble_text()
+	var guide: String = main.get_peddler_guide_text()
+	_assert(bubble.contains("3엽전") and bubble.contains("떨어뜨리"), "S13: Peddler head bubble shows 3 yeopjeon & how to buy")
+	_assert(guide.contains("무엇을") and guide.contains("얼마에") and guide.contains("어떻게") and guide.contains("남은 횟수 3/3"), "S13: Peddler guide panel states what/price/how/remaining today")
+	_assert(guide.contains("2.45") and guide.contains("35%") and guide.contains("5%"), "S13: Peddler guide shows odds table & expected value (2.45)")
+	_assert(guide.contains("엽전 떨어뜨리기") and guide.contains("보부상 봇짐"), "S13: Peddler guide mentions both drop-button and context-button methods")
+	_assert(main.get_peddler_remaining_today() == 3 and main.get_peddler_odds_text().contains("꽝"), "S13: Peddler remaining count & odds text available")
+	main.drop_coin()
+	main.drop_coin()
+	_assert(int(main.peddler["coins"]) == 2 and int(main.peddler["purchases_today"]) == 0, "S13: Dropped coins accumulate at peddler (2/3)")
+	main.drop_coin()
+	_assert(int(main.peddler["purchases_today"]) == 1 and int(main.peddler["coins"]) == 0 and float(main.peddler["cooldown_left"]) > 0.0, "S13: 3rd dropped coin completes peddler purchase & starts cooldown")
+	_assert(main.get_peddler_remaining_today() == 2 and main.get_peddler_bubble_text().contains("잠시 후"), "S13: Bubble reflects cooldown & remaining count after purchase")
+	var coins_pre: int = main.king_coins
+	main.drop_coin()
+	_assert(main.king_coins == coins_pre and int(main.peddler["purchases_today"]) == 1, "S13: Dropped coin during cooldown is refunded (no purchase)")
+
+	# --- 8. 구버전(version 2) 세이브 호환 + 신규 필드 라운드트립 ---
+	main.restart_game()
+	main.day = 3
+	main.king_coins = 11
+	main.shipyard["stage"] = 2
+	main.shipyard["coins"] = 1
+	main.cleared_regions.append(0)
+	main.haetae_discovered = true
+	main.haetae_unlocked = true
+	main.mount_stamina_bonus = 20
+	main._get_landmark("ruins")["opened"] = true
+	main.peddler["coins"] = 1
+	main._autosave("s13_roundtrip")
+	main.shipyard["stage"] = 0
+	main.cleared_regions.clear()
+	main.haetae_unlocked = false
+	main.haetae_discovered = false
+	main.mount_stamina_bonus = 0
+	main._get_landmark("ruins")["opened"] = false
+	main.peddler["coins"] = 0
+	_assert(main.load_game() == true, "S13: load_game restores Sprint 13 save")
+	_assert(int(main.shipyard["stage"]) == 2 and int(main.shipyard["coins"]) == 1, "S13: Load restores ship repair progress")
+	_assert(main.cleared_regions.has(0) and main.haetae_unlocked == true and main.haetae_discovered == true and main.mount_stamina_bonus == 20, "S13: Load restores cleared islands, discovery & stamina bonus")
+	_assert(main._is_landmark_opened("ruins") == true and int(main.peddler["coins"]) == 1, "S13: Load restores landmarks & peddler partial coins")
+	_assert(main.get_mount_site_guide_text("haetae").contains("탑승 가능"), "S13: Loaded haetae state keeps mount available")
+	var legacy: Dictionary = main._serialize_state()
+	for k in ["shipyard", "landmarks", "cleared_regions", "is_victory", "post_victory_explore", "weather_today", "rain_timer", "signpost_cooldown", "mount_sites", "haetae_discovered", "cheongryong_discovered", "mount_stamina_bonus", "peddler"]:
+		legacy.erase(k)
+	legacy["version"] = 2
+	legacy["day"] = 5
+	legacy["king_coins"] = 7
+	legacy["region_idx"] = 0
+	legacy["haetae_unlocked"] = false
+	legacy["cheongryong_unlocked"] = false
+	legacy["current_mount"] = "horse"
+	var lf := FileAccess.open("user://save.json", FileAccess.WRITE)
+	lf.store_string(JSON.stringify(legacy))
+	lf.close()
+	_assert(main.load_game() == true, "S13: Legacy version-2 save (no Sprint 13 fields) loads")
+	_assert(main.day == 5 and main.king_coins == 7, "S13: Legacy save restores core values")
+	_assert(int(main.shipyard["stage"]) == 0 and main.is_ship_repaired() == false and main.cleared_regions.is_empty(), "S13: Legacy save defaults ship/cleared state safely")
+	_assert(main.haetae_discovered == false and main.landmarks.size() == 4 and main.weather_today == "clear" and main.post_victory_explore == false, "S13: Legacy save defaults discovery, landmarks, weather safely")
+	_assert(int(main.peddler.get("coins", 0)) == 0 and main.get_region_count() == 4, "S13: Legacy save keeps peddler defaults & island list")
+
+	# --- 9. 디버그 단축 가드 (F9) ---
+	main.restart_game()
+	main.debug_mode = false
+	_assert(main.apply_debug_action("night") == false and main.phase == main.Phase.DAY, "S13: Debug actions ignored when debug mode off")
+	main.debug_mode = true
+	_assert(main.apply_debug_action("night") == true and main.phase == main.Phase.NIGHT and main.wave_spawn_queue == 0, "S13: Debug night action switches phase without wave")
+	_assert(main.apply_debug_action("rain") == true and main.is_raining() == true, "S13: Debug rain action forces rain")
+	_assert(main.apply_debug_action("shipyard") == true and is_equal_approx(main.king_x, 1350.0), "S13: Debug teleport to shipyard works")
+	main.apply_debug_action("day")
+	main.apply_debug_action("clear_rain")
+	main.debug_mode = false
 
 	main.queue_free()
 
