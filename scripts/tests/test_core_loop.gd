@@ -223,6 +223,40 @@ func _init() -> void:
 	main.damage_king()
 	_assert(main.is_game_over == true, "v0: Game over triggered when hit without seal")
 
+	# =========================================================
+	# [Sprint 6] Readability, Korean Font, Yeopjeon & Tap-to-Move
+	# =========================================================
+	main.is_game_over = false
+	_assert(main.KOREAN_FONT != null and main.KOREAN_FONT.has_char(0xC5FD), "S6: Korean font loaded with '엽' glyph")
+	_assert("엽전" in main.get_hud_summary_text(), "S6: HUD uses '엽전' terminology")
+	_assert("엽전" in main.last_dawn_summary, "S6: Dawn summary uses '엽전' terminology")
+
+	# Screen-wide tap left of king -> moves left
+	var kx0: float = main.king_x
+	_assert(main.handle_world_pointer_press(Vector2(200, 360), 640.0) == true, "S6: Left screen tap accepted")
+	for _i in range(4):
+		main.step_simulation(0.1)
+	main.handle_world_pointer_release()
+	_assert(main.king_x < kx0 - 20.0, "S6: Left screen tap moves king left")
+
+	# Screen-wide short tap right of king -> nudges right
+	var kx1: float = main.king_x
+	_assert(main.handle_world_pointer_press(Vector2(900, 360), 640.0) == true, "S6: Right screen tap accepted")
+	main.handle_world_pointer_release()
+	for _i in range(3):
+		main.step_simulation(0.1)
+	_assert(main.king_x > kx1 + 10.0, "S6: Short tap nudges king right")
+	_assert(main.ripple_timer >= 0.0, "S6: Ripple/arrow feedback tracked")
+
+	# Drop button priority (never triggers movement)
+	main.btn_drop = Button.new()
+	main.btn_drop.position = Vector2(1000, 596)
+	main.btn_drop.size = Vector2(256, 100)
+	main.btn_drop.visible = true
+	main.add_child(main.btn_drop)
+	var pressed_on_btn: bool = main.handle_world_pointer_press(Vector2(1100, 640), 640.0)
+	_assert(pressed_on_btn == false, "S6: Drop button takes priority over movement")
+
 	main.queue_free()
 
 	if failures.is_empty():

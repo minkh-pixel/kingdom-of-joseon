@@ -1,12 +1,12 @@
 extends Node2D
 
-## 킹덤오브조선 (Kingdom of Joseon) - Sprint 3 Vertical Slice Core
+## 킹덤오브조선 (Kingdom of Joseon) - Sprint 6 Readable Pixel-Art & Tap-to-Move Build
 ## Includes:
-## - v0 balance & state machine (DAY -> DUSK_WARNING -> NIGHT -> DAWN_SUMMARY -> DAY)
-## - Autosave on build completion & day/night transitions
-## - Actual wildlife hunting entities (토끼 1, 사슴 3) & farming economy (논 1/20s/칸)
-## - General AI (장수: 궁장) - follows king, defends weakest wall at night, telegraph bubble before impulse chase
-## - Hidden Piece (고목) - coin investment unlocks 1-time protection talisman (1회 보호 부적)
+## - All Sprint 1-5 core mechanics (hunting, farming, General AI, Hidden Tree, Peddler, Officer Squad, Mounts)
+## - Embedded OFL Korean font (NanumGothic) applied directly to all HUD controls & world nameplates
+## - Screen-wide tap/click left/right of King to move + visual ripple/arrow indicator (button priority preserved)
+## - Code-drawn Joseon pixel-art sprites, layered mountain backdrop, nameplates, and onboarding hints
+## - Yeopjeon (엽전: brass coin with square center hole) visuals & terminology + large bottom-right drop button
 
 const BalanceScript := preload("res://scripts/balance.gd")
 const KOREAN_FONT: Font = preload("res://assets/fonts/NanumGothic-Regular.ttf")
@@ -65,9 +65,19 @@ var royal_seal_x := 0.0
 var king_invuln := 0.0
 var move_input_override := 0.0
 
-# Touch state
-var touch_left_held := false
-var touch_right_held := false
+# Touch / click anywhere relative to King
+var pointer_held := false
+var pointer_screen_pos := Vector2.ZERO
+var pointer_dir := 0.0
+var tap_nudge_timer := 0.0
+var tap_nudge_dir := 0.0
+var ripple_timer := 0.0
+var ripple_world_pos := Vector2.ZERO
+var ripple_dir := 0.0
+var drop_fx_list: Array[Dictionary] = []
+var has_moved_once := false
+var has_dropped_once := false
+var anim_time := 0.0
 
 # Entities
 var dropped_coins: Array[Dictionary] = []
@@ -100,9 +110,11 @@ var wildlife_respawn_timer := 0.0
 
 # Camera / UI
 var cam: Camera2D
+var hud_layer: CanvasLayer
 var hud_label: Label
 var status_label: Label
 var banner_label: Label
+var guide_label: Label
 var btn_drop: Button
 
 
@@ -144,6 +156,11 @@ func _init_world() -> void:
 	royal_seal_dropped = false
 	royal_seal_x = 0.0
 	king_invuln = 0.0
+	pointer_held = false
+	pointer_dir = 0.0
+	tap_nudge_timer = 0.0
+	ripple_timer = 0.0
+	drop_fx_list.clear()
 	dropped_coins.clear()
 	units.clear()
 	wildlife.clear()
@@ -156,7 +173,7 @@ func _init_world() -> void:
 	total_farm_coins = 0
 	total_wildlife_hunted = 0
 
-	# Fixed-slot walls (흙더미 자리: 1 -> 3 -> 6)
+	# Fixed-slot walls (흙더미 -> 나무 성벽 -> 석벽)
 	walls = [
 		{"id": "wall_L", "x": -340.0, "tier": 0, "hp": 0.0, "max_hp": 0.0, "coins": 0, "side": -1},
 		{"id": "wall_R", "x": 340.0, "tier": 0, "hp": 0.0, "max_hp": 0.0, "coins": 0, "side": 1},
@@ -168,9 +185,9 @@ func _init_world() -> void:
 	]
 	# Tool shops (활 2, 망치 3, 낫 2)
 	shops = [
-		{"id": "shop_bow", "label": "활(2)", "x": -110.0, "job": Job.ARCHER, "cost": int(balance.get_value("costs", "tool_bow", 2)), "stock": 0},
-		{"id": "shop_hammer", "label": "망치(3)", "x": 110.0, "job": Job.BUILDER, "cost": int(balance.get_value("costs", "tool_hammer", 3)), "stock": 0},
-		{"id": "shop_scythe", "label": "낫(2)", "x": 190.0, "job": Job.FARMER, "cost": int(balance.get_value("costs", "tool_scythe", 2)), "stock": 0},
+		{"id": "shop_bow", "label": "활 상점(2)", "x": -110.0, "job": Job.ARCHER, "cost": int(balance.get_value("costs", "tool_bow", 2)), "stock": 0},
+		{"id": "shop_hammer", "label": "망치 상점(3)", "x": 110.0, "job": Job.BUILDER, "cost": int(balance.get_value("costs", "tool_hammer", 3)), "stock": 0},
+		{"id": "shop_scythe", "label": "낫 상점(2)", "x": 190.0, "job": Job.FARMER, "cost": int(balance.get_value("costs", "tool_scythe", 2)), "stock": 0},
 	]
 	# Farmlands (논: 건설 3, 수입 1/20s/칸)
 	farm_plots = [
@@ -197,16 +214,16 @@ func _init_world() -> void:
 	haetae_unlocked = false
 	_apply_mount_stats("horse")
 
-	# Hidden piece: Old Tree (고목) -> coin investment gives 1-time protection talisman
+	# Hidden piece: Old Tree (고목)
 	hidden_tree = {
 		"id": "old_tree",
 		"x": -820.0,
 		"cost": int(balance.get_value("costs", "hidden_tree_cost", 3)),
 		"coins": 0,
 		"opened": false,
-		"hint": "반딧불이 맴도는 고목",
+		"hint": "고목(3)",
 	}
-	# Gamble 1: Peddler's Bundle (보부상 봇짐) - in-game coins only, daily cap & cooldown
+	# Gamble 1: Peddler's Bundle (보부상 봇짐)
 	peddler = {
 		"x": float(balance.get_value("peddler", "x", 520.0)),
 		"cost": int(balance.get_value("peddler", "cost", 3)),
@@ -221,7 +238,7 @@ func _init_world() -> void:
 	# General AI: 궁장 (Master Archer)
 	general = {
 		"name": str(balance.get_value("general", "name", "궁장")),
-		"x": -30.0,
+		"x": -48.0,
 		"state": GeneralState.FOLLOW_KING,
 		"bubble": "",
 		"state_timer": 0.0,
@@ -244,71 +261,164 @@ func _init_world() -> void:
 	_spawn_wildlife("deer", 560.0)
 
 
+func _create_yeopjeon_icon_texture() -> ImageTexture:
+	# 24x24 pixel-art brass yeopjeon with a square hole in the center
+	var img := Image.create(24, 24, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var center := Vector2(11.5, 11.5)
+	for y in range(24):
+		for x in range(24):
+			var d := Vector2(x, y).distance_to(center)
+			var dx := absf(x - center.x)
+			var dy := absf(y - center.y)
+			if dx <= 2.6 and dy <= 2.6:
+				continue # square hole
+			if d <= 10.5:
+				if d >= 9.0:
+					img.set_pixel(x, y, Color(0.55, 0.36, 0.08)) # dark rim
+				elif dx <= 3.8 and dy <= 3.8:
+					img.set_pixel(x, y, Color(0.65, 0.45, 0.12)) # inner bevel
+				elif x < 12 and y < 12:
+					img.set_pixel(x, y, Color(1.0, 0.88, 0.35)) # highlight
+				else:
+					img.set_pixel(x, y, Color(0.88, 0.68, 0.18)) # brass body
+	return ImageTexture.create_from_image(img)
+
+
 func _setup_camera_and_hud() -> void:
 	ThemeDB.fallback_font = KOREAN_FONT
 	cam = Camera2D.new()
 	cam.position = Vector2(king_x, 360.0)
 	add_child(cam)
 
-	var layer := CanvasLayer.new()
-	add_child(layer)
+	hud_layer = CanvasLayer.new()
+	add_child(hud_layer)
+
+	# Top-left HUD backdrop for high contrast
+	var top_bg := ColorRect.new()
+	top_bg.position = Vector2(12, 10)
+	top_bg.size = Vector2(690, 68)
+	top_bg.color = Color(0.06, 0.07, 0.10, 0.65)
+	hud_layer.add_child(top_bg)
 
 	hud_label = Label.new()
-	hud_label.position = Vector2(20, 14)
+	hud_label.position = Vector2(22, 14)
 	hud_label.add_theme_font_override("font", KOREAN_FONT)
-	hud_label.add_theme_font_size_override("font_size", 20)
-	layer.add_child(hud_label)
+	hud_label.add_theme_font_size_override("font_size", 21)
+	hud_label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.86))
+	hud_layer.add_child(hud_label)
 
 	status_label = Label.new()
-	status_label.position = Vector2(20, 46)
+	status_label.position = Vector2(22, 46)
 	status_label.add_theme_font_override("font", KOREAN_FONT)
 	status_label.add_theme_font_size_override("font_size", 16)
-	layer.add_child(status_label)
+	status_label.add_theme_color_override("font_color", Color(0.88, 0.90, 0.94))
+	hud_layer.add_child(status_label)
+
+	# Clear onboarding goal & controls hint (center-top)
+	guide_label = Label.new()
+	guide_label.position = Vector2(280, 92)
+	guide_label.size = Vector2(720, 56)
+	guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	guide_label.add_theme_font_override("font", KOREAN_FONT)
+	guide_label.add_theme_font_size_override("font_size", 18)
+	guide_label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.72))
+	guide_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.04, 0.9))
+	guide_label.add_theme_constant_override("outline_size", 4)
+	hud_layer.add_child(guide_label)
 
 	banner_label = Label.new()
-	banner_label.position = Vector2(360, 90)
+	banner_label.position = Vector2(280, 152)
+	banner_label.size = Vector2(720, 38)
+	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_label.add_theme_font_override("font", KOREAN_FONT)
-	banner_label.add_theme_font_size_override("font_size", 24)
-	layer.add_child(banner_label)
+	banner_label.add_theme_font_size_override("font_size", 22)
+	banner_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
+	banner_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.04, 0.9))
+	banner_label.add_theme_constant_override("outline_size", 4)
+	hud_layer.add_child(banner_label)
 
-	var left_btn := Button.new()
-	left_btn.text = "◀ 이동"
-	left_btn.position = Vector2(24, 580)
-	left_btn.size = Vector2(180, 100)
-	left_btn.add_theme_font_override("font", KOREAN_FONT)
-	left_btn.add_theme_font_size_override("font_size", 22)
-	left_btn.button_down.connect(func() -> void: touch_left_held = true)
-	left_btn.button_up.connect(func() -> void: touch_left_held = false)
-	layer.add_child(left_btn)
-
+	# Large thumb-friendly Yeopjeon drop button at BOTTOM-RIGHT
 	btn_drop = Button.new()
-	btn_drop.text = "동전 떨구기"
-	btn_drop.position = Vector2(540, 580)
-	btn_drop.size = Vector2(200, 100)
+	btn_drop.text = " 엽전 떨어뜨리기"
+	btn_drop.icon = _create_yeopjeon_icon_texture()
+	btn_drop.anchor_left = 1.0
+	btn_drop.anchor_right = 1.0
+	btn_drop.anchor_top = 1.0
+	btn_drop.anchor_bottom = 1.0
+	btn_drop.offset_left = -280
+	btn_drop.offset_right = -24
+	btn_drop.offset_top = -124
+	btn_drop.offset_bottom = -24
 	btn_drop.add_theme_font_override("font", KOREAN_FONT)
 	btn_drop.add_theme_font_size_override("font_size", 22)
-	btn_drop.pressed.connect(drop_coin)
-	layer.add_child(btn_drop)
 
-	var right_btn := Button.new()
-	right_btn.text = "이동 ▶"
-	right_btn.position = Vector2(1076, 580)
-	right_btn.size = Vector2(180, 100)
-	right_btn.add_theme_font_override("font", KOREAN_FONT)
-	right_btn.add_theme_font_size_override("font_size", 22)
-	right_btn.button_down.connect(func() -> void: touch_right_held = true)
-	right_btn.button_up.connect(func() -> void: touch_right_held = false)
-	layer.add_child(right_btn)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.22, 0.17, 0.10, 0.92)
+	sb.border_width_left = 3
+	sb.border_width_right = 3
+	sb.border_width_top = 3
+	sb.border_width_bottom = 3
+	sb.border_color = Color(0.95, 0.78, 0.28)
+	sb.corner_radius_top_left = 16
+	sb.corner_radius_top_right = 16
+	sb.corner_radius_bottom_left = 16
+	sb.corner_radius_bottom_right = 16
+	btn_drop.add_theme_stylebox_override("normal", sb)
+	var sb_press := sb.duplicate()
+	sb_press.bg_color = Color(0.38, 0.29, 0.14, 0.98)
+	btn_drop.add_theme_stylebox_override("pressed", sb_press)
+	btn_drop.add_theme_stylebox_override("hover", sb_press)
+
+	btn_drop.pressed.connect(drop_coin)
+	hud_layer.add_child(btn_drop)
 
 
 func _process(delta: float) -> void:
 	if is_headless_test:
 		return
+	anim_time += delta
 	step_simulation(delta)
 	if cam != null:
 		cam.position = Vector2(lerpf(cam.position.x, king_x, minf(1.0, delta * 6.0)), 360.0)
 	_update_hud()
 	queue_redraw()
+
+
+func _is_point_on_drop_button(screen_pos: Vector2) -> bool:
+	if btn_drop == null or not btn_drop.visible:
+		return false
+	return btn_drop.get_global_rect().has_point(screen_pos)
+
+
+func handle_world_pointer_press(screen_pos: Vector2, king_screen_x: float) -> bool:
+	# Drop button takes priority and never triggers movement
+	if _is_point_on_drop_button(screen_pos):
+		return false
+	var dir := -1.0 if screen_pos.x < king_screen_x else 1.0
+	pointer_held = true
+	pointer_screen_pos = screen_pos
+	pointer_dir = dir
+	tap_nudge_dir = dir
+	tap_nudge_timer = 0.22
+	ripple_timer = 0.55
+	ripple_dir = dir
+	var vp_w := get_viewport_rect().size.x if (not is_headless_test and get_viewport() != null) else 1280.0
+	var cam_x := cam.position.x if cam != null else king_x
+	ripple_world_pos = Vector2(cam_x + (screen_pos.x - vp_w * 0.5), clampf(screen_pos.y, 120.0, ground_y - 20.0))
+	has_moved_once = true
+	return true
+
+
+func handle_world_pointer_release() -> void:
+	pointer_held = false
+	pointer_dir = 0.0
+
+
+func _get_king_screen_x() -> float:
+	if cam == null or get_viewport() == null:
+		return 640.0
+	return get_viewport_rect().size.x * 0.5 + (king_x - cam.position.x)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -317,16 +427,39 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode in [KEY_SPACE, KEY_DOWN, KEY_S]:
 			drop_coin()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			handle_world_pointer_press(event.position, _get_king_screen_x())
+		else:
+			handle_world_pointer_release()
+	elif event is InputEventMouseMotion and pointer_held:
+		pointer_screen_pos = event.position
+		pointer_dir = -1.0 if event.position.x < _get_king_screen_x() else 1.0
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			handle_world_pointer_press(event.position, _get_king_screen_x())
+		else:
+			handle_world_pointer_release()
+	elif event is InputEventScreenDrag and pointer_held:
+		pointer_screen_pos = event.position
+		pointer_dir = -1.0 if event.position.x < _get_king_screen_x() else 1.0
 
 
 func _get_move_axis() -> float:
 	if absf(move_input_override) > 0.01:
 		return clampf(move_input_override, -1.0, 1.0)
 	var axis := 0.0
-	if touch_left_held or Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
 		axis -= 1.0
-	if touch_right_held or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		has_moved_once = true
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		axis += 1.0
+		has_moved_once = true
+	if absf(axis) < 0.01:
+		if pointer_held:
+			axis = pointer_dir
+		elif tap_nudge_timer > 0.0:
+			axis = tap_nudge_dir
 	return axis
 
 
@@ -336,6 +469,15 @@ func step_simulation(delta: float) -> void:
 
 	if king_invuln > 0.0:
 		king_invuln = maxf(0.0, king_invuln - delta)
+	if tap_nudge_timer > 0.0:
+		tap_nudge_timer = maxf(0.0, tap_nudge_timer - delta)
+	if ripple_timer > 0.0:
+		ripple_timer = maxf(0.0, ripple_timer - delta)
+
+	for i in range(drop_fx_list.size() - 1, -1, -1):
+		drop_fx_list[i]["age"] = float(drop_fx_list[i]["age"]) + delta
+		if float(drop_fx_list[i]["age"]) > 0.65:
+			drop_fx_list.remove_at(i)
 
 	# 1. King movement
 	var axis := _get_move_axis()
@@ -373,7 +515,7 @@ func step_simulation(delta: float) -> void:
 		elif night_dokkaebi_spawned > 0 and dokkaebis.is_empty():
 			_enter_dawn_summary()
 
-	# 4. Dropped coins
+	# 4. Dropped yeopjeon
 	_update_dropped_coins(delta)
 
 	# 5. Wildlife wander & respawn during daytime
@@ -421,6 +563,8 @@ func drop_coin() -> bool:
 	if is_game_over or king_coins <= 0:
 		return false
 	king_coins -= 1
+	has_dropped_once = true
+	drop_fx_list.append({"x": king_x, "age": 0.0})
 	dropped_coins.append({"x": king_x, "age": 0.0, "claimed": false})
 	_resolve_coin_interaction(dropped_coins.size() - 1)
 	return true
@@ -545,7 +689,6 @@ func open_peddler_bundle(forced_outcome_id: String = "") -> Dictionary:
 	var oid := str(chosen["id"])
 	match oid:
 		"dud_dokkaebi":
-			# Spawn 1 weak dud dokkaebi near peddler (does not block main progression)
 			dokkaebis.append({
 				"side": 1,
 				"x": float(peddler["x"]) + 60.0,
@@ -669,7 +812,6 @@ func use_mount_special() -> Dictionary:
 				if float(dokkaebis[i]["hp"]) <= 0.0:
 					dokkaebis.remove_at(i)
 		return {"ok": true, "special": "화염 포효", "hits": hits}
-	# Horse sprint burst
 	if mount_stamina < 20.0:
 		return {"ok": false, "reason": "low_stamina"}
 	mount_stamina -= 20.0
@@ -802,7 +944,6 @@ func _update_units(delta: float) -> void:
 							king_coins = mini(king_max_coins, king_coins + 1)
 							night_coins_earned += 1
 				elif phase == Phase.DAY or phase == Phase.DUSK_WARNING:
-					# Actively hunt nearest wildlife (토끼 1, 사슴 3)
 					var w_idx := _find_closest_wildlife(ux, 650.0)
 					if w_idx != -1:
 						var wx := float(wildlife[w_idx]["x"])
@@ -875,7 +1016,6 @@ func _find_weakest_wall_idx() -> int:
 	var best_score := INF
 	for i in range(walls.size()):
 		var w: Dictionary = walls[i]
-		# Lower tier or lower HP ratio means weaker wall
 		var score := float(int(w["tier"])) * 100.0 + float(w["hp"])
 		if score < best_score:
 			best_score = score
@@ -926,7 +1066,6 @@ func _update_general(delta: float) -> void:
 				var target_x := float(walls[wi]["x"]) * 0.85
 				general["x"] = move_toward(gx, target_x, spd * delta)
 				general["bubble"] = "약한 성벽 수비!"
-				# If dokkaebi approaches closely, telegraph impulse once
 				if not general.get("impulse_triggered", false) and _find_closest_dokkaebi(gx, 320.0) != -1:
 					var e_idx := _find_closest_dokkaebi(gx, 320.0)
 					trigger_general_impulse(signf(float(dokkaebis[e_idx]["x"]) - gx))
@@ -936,10 +1075,9 @@ func _update_general(delta: float) -> void:
 				general["target_wall_idx"] = _find_weakest_wall_idx()
 			else:
 				general["bubble"] = ""
-				var follow_x := king_x - king_facing * 42.0
+				var follow_x := king_x - king_facing * 52.0
 				general["x"] = move_toward(gx, follow_x, spd * delta)
 
-	# General attacks nearby dokkaebi in any active state
 	var target_e := _find_closest_dokkaebi(float(general["x"]), atk_range)
 	if target_e != -1 and float(general["attack_timer"]) <= 0.0:
 		dokkaebis[target_e]["hp"] = float(dokkaebis[target_e]["hp"]) - dmg
@@ -1013,7 +1151,6 @@ func damage_king() -> void:
 	if is_game_over or king_invuln > 0.0:
 		return
 	king_invuln = float(balance.get_value("king", "hit_invuln_sec", 1.0))
-	# Protection talisman absorbs 1 hit completely
 	if has_protection_talisman:
 		has_protection_talisman = false
 		return
@@ -1049,7 +1186,7 @@ func _enter_night() -> void:
 func _enter_dawn_summary() -> void:
 	phase = Phase.DAWN_SUMMARY
 	phase_timer = dawn_summary_sec
-	last_dawn_summary = "%d일차 밤 정산: 처치 %d/%d, 획득 +%d동전, 잔여 %d동전" % [
+	last_dawn_summary = "%d일차 밤 정산: 처치 %d/%d, 획득 +%d엽전, 잔여 %d엽전" % [
 		day, night_dokkaebi_defeated, night_dokkaebi_spawned, night_coins_earned, king_coins
 	]
 	dokkaebis.clear()
@@ -1120,9 +1257,7 @@ func count_units(job_filter: int) -> int:
 	return c
 
 
-func _update_hud() -> void:
-	if hud_label == null:
-		return
+func get_hud_summary_text() -> String:
 	var p_str := "낮"
 	match phase:
 		Phase.DUSK_WARNING: p_str = "해질녘 (경고!)"
@@ -1130,24 +1265,37 @@ func _update_hud() -> void:
 		Phase.DAWN_SUMMARY: p_str = "새벽 정산"
 	var seal_str := "보유" if has_royal_seal else ("떨어짐!" if royal_seal_dropped else "상실")
 	var tal_str := "보유" if has_protection_talisman else "없음"
-	hud_label.text = "%d일차 · %s (%.0fs)  |  동전: %d/%d  |  어보: %s  |  부적: %s" % [
+	return "%d일차 · %s (남은 시간 %.0f초)  |  엽전: %d/%d  |  어보: %s  |  부적: %s" % [
 		day, p_str, maxf(0.0, phase_timer), king_coins, king_max_coins, seal_str, tal_str
 	]
+
+
+func _update_hud() -> void:
+	if hud_label == null:
+		return
+	hud_label.text = get_hud_summary_text()
 	if is_game_over:
 		status_label.text = "패배: %s" % game_over_reason
 	else:
-		status_label.text = "방랑자 %d | 백성 %d | 활잡이 %d | 목수 %d | 농민 %d | 사냥감 %d | 도깨비 %d" % [
+		status_label.text = "방랑자 %d | 백성 %d | 활잡이 %d | 목수 %d | 농민 %d | 무관 %d | 도깨비 %d" % [
 			count_units(Job.VAGRANT),
 			count_units(Job.PEASANT),
 			count_units(Job.ARCHER),
 			count_units(Job.BUILDER),
 			count_units(Job.FARMER),
-			wildlife.size(),
+			count_units(Job.OFFICER),
 			dokkaebis.size(),
 		]
+	if guide_label != null:
+		if not has_moved_once:
+			guide_label.text = "목표: 해가 지기 전에 성벽을 쌓고 백성을 모으세요\n조작: 왕 기준 좌우 아무 곳이나 눌러 이동 · 오른쪽 아래 버튼으로 엽전 떨어뜨리기"
+		elif not has_dropped_once:
+			guide_label.text = "잘했어요! 방랑자·상점·흙더미 앞에서 '엽전 떨어뜨리기' 버튼을 눌러 보세요"
+		else:
+			guide_label.text = ""
 	if banner_label != null:
 		if phase == Phase.DUSK_WARNING:
-			banner_label.text = "곧 밤이 옵니다! 벽과 활잡이를 점검하세요."
+			banner_label.text = "곧 밤이 옵니다! 성벽과 활잡이를 점검하세요."
 		elif phase == Phase.DAWN_SUMMARY:
 			banner_label.text = last_dawn_summary
 		elif str(general.get("bubble", "")) != "":
@@ -1156,82 +1304,292 @@ func _update_hud() -> void:
 			banner_label.text = ""
 
 
+# =========================================================
+# Code-drawn Joseon Pixel-Art Rendering
+# =========================================================
+func _draw_nameplate(x: float, y: float, label: String, color: Color = Color(1, 1, 1)) -> void:
+	var font_size := 13
+	var w := float(label.length()) * 11.0 + 10.0
+	draw_rect(Rect2(x - w * 0.5, y - 16, w, 18), Color(0.05, 0.06, 0.09, 0.70))
+	draw_string(KOREAN_FONT, Vector2(x - w * 0.5 + 5, y - 3), label, HORIZONTAL_ALIGNMENT_CENTER, w - 10, font_size, color)
+
+
+func _draw_yeopjeon(pos: Vector2, r: float = 8.0) -> void:
+	draw_circle(pos, r, Color(0.55, 0.36, 0.08))
+	draw_circle(pos, r - 1.5, Color(0.96, 0.78, 0.22))
+	var hs := maxf(2.0, r * 0.5)
+	draw_rect(Rect2(pos.x - hs * 0.5, pos.y - hs * 0.5, hs, hs), Color(0.22, 0.16, 0.10))
+
+
 func _draw() -> void:
-	var sky_col := Color(0.28, 0.36, 0.45)
+	# 1. Sky gradient & celestial body
+	var sky_top := Color(0.32, 0.50, 0.68)
+	var sky_bot := Color(0.68, 0.78, 0.86)
+	var mtn_far := Color(0.36, 0.46, 0.56)
+	var mtn_near := Color(0.24, 0.35, 0.30)
 	if phase == Phase.DUSK_WARNING:
-		sky_col = Color(0.55, 0.34, 0.25)
+		sky_top = Color(0.35, 0.22, 0.32)
+		sky_bot = Color(0.88, 0.48, 0.26)
+		mtn_far = Color(0.42, 0.25, 0.28)
+		mtn_near = Color(0.25, 0.18, 0.18)
 	elif phase == Phase.NIGHT:
-		sky_col = Color(0.09, 0.10, 0.18)
+		sky_top = Color(0.06, 0.08, 0.18)
+		sky_bot = Color(0.16, 0.20, 0.34)
+		mtn_far = Color(0.12, 0.15, 0.25)
+		mtn_near = Color(0.09, 0.14, 0.16)
 	elif phase == Phase.DAWN_SUMMARY:
-		sky_col = Color(0.45, 0.42, 0.50)
+		sky_top = Color(0.32, 0.32, 0.50)
+		sky_bot = Color(0.86, 0.66, 0.56)
+		mtn_far = Color(0.34, 0.32, 0.44)
+		mtn_near = Color(0.22, 0.26, 0.28)
 
-	draw_rect(Rect2(world_min_x - 400, -200, (world_max_x - world_min_x) + 800, ground_y + 200), sky_col)
-	draw_rect(Rect2(world_min_x - 400, ground_y, (world_max_x - world_min_x) + 800, 320), Color(0.24, 0.22, 0.18))
+	# Sky bands (pixel-art horizontal banding)
+	var bands := 6
+	var band_h := (ground_y + 180.0) / float(bands)
+	for b in range(bands):
+		var t := float(b) / float(bands - 1)
+		draw_rect(Rect2(world_min_x - 500, -180 + b * band_h, (world_max_x - world_min_x) + 1000, band_h + 2), sky_top.lerp(sky_bot, t))
 
-	draw_rect(Rect2(left_portal_x - 24, ground_y - 120, 48, 120), Color(0.55, 0.15, 0.55))
-	draw_rect(Rect2(right_portal_x - 24, ground_y - 120, 48, 120), Color(0.55, 0.15, 0.55))
-	draw_rect(Rect2(-24, ground_y - 36, 48, 36), Color(0.95, 0.55, 0.18))
+	# Sun or Moon
+	var cel_x := king_x * 0.15 + 260.0
+	if phase == Phase.NIGHT:
+		draw_circle(Vector2(cel_x, 120), 26, Color(0.96, 0.94, 0.78))
+		draw_circle(Vector2(cel_x + 10, 114), 22, sky_top.lerp(sky_bot, 0.35))
+	else:
+		draw_circle(Vector2(cel_x, 130), 30, Color(1.0, 0.90, 0.52, 0.35))
+		draw_circle(Vector2(cel_x, 130), 20, Color(1.0, 0.94, 0.68))
 
-	# Hidden piece: Old Tree (고목)
-	var tree_col := Color(0.18, 0.55, 0.45) if hidden_tree.get("opened", false) else Color(0.32, 0.24, 0.16)
-	draw_rect(Rect2(float(hidden_tree["x"]) - 20, ground_y - 110, 40, 110), tree_col)
+	# Layered Joseon mountains
+	for mx in range(-1400, 1600, 260):
+		var h := 130.0 + float((abs(mx) * 3) % 70)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(mx - 170, ground_y),
+			Vector2(mx, ground_y - h),
+			Vector2(mx + 170, ground_y),
+		]), mtn_far)
+	for mx in range(-1350, 1550, 190):
+		var h := 68.0 + float((abs(mx) * 5) % 45)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(mx - 125, ground_y),
+			Vector2(mx, ground_y - h),
+			Vector2(mx + 125, ground_y),
+		]), mtn_near)
+
+	# Ground grass & soil strata
+	draw_rect(Rect2(world_min_x - 500, ground_y, (world_max_x - world_min_x) + 1000, 18), Color(0.28, 0.46, 0.22))
+	draw_rect(Rect2(world_min_x - 500, ground_y + 18, (world_max_x - world_min_x) + 1000, 32), Color(0.32, 0.24, 0.16))
+	draw_rect(Rect2(world_min_x - 500, ground_y + 50, (world_max_x - world_min_x) + 1000, 280), Color(0.20, 0.16, 0.12))
+
+	# 2. Portals (귀문)
+	for p in portals:
+		var px := float(p["x"])
+		if p.get("destroyed", false):
+			draw_rect(Rect2(px - 22, ground_y - 16, 44, 16), Color(0.30, 0.26, 0.30))
+			_draw_nameplate(px, ground_y - 26, "귀문(파괴)", Color(0.75, 0.75, 0.75))
+		else:
+			draw_rect(Rect2(px - 28, ground_y - 118, 12, 118), Color(0.32, 0.12, 0.34))
+			draw_rect(Rect2(px + 16, ground_y - 118, 12, 118), Color(0.32, 0.12, 0.34))
+			draw_rect(Rect2(px - 36, ground_y - 130, 72, 16), Color(0.22, 0.08, 0.24))
+			draw_rect(Rect2(px - 16, ground_y - 110, 32, 110), Color(0.58, 0.18, 0.68, 0.8))
+			_draw_nameplate(px, ground_y - 140, "귀문", Color(0.95, 0.65, 1.0))
+
+	# 3. Campfire (본진)
+	var flicker := sin(anim_time * 10.0) * 3.0
+	draw_rect(Rect2(-24, ground_y - 10, 48, 10), Color(0.42, 0.26, 0.14))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-14, ground_y - 10),
+		Vector2(0, ground_y - 44 - flicker),
+		Vector2(14, ground_y - 10),
+	]), Color(0.96, 0.45, 0.12))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-7, ground_y - 10),
+		Vector2(0, ground_y - 28 - flicker * 0.5),
+		Vector2(7, ground_y - 10),
+	]), Color(1.0, 0.88, 0.28))
+	_draw_nameplate(0, ground_y - 54, "본진", Color(1.0, 0.90, 0.65))
+
+	# 4. Hidden Old Tree (고목)
+	var tx := float(hidden_tree["x"])
+	draw_rect(Rect2(tx - 16, ground_y - 96, 32, 96), Color(0.32, 0.22, 0.14))
+	var canopy := Color(0.18, 0.58, 0.42) if hidden_tree.get("opened", false) else Color(0.24, 0.38, 0.22)
+	draw_rect(Rect2(tx - 44, ground_y - 134, 88, 44), canopy)
+	draw_rect(Rect2(tx - 28, ground_y - 156, 56, 26), canopy.lightened(0.12))
 	if not hidden_tree.get("opened", false):
-		draw_circle(Vector2(float(hidden_tree["x"]), ground_y - 120), 6, Color(0.65, 1.0, 0.65))
+		draw_circle(Vector2(tx - 24, ground_y - 120 + sin(anim_time * 3.0) * 6.0), 4, Color(0.65, 1.0, 0.65))
+		draw_circle(Vector2(tx + 26, ground_y - 106 + cos(anim_time * 2.7) * 6.0), 4, Color(0.65, 1.0, 0.65))
+	_draw_nameplate(tx, ground_y - 164, "고목(완료)" if hidden_tree.get("opened", false) else "고목(3)", Color(0.72, 1.0, 0.78))
 
-	# Peddler (보부상 봇짐)
-	draw_rect(Rect2(float(peddler["x"]) - 14, ground_y - 44, 28, 44), Color(0.75, 0.40, 0.78))
-	draw_circle(Vector2(float(peddler["x"]) + 16, ground_y - 26), 10, Color(0.95, 0.78, 0.32))
-
+	# 5. Shops (기와 가판대)
 	for s in shops:
-		draw_rect(Rect2(float(s["x"]) - 22, ground_y - 54, 44, 54), Color(0.55, 0.42, 0.28))
+		var sx := float(s["x"])
+		draw_rect(Rect2(sx - 24, ground_y - 44, 48, 44), Color(0.62, 0.48, 0.32))
+		draw_rect(Rect2(sx - 28, ground_y - 52, 56, 10), Color(0.24, 0.26, 0.30))
+		draw_rect(Rect2(sx - 20, ground_y - 60, 40, 10), Color(0.28, 0.30, 0.34))
+		_draw_nameplate(sx, ground_y - 66, str(s["label"]), Color(1.0, 0.94, 0.76))
 
+	# 6. Farmlands (논)
 	for fp in farm_plots:
-		var col := Color(0.32, 0.52, 0.22) if fp.get("built", false) else Color(0.40, 0.35, 0.25)
-		draw_rect(Rect2(float(fp["x"]) - 28, ground_y - 12, 56, 12), col)
+		var fx := float(fp["x"])
+		var built := bool(fp.get("built", false))
+		draw_rect(Rect2(fx - 34, ground_y - 8, 68, 8), Color(0.28, 0.48, 0.62) if built else Color(0.46, 0.38, 0.26))
+		if built:
+			for gx in range(-26, 28, 12):
+				draw_rect(Rect2(fx + gx, ground_y - 20, 4, 14), Color(0.48, 0.78, 0.28))
+		_draw_nameplate(fx, ground_y - 26, "논(수확)" if built else "논(3)", Color(0.76, 0.96, 0.56))
 
+	# 7. Walls (흙더미 -> 목책 -> 석벽)
 	for w in walls:
+		var wx := float(w["x"])
 		var tier := int(w["tier"])
-		var h := 20.0 + float(tier) * 28.0
-		var col := Color(0.45, 0.36, 0.25) if tier == 0 else (Color(0.65, 0.50, 0.30) if tier < 3 else Color(0.70, 0.72, 0.75))
-		draw_rect(Rect2(float(w["x"]) - 16, ground_y - h, 32, h), col)
+		if tier == 0:
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(wx - 22, ground_y),
+				Vector2(wx, ground_y - 20),
+				Vector2(wx + 22, ground_y),
+			]), Color(0.48, 0.38, 0.26))
+			_draw_nameplate(wx, ground_y - 26, "흙더미(1)", Color(0.92, 0.85, 0.70))
+		elif tier == 1:
+			for px in [-12, -4, 4, 12]:
+				draw_rect(Rect2(wx + px - 3, ground_y - 52, 6, 52), Color(0.58, 0.40, 0.20))
+			_draw_nameplate(wx, ground_y - 58, "목책", Color(1.0, 0.90, 0.70))
+		else:
+			var h := 74.0 if tier == 2 else 98.0
+			draw_rect(Rect2(wx - 18, ground_y - h, 36, h), Color(0.62, 0.64, 0.68))
+			for cx in [-16, 0, 12]:
+				draw_rect(Rect2(wx + cx, ground_y - h - 8, 8, 8), Color(0.72, 0.74, 0.78))
+			_draw_nameplate(wx, ground_y - h - 14, "석벽 Lv.%d" % tier, Color(0.90, 0.94, 1.0))
 
+	# 8. Watchtowers (망루)
 	for t in towers:
-		var h := 24.0 if int(t["tier"]) == 0 else 110.0
-		draw_rect(Rect2(float(t["x"]) - 18, ground_y - h, 36, h), Color(0.50, 0.44, 0.36))
+		var tx2 := float(t["x"])
+		if int(t["tier"]) == 0:
+			draw_rect(Rect2(tx2 - 16, ground_y - 16, 32, 16), Color(0.48, 0.42, 0.34))
+			_draw_nameplate(tx2, ground_y - 22, "망루 터(3)", Color(0.86, 0.82, 0.74))
+		else:
+			draw_rect(Rect2(tx2 - 14, ground_y - 96, 8, 96), Color(0.52, 0.36, 0.20))
+			draw_rect(Rect2(tx2 + 6, ground_y - 96, 8, 96), Color(0.52, 0.36, 0.20))
+			draw_rect(Rect2(tx2 - 22, ground_y - 104, 44, 12), Color(0.44, 0.30, 0.18))
+			draw_rect(Rect2(tx2 - 26, ground_y - 122, 52, 10), Color(0.22, 0.24, 0.30))
+			_draw_nameplate(tx2, ground_y - 128, "망루", Color(0.94, 0.94, 0.98))
 
-	# Wildlife (토끼 / 사슴)
+	# 9. Wildlife (토끼 / 사슴)
 	for wl in wildlife:
-		var is_deer := (str(wl["kind"]) == "deer")
-		var sz := Vector2(22, 26) if is_deer else Vector2(12, 12)
-		var col := Color(0.72, 0.52, 0.32) if is_deer else Color(0.92, 0.92, 0.92)
-		draw_rect(Rect2(float(wl["x"]) - sz.x * 0.5, ground_y - sz.y, sz.x, sz.y), col)
+		var wx := float(wl["x"])
+		if str(wl["kind"]) == "deer":
+			draw_rect(Rect2(wx - 12, ground_y - 22, 24, 14), Color(0.72, 0.50, 0.28))
+			draw_rect(Rect2(wx - 10, ground_y - 10, 4, 10), Color(0.52, 0.34, 0.18))
+			draw_rect(Rect2(wx + 6, ground_y - 10, 4, 10), Color(0.52, 0.34, 0.18))
+			draw_rect(Rect2(wx + 8, ground_y - 30, 8, 10), Color(0.76, 0.54, 0.32))
+			draw_rect(Rect2(wx + 12, ground_y - 38, 3, 8), Color(0.42, 0.28, 0.16))
+			_draw_nameplate(wx, ground_y - 42, "사슴", Color(1.0, 0.88, 0.70))
+		else:
+			draw_rect(Rect2(wx - 7, ground_y - 10, 14, 10), Color(0.94, 0.94, 0.94))
+			draw_rect(Rect2(wx - 4, ground_y - 18, 3, 8), Color(0.96, 0.88, 0.90))
+			draw_rect(Rect2(wx + 1, ground_y - 18, 3, 8), Color(0.96, 0.88, 0.90))
 
+	# 10. Peddler (보부상 + 황금 봇짐)
+	var ped_x := float(peddler["x"])
+	draw_rect(Rect2(ped_x - 10, ground_y - 36, 20, 28), Color(0.68, 0.32, 0.72)) # purple coat
+	draw_rect(Rect2(ped_x - 6, ground_y - 46, 12, 10), Color(0.96, 0.82, 0.68)) # head
+	draw_rect(Rect2(ped_x - 12, ground_y - 52, 24, 6), Color(0.18, 0.18, 0.22)) # gat hat
+	draw_rect(Rect2(ped_x + 8, ground_y - 34, 16, 18), Color(0.96, 0.78, 0.24)) # golden bundle
+	_draw_nameplate(ped_x, ground_y - 56, "보부상(3)", Color(1.0, 0.82, 1.0))
+
+	# 11. Units with distinct pixel silhouettes + nameplates
 	for u in units:
+		var ux := float(u["x"])
 		var job := int(u["job"])
-		var col := Color(0.7, 0.7, 0.7)
 		match job:
-			Job.VAGRANT: col = Color(0.55, 0.55, 0.55)
-			Job.PEASANT: col = Color(0.90, 0.85, 0.70)
-			Job.ARCHER: col = Color(0.25, 0.75, 0.35)
-			Job.BUILDER: col = Color(0.25, 0.55, 0.90)
-			Job.FARMER: col = Color(0.90, 0.75, 0.20)
-		draw_rect(Rect2(float(u["x"]) - 8, ground_y - 34, 16, 34), col)
+			Job.VAGRANT:
+				draw_rect(Rect2(ux - 7, ground_y - 26, 14, 26), Color(0.54, 0.54, 0.56))
+				draw_rect(Rect2(ux - 5, ground_y - 34, 10, 8), Color(0.92, 0.78, 0.64))
+				_draw_nameplate(ux, ground_y - 40, "방랑자(1)", Color(0.86, 0.86, 0.88))
+			Job.PEASANT:
+				draw_rect(Rect2(ux - 7, ground_y - 28, 14, 28), Color(0.88, 0.84, 0.74))
+				draw_rect(Rect2(ux - 5, ground_y - 36, 10, 8), Color(0.94, 0.80, 0.66))
+				_draw_nameplate(ux, ground_y - 42, "백성", Color(0.98, 0.96, 0.88))
+			Job.ARCHER:
+				draw_rect(Rect2(ux - 8, ground_y - 30, 16, 30), Color(0.22, 0.68, 0.34))
+				draw_rect(Rect2(ux - 5, ground_y - 38, 10, 8), Color(0.94, 0.80, 0.66))
+				draw_rect(Rect2(ux - 10, ground_y - 42, 20, 4), Color(0.20, 0.22, 0.20)) # hat
+				draw_rect(Rect2(ux + 8, ground_y - 32, 3, 20), Color(0.58, 0.38, 0.18)) # bow
+				_draw_nameplate(ux, ground_y - 48, "활잡이", Color(0.68, 1.0, 0.74))
+			Job.BUILDER:
+				draw_rect(Rect2(ux - 8, ground_y - 30, 16, 30), Color(0.24, 0.48, 0.84))
+				draw_rect(Rect2(ux - 5, ground_y - 38, 10, 8), Color(0.94, 0.80, 0.66))
+				draw_rect(Rect2(ux + 8, ground_y - 34, 8, 6), Color(0.72, 0.74, 0.78)) # hammer
+				_draw_nameplate(ux, ground_y - 44, "목수", Color(0.70, 0.86, 1.0))
+			Job.FARMER:
+				draw_rect(Rect2(ux - 8, ground_y - 30, 16, 30), Color(0.86, 0.70, 0.20))
+				draw_rect(Rect2(ux - 12, ground_y - 42, 24, 6), Color(0.88, 0.78, 0.38)) # satgat
+				_draw_nameplate(ux, ground_y - 48, "농민", Color(1.0, 0.92, 0.56))
+			Job.OFFICER:
+				draw_rect(Rect2(ux - 10, ground_y - 36, 20, 36), Color(0.76, 0.18, 0.20))
+				draw_rect(Rect2(ux - 7, ground_y - 48, 14, 10), Color(0.20, 0.20, 0.24)) # helmet
+				draw_rect(Rect2(ux + 10, ground_y - 52, 3, 44), Color(0.88, 0.86, 0.76)) # spear
+				_draw_nameplate(ux, ground_y - 54, "무관", Color(1.0, 0.72, 0.72))
 
+	# 12. Dokkaebi (도깨비: red monster + horns + spiked club)
 	for e in dokkaebis:
-		draw_rect(Rect2(float(e["x"]) - 12, ground_y - 42, 24, 42), Color(0.88, 0.22, 0.26))
+		var ex := float(e["x"])
+		draw_rect(Rect2(ex - 12, ground_y - 40, 24, 40), Color(0.84, 0.18, 0.22))
+		draw_rect(Rect2(ex - 10, ground_y - 50, 5, 10), Color(0.96, 0.92, 0.80)) # horn L
+		draw_rect(Rect2(ex + 5, ground_y - 50, 5, 10), Color(0.96, 0.92, 0.80)) # horn R
+		draw_rect(Rect2(ex - 6, ground_y - 32, 4, 4), Color(1.0, 0.95, 0.35)) # eye L
+		draw_rect(Rect2(ex + 2, ground_y - 32, 4, 4), Color(1.0, 0.95, 0.35)) # eye R
+		draw_rect(Rect2(ex + 12, ground_y - 34, 8, 22), Color(0.32, 0.24, 0.20)) # club
+		_draw_nameplate(ex, ground_y - 54, "도깨비", Color(1.0, 0.58, 0.58))
 
+	# 13. Dropped Yeopjeon (엽전: square center hole)
 	for c in dropped_coins:
-		draw_circle(Vector2(float(c["x"]), ground_y - 8), 6, Color(1.0, 0.84, 0.15))
+		_draw_yeopjeon(Vector2(float(c["x"]), ground_y - 8), 8.0)
+
+	for fx in drop_fx_list:
+		var age := float(fx["age"])
+		var fy := ground_y - 60.0 + age * 82.0
+		_draw_yeopjeon(Vector2(float(fx["x"]), minf(ground_y - 10.0, fy)), 9.0)
 
 	if royal_seal_dropped:
 		draw_rect(Rect2(royal_seal_x - 10, ground_y - 20, 20, 20), Color(0.98, 0.88, 0.20))
+		_draw_nameplate(royal_seal_x, ground_y - 26, "어보!", Color(1.0, 0.96, 0.45))
 
-	# General (궁장)
-	draw_rect(Rect2(float(general["x"]) - 12, ground_y - 52, 24, 52), Color(0.30, 0.82, 0.90))
+	# 14. General AI (궁장: teal armor + feathered helmet)
+	var gx := float(general["x"])
+	draw_rect(Rect2(gx - 11, ground_y - 44, 22, 44), Color(0.16, 0.54, 0.62))
+	draw_rect(Rect2(gx - 7, ground_y - 54, 14, 10), Color(0.96, 0.82, 0.68))
+	draw_rect(Rect2(gx - 10, ground_y - 62, 20, 8), Color(0.14, 0.28, 0.36))
+	draw_rect(Rect2(gx - 2, ground_y - 72, 4, 10), Color(0.95, 0.32, 0.26)) # plume
+	_draw_nameplate(gx, ground_y - 78, "궁장", Color(0.60, 0.96, 1.0))
 
-	# King (왕 + 어보 + 보호 부적 오라)
+	# 15. King (왕 + 곤룡포 + 어보 + 말/해태 + 보호 부적 오라)
 	if has_protection_talisman:
-		draw_circle(Vector2(king_x, ground_y - 28), 34, Color(0.45, 0.95, 0.80, 0.35))
-	draw_rect(Rect2(king_x - 14, ground_y - 54, 28, 54), Color(0.95, 0.80, 0.25))
+		draw_circle(Vector2(king_x, ground_y - 38), 42, Color(0.45, 0.95, 0.80, 0.28))
+	# Mount silhouette
+	if current_mount == "haetae":
+		draw_rect(Rect2(king_x - 24, ground_y - 24, 48, 18), Color(0.24, 0.78, 0.72))
+		draw_rect(Rect2(king_x - 20, ground_y - 8, 6, 8), Color(0.18, 0.56, 0.54))
+		draw_rect(Rect2(king_x + 14, ground_y - 8, 6, 8), Color(0.18, 0.56, 0.54))
+		draw_rect(Rect2(king_x + king_facing * 18 - 4, ground_y - 36, 8, 14), Color(0.96, 0.82, 0.28)) # horn
+	else:
+		draw_rect(Rect2(king_x - 22, ground_y - 22, 44, 14), Color(0.56, 0.34, 0.18)) # horse body
+		draw_rect(Rect2(king_x - 18, ground_y - 8, 5, 8), Color(0.42, 0.24, 0.12))
+		draw_rect(Rect2(king_x + 13, ground_y - 8, 5, 8), Color(0.42, 0.24, 0.12))
+		draw_rect(Rect2(king_x + king_facing * 16 - 5, ground_y - 34, 10, 14), Color(0.62, 0.38, 0.20)) # neck/head
+
+	# King body (곤룡포 red + gold trim)
+	draw_rect(Rect2(king_x - 12, ground_y - 54, 24, 34), Color(0.84, 0.16, 0.18))
+	draw_rect(Rect2(king_x - 6, ground_y - 46, 12, 12), Color(0.98, 0.82, 0.24)) # dragon emblem
+	draw_rect(Rect2(king_x - 7, ground_y - 64, 14, 10), Color(0.96, 0.82, 0.68)) # face
+	draw_rect(Rect2(king_x - 9, ground_y - 72, 18, 8), Color(0.14, 0.14, 0.18)) # ikseongwan
 	if has_royal_seal:
-		draw_rect(Rect2(king_x - 8, ground_y - 66, 16, 12), Color(1.0, 0.95, 0.40))
+		draw_rect(Rect2(king_x - 6, ground_y - 82, 12, 10), Color(1.0, 0.92, 0.32)) # royal seal
+	_draw_nameplate(king_x, ground_y - 88, "왕", Color(1.0, 0.94, 0.45))
+
+	# 16. Tap-to-move ripple & directional arrow indicator
+	if ripple_timer > 0.0:
+		var prog := 1.0 - (ripple_timer / 0.55)
+		var r := 16.0 + prog * 34.0
+		var alpha := clampf(1.0 - prog, 0.0, 1.0)
+		draw_arc(ripple_world_pos, r, 0.0, TAU, 24, Color(1.0, 0.94, 0.58, alpha), 3.0)
+		var arrow_txt := "◀" if ripple_dir < 0.0 else "▶"
+		draw_string(KOREAN_FONT, ripple_world_pos + Vector2(-10, 8), arrow_txt, HORIZONTAL_ALIGNMENT_CENTER, 20, 26, Color(1.0, 0.96, 0.65, alpha))
