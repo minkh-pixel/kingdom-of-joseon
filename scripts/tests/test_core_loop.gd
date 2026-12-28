@@ -689,6 +689,103 @@ func _init() -> void:
 	paid8 = main._apply_daily_upkeep()
 	_assert(paid8 == 6 and main.vault_coins == 4, "S11: Vault pays upkeep while keeping the 3-coin floor")
 
+	# =========================================================
+	# [Sprint 12] Region 2 (한양 관문), 화포장, 청룡, 성황당, 저잦거리 주사위
+	# =========================================================
+	main.restart_game()
+	_assert(str(main._get_region().get("name", "")) == "한양 외곽" and main.region_idx == 0, "S12: Default region is 한양 외곽 (region 0)")
+	_assert(is_equal_approx(float(main.portals[0]["max_hp"]), 60.0), "S12: Region 1 portal HP = 60")
+	main.damage_portal(0, 999.0)
+	main.damage_portal(1, 999.0)
+	_assert(main.is_victory == true, "S12: Clearing region 1 triggers victory")
+	main.start_next_region()
+	_assert(main.region_idx == 1 and str(main._get_region().get("name", "")) == "한양 관문", "S12: Next-region button enters 한양 관문")
+	_assert(is_equal_approx(float(main.portals[0]["max_hp"]), 90.0) and main.is_victory == false and main.day == 1, "S12: Region 2 starts day 1 with portal HP 90")
+	main.dropped_coins.clear()
+	main.dokkaebis.clear()
+	main.day = 1
+	main._spawn_dokkaebi(1, "normal")
+	_assert(is_equal_approx(float(main.dokkaebis[0]["max_hp"]), 3.0 * 1.35), "S12: Region 2 dokkaebi HP x1.35 (3 -> 4.05)")
+	_assert(main.get_night_wave_count(1) == 3, "S12: Region 2 wave x1.15 (ceil 2*1.15 = 3)")
+	main.dokkaebis.clear()
+
+	# --- 화포장 (Fire Master) ---
+	main.restart_game()
+	main.king_coins = 20
+	main.town_center["tier"] = 1
+	_assert(main.can_recruit_fire_master() == false, "S12: Fire Master locked before town tier 2")
+	main.town_center["tier"] = 2
+	_assert(main.recruit_fire_master() == true and bool(main.fire_master["unlocked"]) == true and main.king_coins == 12, "S12: Fire Master recruited at town tier 2 (8 yeopjeon)")
+	main.dropped_coins.clear()
+	main.dokkaebis.clear()
+	main.phase = main.Phase.NIGHT
+	main.wave_spawn_queue = 0
+	main.fire_master["x"] = 0.0
+	main.fire_master["attack_timer"] = 0.0
+	main.dokkaebis.append({"side": 1, "x": 200.0, "hp": 5.0, "max_hp": 5.0, "attack_timer": 1.0})
+	main.step_simulation(0.1)
+	_assert(main.dokkaebis.size() == 1 and float(main.dokkaebis[0]["hp"]) < 5.0, "S12: Fire Master bombards dokkaebi within range at night")
+	main.dokkaebis.clear()
+	main.phase = main.Phase.DAY
+
+	# --- 청룡 (Cheongryong mount) ---
+	main.restart_game()
+	main.king_coins = 20
+	main.town_center["tier"] = 1
+	_assert(main.switch_mount("cheongryong") == false and main.cheongryong_unlocked == false, "S12: Cheongryong blocked before town tier 2")
+	main.town_center["tier"] = 2
+	_assert(main.switch_mount("cheongryong") == true and main.cheongryong_unlocked == true and main.king_coins == 12, "S12: Cheongryong unlocked at town tier 2 (8 yeopjeon)")
+	_assert(is_equal_approx(main.king_speed, 350.0) and is_equal_approx(main.mount_max_stamina, 160.0), "S12: Cheongryong speed 350 / stamina 160")
+	main.king_x = 0.0
+	main.dokkaebis.append({"side": 1, "x": 120.0, "hp": 10.0, "max_hp": 10.0, "attack_timer": 1.0})
+	main.mount_stamina = 160.0
+	var sp_cr: Dictionary = main.use_mount_special()
+	_assert(sp_cr["ok"] == true and str(sp_cr.get("special", "")) == "천둥 포효" and float(main.dokkaebis[0]["hp"]) <= 6.0, "S12: Cheongryong special 천둥 포효 deals 4 AoE damage")
+	main.dokkaebis.clear()
+
+	# --- 오래된 성황당 (Hidden Shrine) ---
+	main.restart_game()
+	main.king_coins = 10
+	main.king_x = float(main.hidden_shrine["x"])
+	main.dropped_coins.clear()
+	_assert(is_equal_approx(float(main.hidden_shrine["x"]), 920.0) and int(main.hidden_shrine["cost"]) == 5, "S12: Hidden shrine at x=920 with cost 5")
+	for _i in range(5):
+		main.drop_coin()
+	_assert(main.hidden_shrine["opened"] == true and main.shrine_blessing == true and main.morale_timer > 0.0, "S12: Shrine opens after 5 yeopjeon (blessing + morale)")
+	_assert(is_equal_approx(main.get_unit_damage_mult(), 1.1), "S12: Shrine blessing gives permanent +10% damage")
+	_assert(is_equal_approx(main.get_unit_cooldown_mult(), 0.9 * 0.7), "S12: Morale gives extra attack speed (0.9 x 0.7)")
+	main.morale_timer = 0.0
+	_assert(is_equal_approx(main.get_unit_cooldown_mult(), 0.9), "S12: After morale ends, permanent cooldown x0.9 remains")
+
+	# --- 저잦거리 주사위 (Dice Board gamble) ---
+	main.restart_game()
+	var dev: float = main.get_dice_expected_value()
+	var dcost: int = int(main.dice_board["cost"])
+	print("INFO: DiceBoard cost=%d, EV=%.2f (return=%.1f%%)" % [dcost, dev, (dev / float(dcost)) * 100.0])
+	_assert(dcost == 2 and dev <= 2.0 and dev >= 1.6, "S12: Dice EV neutral-to-slightly-negative (%.2f, %.1f%%)" % [dev, (dev / float(dcost)) * 100.0])
+	_assert(bool(main.balance.get_value("dice_board", "in_game_coins_only", false)) == true, "S12: Dice board uses in-game coins only")
+	main.king_coins = 20
+	main.vault_coins = 0
+	main.dice_board["rolls_today"] = 0
+	main.dice_board["cooldown_left"] = 0.0
+	var dr1: Dictionary = main.roll_dice("dud")
+	_assert(dr1["ok"] == true and int(dr1.get("payout", -1)) == 0 and main.king_coins == 18, "S12: Dice roll costs 2 yeopjeon; dud pays 0")
+	_assert(main.can_roll_dice() == false, "S12: Dice cooldown blocks immediate re-roll")
+	main.dice_board["cooldown_left"] = 0.0
+	var dr2: Dictionary = main.roll_dice("jackpot")
+	_assert(dr2["ok"] == true and int(dr2.get("payout", 0)) == 5 and main.king_coins == 20 and main.vault_coins == 1, "S12: Dice jackpot pays +5 yeopjeon (overflow to vault at pouch cap)")
+	for _i in range(3):
+		main.dice_board["cooldown_left"] = 0.0
+		main.roll_dice("one")
+	main.dice_board["cooldown_left"] = 0.0
+	var dr6: Dictionary = main.roll_dice("two")
+	_assert(dr6["ok"] == false, "S12: Dice daily limit (5) blocks 6th roll")
+	# Context action button picks peddler / dice near their spots
+	main.king_x = float(main.peddler["x"])
+	_assert(str(main._get_context_action().get("id", "")) == "peddler", "S12: Context button offers peddler bundle near peddler")
+	main.king_x = float(main.dice_board["x"])
+	_assert(str(main._get_context_action().get("id", "")) == "dice", "S12: Context button offers dice roll near dice board")
+
 	main.queue_free()
 
 	if failures.is_empty():

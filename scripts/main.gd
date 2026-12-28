@@ -165,6 +165,11 @@ var btn_next_region: Button
 var hint_label: Label
 var btn_mute: Button
 var btn_volume: Button
+var btn_action: Button
+var btn_promote: Button
+var btn_squad: Button
+var btn_special: Button
+var last_dice_result := ""
 var hit_flash_rect: ColorRect
 var hit_flash_timer := 0.0
 var shake_timer := 0.0
@@ -336,9 +341,24 @@ func _init_world(region_index: int = -1) -> void:
 	cheongryong_unlocked = false
 	_apply_mount_stats("horse")
 
-	# Sprint 12: hidden shrine & dice board
-	hidden_shrine = {}
-	dice_board = {}
+	# Sprint 12: hidden shrine (오래된 성황당) & dice board (저잣거리 주사위)
+	hidden_shrine = {
+		"x": float(balance.get_value("hidden_shrine", "x", 920.0)),
+		"cost": int(balance.get_value("hidden_shrine", "cost", 5)),
+		"coins": 0,
+		"opened": false,
+	}
+	dice_board = {
+		"x": float(balance.get_value("dice_board", "x", 680.0)),
+		"cost": int(balance.get_value("dice_board", "cost", 2)),
+		"daily_limit": int(balance.get_value("dice_board", "daily_limit", 5)),
+		"cooldown_sec": float(balance.get_value("dice_board", "cooldown_sec", 8.0)),
+		"rolls_today": 0,
+		"cooldown_left": 0.0,
+		"total_rolled": 0,
+		"last_outcome": "",
+	}
+	last_dice_result = ""
 
 	# Hidden piece: Old Tree (고목)
 	hidden_tree = {
@@ -592,6 +612,28 @@ func _setup_camera_and_hud() -> void:
 	)
 	hud_layer.add_child(btn_volume)
 
+	# --- Sprint 12: bottom-left action buttons (context / promote / squad / mount special) ---
+	btn_action = _make_hud_action_button("", -208.0, -164.0)
+	btn_action.pressed.connect(func() -> void:
+		unlock_audio()
+		_do_context_action()
+	)
+	btn_promote = _make_hud_action_button("무관 승진 (%d엽전)" % int(balance.get_value("costs", "promote_officer", 4)), -160.0, -116.0)
+	btn_promote.pressed.connect(func() -> void:
+		unlock_audio()
+		_do_promote_officer()
+	)
+	btn_squad = _make_hud_action_button("무관 귀문 공략", -112.0, -68.0)
+	btn_squad.pressed.connect(func() -> void:
+		unlock_audio()
+		_do_squad_attack()
+	)
+	btn_special = _make_hud_action_button("탈것 특수능력", -64.0, -20.0)
+	btn_special.pressed.connect(func() -> void:
+		unlock_audio()
+		_do_mount_special()
+	)
+
 	# --- Hit flash overlay (red vignette flash on damage) ---
 	hit_flash_rect = ColorRect.new()
 	hit_flash_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -631,6 +673,96 @@ func _style_hud_small_button(btn: Button) -> void:
 	btn.add_theme_color_override("font_color", Color(0.96, 0.90, 0.74))
 
 
+func _make_hud_action_button(label: String, top_off: float, bottom_off: float) -> Button:
+	var b := Button.new()
+	b.text = label
+	b.anchor_left = 0.0
+	b.anchor_right = 0.0
+	b.anchor_top = 1.0
+	b.anchor_bottom = 1.0
+	b.offset_left = 16.0
+	b.offset_right = 300.0
+	b.offset_top = top_off
+	b.offset_bottom = bottom_off
+	_style_hud_small_button(b)
+	var sb_dis := StyleBoxFlat.new()
+	sb_dis.bg_color = Color(0.06, 0.07, 0.09, 0.5)
+	sb_dis.border_width_left = 2
+	sb_dis.border_width_right = 2
+	sb_dis.border_width_top = 2
+	sb_dis.border_width_bottom = 2
+	sb_dis.border_color = Color(0.32, 0.30, 0.26)
+	sb_dis.corner_radius_top_left = 9
+	sb_dis.corner_radius_top_right = 9
+	sb_dis.corner_radius_bottom_left = 9
+	sb_dis.corner_radius_bottom_right = 9
+	b.add_theme_stylebox_override("disabled", sb_dis)
+	b.add_theme_color_override("font_disabled_color", Color(0.48, 0.48, 0.50))
+	hud_layer.add_child(b)
+	return b
+
+
+func _get_context_action() -> Dictionary:
+	if is_game_over or is_victory:
+		return {"id": "", "label": "", "enabled": false}
+	if not peddler.is_empty() and absf(king_x - float(peddler.get("x", 520.0))) <= 90.0:
+		return {"id": "peddler", "label": "보부상 봇짐 (%d엽전)" % int(peddler.get("cost", 3)), "enabled": can_buy_peddler_bundle()}
+	if not dice_board.is_empty() and absf(king_x - float(dice_board.get("x", 680.0))) <= 90.0:
+		return {"id": "dice", "label": "주사위 굴리기 (%d엽전)" % int(dice_board.get("cost", 2)), "enabled": can_roll_dice()}
+	if absf(king_x - mount_stable_x) <= 90.0:
+		var nm := _next_mount_id()
+		var nm_label := str(balance.data.get("mounts", {}).get(nm, {}).get("label", nm))
+		return {"id": "mount", "label": "탈것 바꾸기 → %s" % nm_label, "enabled": true}
+	if can_recruit_fire_master():
+		return {"id": "fire_master", "label": "화포장 영입 (%d엽전)" % int(balance.get_value("fire_master", "cost", 8)), "enabled": true}
+	return {"id": "", "label": "", "enabled": false}
+
+
+func _next_mount_id() -> String:
+	var order := ["horse", "haetae", "cheongryong"]
+	var idx := order.find(current_mount)
+	return str(order[(idx + 1) % order.size()])
+
+
+func _do_context_action() -> void:
+	var act := _get_context_action()
+	if not bool(act.get("enabled", false)):
+		return
+	match str(act.get("id", "")):
+		"peddler":
+			open_peddler_bundle()
+		"dice":
+			roll_dice()
+		"mount":
+			switch_mount(_next_mount_id())
+		"fire_master":
+			recruit_fire_master()
+
+
+func _do_promote_officer() -> void:
+	promote_officer()
+
+
+func _do_squad_attack() -> void:
+	var best := -1
+	var best_d := INF
+	for i in range(portals.size()):
+		if not portals[i].get("destroyed", false):
+			var dd := absf(float(portals[i]["x"]) - king_x)
+			if dd < best_d:
+				best_d = dd
+				best = i
+	if best != -1:
+		if command_squad_attack_portal(best):
+			add_banner("무관 출동! %s 귀문 공략" % ("왼쪽" if best == 0 else "오른쪽"), 2.0)
+
+
+func _do_mount_special() -> void:
+	var res := use_mount_special()
+	if bool(res.get("ok", false)):
+		play_sfx("cannon")
+
+
 func _process(delta: float) -> void:
 	if is_headless_test:
 		return
@@ -661,7 +793,7 @@ func _process(delta: float) -> void:
 func _is_point_on_drop_button(screen_pos: Vector2) -> bool:
 	if btn_drop != null and btn_drop.visible and btn_drop.get_global_rect().has_point(screen_pos):
 		return true
-	for b in [btn_mute, btn_volume]:
+	for b in [btn_mute, btn_volume, btn_action, btn_promote, btn_squad, btn_special]:
 		if b != null and b.visible and b.get_global_rect().has_point(screen_pos):
 			return true
 	return false
@@ -822,15 +954,20 @@ func step_simulation(delta: float) -> void:
 	_update_fx(delta)
 	_update_tutorial()
 
-	# 7. General AI (궁장)
+	# 7. General AI (궁장) & Fire Master AI (화포장)
 	_update_general(delta)
+	_update_fire_master(delta)
 
 	# 8. Dokkaebi AI
 	_update_dokkaebis(delta)
 
-	# 8b. Peddler cooldown
+	# 8b. Peddler & dice cooldowns
 	if float(peddler.get("cooldown_left", 0.0)) > 0.0:
 		peddler["cooldown_left"] = maxf(0.0, float(peddler["cooldown_left"]) - delta)
+	if float(dice_board.get("cooldown_left", 0.0)) > 0.0:
+		dice_board["cooldown_left"] = maxf(0.0, float(dice_board["cooldown_left"]) - delta)
+	if morale_timer > 0.0:
+		morale_timer = maxf(0.0, morale_timer - delta)
 
 	# 8c. Mount stamina regen
 	mount_stamina = minf(mount_max_stamina, mount_stamina + 8.0 * delta)
@@ -1131,11 +1268,19 @@ func pick_dokkaebi_variant() -> String:
 
 
 func get_unit_damage_mult() -> float:
-	return 1.0
+	var m := 1.0
+	if shrine_blessing:
+		m *= float(balance.get_value("hidden_shrine", "permanent_damage_mult", 1.1))
+	return m
 
 
 func get_unit_cooldown_mult() -> float:
-	return 1.0
+	var m := 1.0
+	if shrine_blessing:
+		m *= float(balance.get_value("hidden_shrine", "permanent_cooldown_mult", 0.9))
+	if morale_timer > 0.0:
+		m *= float(balance.get_value("hidden_shrine", "morale_cooldown_mult", 0.7))
+	return m
 
 
 # =========================================================
@@ -1466,6 +1611,21 @@ func _resolve_coin_interaction(idx: int) -> void:
 			_autosave("hidden_old_tree_opened")
 		return
 
+	# Hidden piece 2: 오래된 성황당 (영구 축복 + 일시 사기)
+	if not hidden_shrine.is_empty() and not bool(hidden_shrine.get("opened", false)) and absf(float(hidden_shrine["x"]) - cx) <= 55.0:
+		hidden_shrine["coins"] = int(hidden_shrine["coins"]) + 1
+		coin["claimed"] = true
+		play_sfx("coin")
+		_spawn_particles("coin", cx, 3)
+		if int(hidden_shrine["coins"]) >= int(hidden_shrine["cost"]):
+			hidden_shrine["opened"] = true
+			shrine_blessing = true
+			morale_timer = float(balance.get_value("hidden_shrine", "morale_sec", 15.0))
+			add_banner("오래된 성황당 축복! 전 유닛 공격력 +10% · 공격속도 향상", 3.5)
+			_spawn_particles("spark", cx, 18)
+			_autosave("hidden_shrine_opened")
+		return
+
 	# Town center upgrade (본진: 모닥불 -> 궁궐 문 -> 궁궐)
 	if can_upgrade_town() and absf(float(town_center["x"]) - cx) <= 55.0:
 		var next_t := get_town_tier() + 1
@@ -1730,16 +1890,53 @@ func switch_mount(mount_id: String) -> bool:
 			_autosave("unlock_haetae")
 		_apply_mount_stats("haetae")
 		return true
+	if mount_id == "cheongryong":
+		var cfg: Dictionary = balance.data.get("mounts", {}).get("cheongryong", {})
+		if not cheongryong_unlocked:
+			var req_tier := int(cfg.get("required_town_tier", 2))
+			if get_town_tier() < req_tier:
+				return false
+			var cost2 := int(cfg.get("unlock_cost", balance.get_value("costs", "mount_cheongryong", 8)))
+			if king_coins < cost2:
+				return false
+			king_coins -= cost2
+			cheongryong_unlocked = true
+			_autosave("unlock_cheongryong")
+		_apply_mount_stats("cheongryong")
+		add_banner("청룡 탑승! 특수능력: 천둥 포효", 2.5)
+		return true
 	return false
 
 
 func use_mount_special() -> Dictionary:
+	if current_mount == "cheongryong":
+		if mount_stamina < 40.0:
+			return {"ok": false, "reason": "low_stamina"}
+		mount_stamina -= 40.0
+		var cr_cfg: Dictionary = balance.data.get("mounts", {}).get("cheongryong", {})
+		var cr_rng := float(cr_cfg.get("special_range", 260.0))
+		var cr_dmg := float(cr_cfg.get("special_damage", 4.0))
+		var cr_hits := 0
+		for i in range(dokkaebis.size() - 1, -1, -1):
+			if absf(float(dokkaebis[i]["x"]) - king_x) <= cr_rng:
+				dokkaebis[i]["hp"] = float(dokkaebis[i]["hp"]) - cr_dmg
+				cr_hits += 1
+				if float(dokkaebis[i]["hp"]) <= 0.0:
+					dokkaebis.remove_at(i)
+					night_dokkaebi_defeated += 1
+					total_dokkaebi_defeated += 1
+					king_coins = mini(king_max_coins, king_coins + 1)
+					night_coins_earned += 1
+		_add_fx("cannon", king_x, king_x + 40.0, 0.35)
+		_spawn_particles("fire", king_x, 10)
+		play_sfx("cannon")
+		return {"ok": true, "special": "천둥 포효", "hits": cr_hits}
 	if current_mount == "haetae":
 		if mount_stamina < 30.0:
 			return {"ok": false, "reason": "low_stamina"}
 		mount_stamina -= 30.0
 		var rng := float(balance.data.get("mounts", {}).get("haetae", {}).get("special_range", 200.0))
-		var dmg := float(balance.data.get("mounts", {}).get("haetae", {}).get("special_damage", 2.0))
+		var dmg := float(balance.data.get("mounts", {}).get("haetae", {}).get("special_damage", 2.0)) * get_unit_damage_mult()
 		var hits := 0
 		for i in range(dokkaebis.size() - 1, -1, -1):
 			if absf(float(dokkaebis[i]["x"]) - king_x) <= rng:
@@ -1747,6 +1944,10 @@ func use_mount_special() -> Dictionary:
 				hits += 1
 				if float(dokkaebis[i]["hp"]) <= 0.0:
 					dokkaebis.remove_at(i)
+					night_dokkaebi_defeated += 1
+					total_dokkaebi_defeated += 1
+					king_coins = mini(king_max_coins, king_coins + 1)
+					night_coins_earned += 1
 		return {"ok": true, "special": "화염 포효", "hits": hits}
 	if mount_stamina < 20.0:
 		return {"ok": false, "reason": "low_stamina"}
@@ -1755,11 +1956,141 @@ func use_mount_special() -> Dictionary:
 	return {"ok": true, "special": "질주"}
 
 
+# =========================================================
+# Sprint 12: 화포장 (Fire Master), 저잣거리 주사위 (Dice Board)
+# =========================================================
+func can_recruit_fire_master() -> bool:
+	if bool(fire_master.get("unlocked", false)):
+		return false
+	if get_town_tier() < int(balance.get_value("fire_master", "required_town_tier", 2)):
+		return false
+	return king_coins >= int(balance.get_value("fire_master", "cost", 8))
+
+
+func recruit_fire_master() -> bool:
+	if not can_recruit_fire_master():
+		return false
+	king_coins -= int(balance.get_value("fire_master", "cost", 8))
+	fire_master["unlocked"] = true
+	fire_master["x"] = float(balance.get_value("fire_master", "post_x", -230.0))
+	fire_master["attack_timer"] = 0.0
+	add_banner("화포장 영입! 밤마다 범위 화포로 도깨비를 포격합니다.", 3.0)
+	_spawn_particles("build", float(fire_master["x"]), 12)
+	play_sfx("build")
+	_autosave("recruit_fire_master")
+	return true
+
+
+func _update_fire_master(delta: float) -> void:
+	if not bool(fire_master.get("unlocked", false)):
+		return
+	var spd := float(balance.get_value("fire_master", "speed", 120.0))
+	var dmg := float(balance.get_value("fire_master", "attack_damage", 1.8)) * get_unit_damage_mult()
+	var rng := float(balance.get_value("fire_master", "attack_range", 320.0))
+	var radius := float(balance.get_value("fire_master", "attack_radius", 90.0))
+	var cd := float(balance.get_value("fire_master", "attack_cooldown_sec", 2.6)) * get_unit_cooldown_mult()
+	var fx := float(fire_master["x"])
+	fire_master["attack_timer"] = maxf(0.0, float(fire_master.get("attack_timer", 0.0)) - delta)
+	if phase == Phase.NIGHT:
+		var wi := _find_weakest_wall_idx()
+		var target_x := float(walls[wi]["x"]) * 0.8
+		fire_master["x"] = move_toward(fx, target_x, spd * delta)
+	else:
+		var follow_x := king_x + king_facing * 64.0
+		fire_master["x"] = move_toward(fx, follow_x, spd * delta)
+	fx = float(fire_master["x"])
+	if float(fire_master["attack_timer"]) <= 0.0:
+		var e_idx := _find_closest_dokkaebi(fx, rng)
+		if e_idx != -1:
+			fire_master["attack_timer"] = cd
+			var tx := float(dokkaebis[e_idx]["x"])
+			_add_fx("cannon", fx, tx, 0.45)
+			play_sfx("cannon")
+			_spawn_particles("fire", tx, 8)
+			for i in range(dokkaebis.size() - 1, -1, -1):
+				if absf(float(dokkaebis[i]["x"]) - tx) <= radius:
+					dokkaebis[i]["hp"] = float(dokkaebis[i]["hp"]) - dmg
+					if float(dokkaebis[i]["hp"]) <= 0.0:
+						dokkaebis.remove_at(i)
+						night_dokkaebi_defeated += 1
+						total_dokkaebi_defeated += 1
+						king_coins = mini(king_max_coins, king_coins + 1)
+						night_coins_earned += 1
+
+
+func can_roll_dice() -> bool:
+	if is_game_over or is_victory:
+		return false
+	if dice_board.is_empty():
+		return false
+	if int(dice_board.get("rolls_today", 0)) >= int(dice_board.get("daily_limit", 5)):
+		return false
+	if float(dice_board.get("cooldown_left", 0.0)) > 0.0:
+		return false
+	if king_coins < int(dice_board.get("cost", 2)):
+		return false
+	return true
+
+
+func roll_dice(forced_outcome_id: String = "") -> Dictionary:
+	if not can_roll_dice():
+		return {"ok": false, "reason": "limit_cooldown_or_insufficient_coins"}
+	var cost := int(dice_board.get("cost", 2))
+	king_coins -= cost
+	dice_board["rolls_today"] = int(dice_board["rolls_today"]) + 1
+	dice_board["total_rolled"] = int(dice_board.get("total_rolled", 0)) + 1
+	dice_board["cooldown_left"] = float(dice_board.get("cooldown_sec", 8.0))
+	var table: Array = balance.get_value("dice_board", "loot_table", [])
+	var chosen: Dictionary = {}
+	if forced_outcome_id != "":
+		for entry in table:
+			if str(entry["id"]) == forced_outcome_id:
+				chosen = entry
+				break
+	if chosen.is_empty():
+		var total_w := 0
+		for entry in table:
+			total_w += int(entry["weight"])
+		var roll := randi_range(1, maxi(1, total_w))
+		var acc := 0
+		for entry in table:
+			acc += int(entry["weight"])
+			if roll <= acc:
+				chosen = entry
+				break
+	if chosen.is_empty():
+		chosen = {"id": "dud", "label": "꽝", "coin_value": 0}
+	var payout := int(chosen.get("coin_value", 0))
+	var added := add_yeopjeon(payout)
+	if payout - added > 0:
+		vault_coins += payout - added
+	dice_board["last_outcome"] = str(chosen.get("id", ""))
+	last_dice_result = "주사위: %s" % str(chosen.get("label", ""))
+	add_banner(last_dice_result, 2.0)
+	play_sfx("coin" if payout > 0 else "hit")
+	if payout > 0:
+		_spawn_particles("coin", float(dice_board.get("x", 680.0)), 6)
+	return {"ok": true, "outcome": chosen, "payout": payout}
+
+
+func get_dice_expected_value() -> float:
+	var table: Array = balance.get_value("dice_board", "loot_table", [])
+	var total_w := 0.0
+	var weighted_sum := 0.0
+	for entry in table:
+		var w := float(entry.get("weight", 0))
+		total_w += w
+		weighted_sum += w * float(entry.get("coin_value", 0))
+	if total_w <= 0.0:
+		return 0.0
+	return weighted_sum / total_w
+
+
 func _get_wall_upgrade_cost(target_tier: int) -> int:
 	match target_tier:
 		1: return int(balance.get_value("costs", "wall_tier_1", 1))
 		2: return int(balance.get_value("costs", "wall_tier_2", 3))
-		3: return int(balance.get_value("costs", "wall_tier_3", 6))
+		3: return int(balance.get_value("costs", "wall_tier_3", 8))
 	return 999
 
 
@@ -2384,6 +2715,8 @@ func _enter_day() -> void:
 	phase_timer = day_duration + (float(balance.get_value("blood_moon", "rest_day_day_sec_bonus", 20.0)) if rest_day_today else 0.0)
 	dusk_triggered_today = false
 	peddler["purchases_today"] = 0
+	if not dice_board.is_empty():
+		dice_board["rolls_today"] = 0
 	if rest_day_today:
 		add_banner("붉은 달이 지나간 휴식일 — 낮이 조금 더 깁니다.", 3.0)
 	if is_winter() and not is_winter(day - 1):
@@ -2717,8 +3050,26 @@ func _update_hud() -> void:
 			banner_label.text = "오늘 밤 붉은 달이 뜱니다 — 방어를 강화하세요!"
 		elif phase == Phase.DAY and is_rest_day(day):
 			banner_label.text = "휴식일 — 오늘 밤 도깨비가 줄어듭니다."
+		elif morale_timer > 0.0:
+			banner_label.text = "성황당 사기 충천! (남은 시간 %.0f초)" % morale_timer
 		else:
 			banner_label.text = ""
+	if btn_action != null:
+		var act := _get_context_action()
+		btn_action.visible = str(act.get("id", "")) != ""
+		btn_action.text = str(act.get("label", ""))
+		btn_action.disabled = not bool(act.get("enabled", false))
+	if btn_promote != null:
+		btn_promote.disabled = count_units(Job.ARCHER) <= 0 or king_coins < int(balance.get_value("costs", "promote_officer", 4))
+	if btn_squad != null:
+		var any_portal := false
+		for p in portals:
+			if not p.get("destroyed", false):
+				any_portal = true
+		btn_squad.disabled = count_units(Job.OFFICER) <= 0 or not any_portal
+	if btn_special != null:
+		btn_special.disabled = mount_stamina < 20.0
+		btn_special.text = "탈것 특수능력: %s" % str(balance.data.get("mounts", {}).get(current_mount, {}).get("special", "특수능력"))
 
 
 # =========================================================
