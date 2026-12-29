@@ -1510,6 +1510,20 @@ func _init() -> void:
 	_assert(is_equal_approx(main.get_effective_archer_range(float(main.towers[2]["x"]) + 100.0), 265.0), "S14: 들판 망루가 주변 활잡이 사거리 +45 (220->265)")
 	var hunt_guide: String = main.get_hunting_guide_text(0)
 	_assert(hunt_guide.contains("사냥터") and hunt_guide.contains("수용") and hunt_guide.contains("효율"), "S14: 사냥터 안내에 수용·효율·트레이드오프 표시")
+	# Sprint 17 후속: 동쪽 들판 망루(x=4140)가 사냥터 밖으로 밀린 뒤에도 망루 보너스 복구
+	_assert(is_equal_approx(main.get_hunting_efficiency_mult(1), 1.0) and is_equal_approx(main.get_effective_archer_range(float(main.hunting_grounds[1]["x"])), 220.0), "S17-F: 동쪽 사냥터는 동쪽 들판 망루 건설 전 효율 x1.00·사거리 220")
+	main.king_coins = 10
+	main.king_x = float(main.towers[3]["x"])
+	main.dropped_coins.clear()
+	for _i in range(3):
+		main.drop_coin()
+	_assert(int(main.towers[3]["tier"]) == 1, "S17-F: 동쪽 들판 망루 Lv.1 건설 (3엽전, x=%.0f)" % float(main.towers[3]["x"]))
+	_assert(is_equal_approx(main.get_hunting_efficiency_mult(1), 1.25), "S17-F: 동쪽 들판 망루 Lv.1이 동쪽 사냥터 효율 x1.25 (망루 보너스 복구)")
+	_assert(is_equal_approx(main.get_effective_archer_range(float(main.hunting_grounds[1]["x"])), 265.0) and is_equal_approx(main.get_effective_archer_range(float(main.hunting_grounds[1]["x"]) - 250.0), 265.0), "S17-F: 동쪽 사냥터 안 활잡이 사거리 +45 (220->265, 망루 반경 밖 포함)")
+	_assert(is_equal_approx(main.get_hunting_efficiency_mult(0), 1.25) and is_equal_approx(main.get_effective_archer_range(float(main.hunting_grounds[0]["x"])), 265.0) and is_equal_approx(main.get_effective_archer_range(float(main.hunting_grounds[0]["x"]) + 250.0), 220.0) and is_equal_approx(main.get_effective_archer_range(2500.0), 220.0), "S17-F: 서쪽 사냥터는 기존 규칙·수치 그대로(중심 265, 망루 반경 밖 -1800은 220) · 사냥터 밖 2500도 220")
+	_assert(bool(main.towers[3]["field"]) and is_equal_approx(float(main.towers[3]["x"]), 4140.0) and float(main.towers[3]["x"]) > float(main.hunting_grounds[1]["x"]) + float(main.hunting_grounds[1]["radius"]), "S17-F: 동쪽 망루는 사냥터(3450±330) 밖 x=4140 유지 — 작은 귀문 3220 등 POI와 200px 간격")
+	var hunt_guide_e: String = main.get_hunting_guide_text(1)
+	_assert(hunt_guide_e.contains("효율 x1.25") and hunt_guide_e.contains("Lv.1"), "S17-F: 동쪽 사냥터 안내에도 효율 x1.25·들판 망루 Lv.1 표시")
 	# 확장 트레이드오프: 전초기지 건설 → 사냥터 수용 -1, 캠프 차단, 위협 증가
 	var scale_before_op: float = main.get_wave_scale_multiplier()
 	main.king_coins = 15

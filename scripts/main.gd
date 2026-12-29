@@ -3119,13 +3119,28 @@ func get_hunting_ground_capacity(idx: int) -> int:
 	return maxi(0, int(hg.get("max_wildlife", 2)) - get_hunting_ground_building_count(idx) * cost)
 
 
+func _field_tower_links_hunting_ground(tw: Dictionary, hg: Dictionary) -> bool:
+	# Sprint 17 후속: 들판 망루(x=4140)는 POI 230px 간격 때문에 사냥터 밖에 있지만,
+	# 망루의 보너스 반경(420px)이 사냥터 범위에 닿으면 그 사냥터의 들판 망루로 연결한다.
+	# 연결 판정은 양쪽에 같은 식(사냥터 반경 330 + 망루 보너스 반경 420 = 750px)을 쓴다:
+	# 서쪽 tower_W(-2300) ↔ 서쪽 사냥터(-2050±330) 250px (사냥터 안) / 동쪽 tower_E(4140) ↔ 동쪽 사냥터(3450±330) 690px (밖).
+	if not bool(tw.get("field", false)):
+		return false
+	var fb: Dictionary = balance.get_value("towers", "field_bonus", {})
+	var reach := float(fb.get("radius", 420.0))
+	return absf(float(tw["x"]) - float(hg["x"])) <= float(hg["radius"]) + reach
+
+
 func get_hunting_ground_tower_tiers(idx: int) -> int:
 	if idx < 0 or idx >= hunting_grounds.size():
 		return 0
 	var hg: Dictionary = hunting_grounds[idx]
 	var t := 0
 	for tw in towers:
-		if int(tw["tier"]) > 0 and absf(float(tw["x"]) - float(hg["x"])) <= float(hg["radius"]):
+		if int(tw["tier"]) <= 0:
+			continue
+		var d := absf(float(tw["x"]) - float(hg["x"]))
+		if d <= float(hg["radius"]) or _field_tower_links_hunting_ground(tw, hg):
 			t += int(tw["tier"])
 	return t
 
@@ -3140,7 +3155,18 @@ func get_field_tower_tiers_at(x: float) -> int:
 	var rad := float(fb.get("radius", 420.0))
 	var t := 0
 	for tw in towers:
-		if bool(tw.get("field", false)) and int(tw["tier"]) > 0 and absf(float(tw["x"]) - x) <= rad:
+		if not bool(tw.get("field", false)) or int(tw["tier"]) <= 0:
+			continue
+		var applies := absf(float(tw["x"]) - x) <= rad
+		if not applies:
+			# Sprint 17 후속: 사냥터 밖으로 밀린 들판 망루는 연결된 사냥터 범위 전체에 보너스를 적용.
+			# 사냥터 안에 자리한 망루(서쪽)는 종전처럼 망루 반경(420px) 규칙만 써서 서쪽 동작은 그대로다.
+			for hg in hunting_grounds:
+				var tw_d := absf(float(tw["x"]) - float(hg["x"]))
+				if absf(x - float(hg["x"])) <= float(hg["radius"]) and tw_d > float(hg["radius"]) and _field_tower_links_hunting_ground(tw, hg):
+					applies = true
+					break
+		if applies:
 			t += int(tw["tier"])
 	return t
 

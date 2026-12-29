@@ -281,8 +281,10 @@ def hunting_capacity(st, idx):
 
 def hunting_efficiency(st, idx):
     hg = HUNTING[idx]
+    # Sprint 17 후속: 들판 망루 보너스 반경이 사냥터에 닿으면 연결(동쪽 망루 x=4140 → 동쪽 사냥터 3450±330)
+    link_reach = hg["radius"] + TOWER_BONUS["radius"]
     tiers = sum(st["towers"][i] for i, t in enumerate(TOWER_SITES)
-                if t["field"] and st["towers"][i] > 0 and abs(t["x"] - hg["x"]) <= hg["radius"])
+                if t["field"] and st["towers"][i] > 0 and (abs(t["x"] - hg["x"]) <= hg["radius"] or abs(t["x"] - hg["x"]) <= link_reach))
     return 1.0 + tiers * TOWER_BONUS["hunt_bonus_per_tier"]
 
 
