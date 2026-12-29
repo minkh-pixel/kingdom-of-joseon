@@ -160,10 +160,10 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 
 	// Resilient ranged loader for large files on slow/flaky links.
 	function loadFetchResilient(file, stat, fileSize, raw) {
-		const CHUNK = 131072;
-		const CONCURRENCY = 6;
-		const MIN_SPLIT = 32768;
-		const REQ_TIMEOUT_MS = 18000;
+		const CHUNK = 65536;
+		const CONCURRENCY = 16;
+		const MIN_SPLIT = 16384;
+		const REQ_TIMEOUT_MS = 25000;
 		const LEAF_ATTEMPTS = 10;
 		const n = Math.ceil(fileSize / CHUNK);
 		const chunks = new Array(n);
