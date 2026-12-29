@@ -1093,7 +1093,7 @@
       "sign_x": -1150.0,
       "trees": 12,
       "warn_at": 2,
-      "slow_mult": 0.55,
+      "slow_mult": 0.85,
       "near_kind": "camp",
       "near_label": "서쪽 방랑자 캠프",
       "near_x": -1840.0,
@@ -1107,7 +1107,7 @@
       "sign_x": 2530.0,
       "trees": 12,
       "warn_at": 2,
-      "slow_mult": 0.55,
+      "slow_mult": 0.85,
       "near_kind": "peddler",
       "near_label": "보부상",
       "near_x": 2070.0,
@@ -1115,7 +1115,7 @@
     }
   ],
   "trees": {
-    "slow_mult": 0.55,
+    "slow_mult": 0.85,
     "radius": 68.0,
     "min_poi_clearance": 100.0,
     "min_spacing": 100.0,

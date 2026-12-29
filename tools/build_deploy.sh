@@ -34,7 +34,7 @@ open(p,'w',encoding='utf-8').write('\n'.join(lines))
 print('PCK',psize,h,'GZ',gzsize)
 PY
 git add -A
-git -c user.name="minkh-pixel" -c user.email="minkh-pixel@users.noreply.github.com" commit -q -m "${1:-Sprint 15 update}: web build pck $(stat -c%s build/web/index.pck)B h=$(sha256sum build/web/index.pck | cut -c1-8)"
+git -c user.name="minkh-pixel" -c user.email="minkh-pixel@users.noreply.github.com" commit -q -m "${1:-Web deploy}: web build pck $(stat -c%s build/web/index.pck)B h=$(sha256sum build/web/index.pck | cut -c1-8)"
 git push origin main 2>&1 | tail -1
 git branch -D gh-pages 2>/dev/null || true
 git subtree split --prefix=build/web -b gh-pages >/dev/null 2>&1
@@ -56,7 +56,7 @@ open(p,'w',encoding='utf-8').write(s)
 print('pinned',sha)
 PY
 git add build/web/index.html
-git -c user.name="minkh-pixel" -c user.email="minkh-pixel@users.noreply.github.com" commit -q -m "Web: pin Sprint 15 pck mirrors to immutable gh-pages commit $X"
+git -c user.name="minkh-pixel" -c user.email="minkh-pixel@users.noreply.github.com" commit -q -m "Web: pin pck mirrors to immutable gh-pages commit $X"
 git push origin main 2>&1 | tail -1
 git branch -D gh-pages 2>/dev/null || true
 git subtree split --prefix=build/web -b gh-pages >/dev/null 2>&1

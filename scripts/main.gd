@@ -679,7 +679,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 			"x": float(fc0.get("x", 0.0)), "radius": float(fc0.get("radius", 160.0)),
 			"sign_x": float(fc0.get("sign_x", fc0.get("x", 0.0))),
 			"trees": int(fc0.get("trees", 6)), "trees_left": int(fc0.get("trees", 6)),
-			"warn_at": int(fc0.get("warn_at", 2)), "slow_mult": float(fc0.get("slow_mult", 0.6)),
+			"warn_at": int(fc0.get("warn_at", 2)), "slow_mult": float(fc0.get("slow_mult", 0.85)),
 			"near_kind": str(fc0.get("near_kind", "")), "near_label": str(fc0.get("near_label", "")),
 			"near_x": float(fc0.get("near_x", 0.0)), "cut_orders": 0, "cut_work": 0.0,
 			"warned": false, "gone": false,
@@ -688,7 +688,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	tree_cfg = balance.data.get("trees", {}) if balance.data.get("trees", {}) is Dictionary else {}
 	trees.clear()
 	var tree_rad := float(tree_cfg.get("radius", 68.0))
-	var tree_slow := float(tree_cfg.get("slow_mult", 0.55))
+	var tree_slow := float(tree_cfg.get("slow_mult", 0.85))
 	for f in forests:
 		var total_t := int(f.get("trees", 12))
 		var spread := float(f["radius"]) * float(f.get("spread_ratio", 0.78))
@@ -2623,13 +2623,13 @@ func is_camp_displaced(idx: int) -> bool:
 
 
 # ---------------- Sprint 14 seq 80: 숲(완충·벌목) · 기력 지점 · 밤 노출 · 후퇴선 ----------------
-# ---------------- Sprint 16 (seq 88): 나무별 자연 방벽 감속(0.55, 비중첩) · 벌목 즉시 제거 ----------------
+# ---------------- Sprint 16 (seq 88): 나무별 자연 방벽 감속(0.85, 비중첩) · 벌목 즉시 제거 ----------------
 func get_tree_slow_mult_at(x: float) -> float:
-	# 살아 있는 나무의 줄기/수관 감속 범위 안이면 slow_mult(0.55)를 1회만 적용한다.
+	# 살아 있는 나무의 줄기/수관 감속 범위 안이면 slow_mult(0.85)를 1회만 적용한다.
 	# 나무 여러 그루의 범위가 겹쳐도 곱하지 않으므로 감속이 중첩되지 않는다.
 	for t in trees:
 		if bool(t.get("alive", true)) and absf(x - float(t["x"])) <= float(t.get("radius", 68.0)):
-			return float(t.get("slow_mult", 0.55))
+			return float(t.get("slow_mult", 0.85))
 	return 1.0
 
 
@@ -2664,7 +2664,7 @@ func get_forest_guide_text(idx: int) -> String:
 		return "%s — 벌목되어 사라짐 · 나무 감속 범위 없음(적 이동 빨라짐) · %s 떠남" % [str(f["label"]), str(f.get("near_label", ""))]
 	var bw := float(balance.get_value("builder_work", "cut_time_per_tree", 2.0))
 	return "%s — 소나무 %d그루 · 각 나무 곁의 지상 도깨비 이동 x%.2f (%.0f%% 감속, 여러 나무가 겹쳐도 1회만)\n[엽전 떨어뜨리기]로 벌목 지시 (1닢=1그루, 목수 1명당 %.1f초/그루) · 베어낸 나무는 그루터기만 남고 감속 범위도 사라짐 · 모두 베면 %s 떠남!" % [
-		str(f["label"]), int(f.get("trees_left", 0)), float(f.get("slow_mult", 0.55)), (1.0 - float(f.get("slow_mult", 0.55))) * 100.0,
+		str(f["label"]), int(f.get("trees_left", 0)), float(f.get("slow_mult", 0.85)), (1.0 - float(f.get("slow_mult", 0.85))) * 100.0,
 		bw, str(f.get("near_label", "")),
 	]
 
@@ -2675,7 +2675,7 @@ func get_tree_guide_text(t: Dictionary) -> String:
 	if not bool(t.get("alive", true)):
 		return "그루터기 — 벌목된 %s (감속 범위 없음)" % str(t.get("label", "소나무"))
 	return "%s — 자연 방벽: 이 나무 곁의 지상 도깨비 이동 x%.2f (%.0f%% 감속 · 날도깨비 제외)\n[엽전 떨어뜨리기]로 벌목 지시 (1닢 → 목재 +1, 베면 감속 범위 즉시 소멸)" % [
-		str(t.get("label", "들소나무")), float(t.get("slow_mult", 0.55)), (1.0 - float(t.get("slow_mult", 0.55))) * 100.0,
+		str(t.get("label", "들소나무")), float(t.get("slow_mult", 0.85)), (1.0 - float(t.get("slow_mult", 0.85))) * 100.0,
 	]
 
 
@@ -2970,7 +2970,7 @@ func get_exploration_summary_text() -> String:
 			if bool(t.get("alive", true)):
 				dt_alive += 1
 	if dt_total > 0:
-		line3 += "\n분산 나무 %d/%d그루 생존 (곁의 지상 도깨비 x%.2f)" % [dt_alive, dt_total, float(tree_cfg.get("slow_mult", 0.55))]
+		line3 += "\n분산 나무 %d/%d그루 생존 (곁의 지상 도깨비 x%.2f)" % [dt_alive, dt_total, float(tree_cfg.get("slow_mult", 0.85))]
 	line3 += "\n목재 비축 %d (벌목 +%d · 사용 %d) · 석재 기술 %s · 보석 상자 %d/%d 개방" % [
 		wood_stock, wood_earned_total, wood_spent_total, "해금" if has_quarry_tech else "미해금",
 		_opened_chests_count(), jade_chests.size(),
@@ -5995,7 +5995,7 @@ func _update_dokkaebis(delta: float) -> void:
 			e["stagger_timer"] = maxf(0.0, float(e["stagger_timer"]) - delta)
 			continue
 		# Sprint 14: 숲이 적 접근을 늦추는 완충 + 일차에 따른 성벽 피해 증가
-		# Sprint 16 (seq 88): 살아 있는 나무의 감속 범위 안이면 지상 이동 x0.55(비중첩, 범위 밖 즉시 복귀). 날도깨비(flying)는 아래에서 spd를 그대로 사용해 제외된다.
+		# Sprint 16 (seq 88): 살아 있는 나무의 감속 범위 안이면 지상 이동 x0.85(비중첩, 범위 밖 즉시 복귀). 날도깨비(flying)는 아래에서 spd를 그대로 사용해 제외된다.
 		var cd := base_cd * float(e.get("cd_mult", 1.0))
 		var spd := base_spd * float(e.get("speed_mult", 1.0))
 		var tree_slow := get_tree_slow_mult_at(float(e["x"]))
@@ -9465,7 +9465,7 @@ func _draw_tree(t: Dictionary, gy: float) -> void:
 			draw_rect(Rect2(tx - bw2 * 0.5, gy - th - 44.0, bw2 * prog2, 5.0), Color(0.86, 0.64, 0.32))
 			_draw_nameplate(tx, gy - th - 52.0, "벌목 대기 %d · 목수 작업" % int(t.get("cut_orders", 0)), Color(1.0, 0.86, 0.58))
 		elif absf(king_x - tx) <= rad:
-			_draw_nameplate(tx, gy - th - 30.0, "%s · 감속 x%.2f" % [str(t.get("label", "들소나무")), float(t.get("slow_mult", 0.55))], Color(0.82, 1.0, 0.78))
+			_draw_nameplate(tx, gy - th - 30.0, "%s · 감속 x%.2f" % [str(t.get("label", "들소나무")), float(t.get("slow_mult", 0.85))], Color(0.82, 1.0, 0.78))
 
 
 func _draw_stamina_spots() -> void:

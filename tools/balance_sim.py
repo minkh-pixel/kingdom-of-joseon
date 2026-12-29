@@ -61,7 +61,7 @@ FORESTS = B.get("forests", [])
 TREE_CFG = B.get("trees", {})
 DISPERSED_TREES = B.get("dispersed_trees", [])
 TREE_RADIUS = float(TREE_CFG.get("radius", 68.0))
-TREE_SLOW = float(TREE_CFG.get("slow_mult", 0.55))
+TREE_SLOW = float(TREE_CFG.get("slow_mult", 0.85))
 STAM = B.get("stamina", {})
 BW = B.get("builder_work", {})
 DKK_WALL_PER_DAY = DK.get("wall_damage_per_day", 0.0)
@@ -88,7 +88,7 @@ TOTAL_WOOD_SUPPLY = TOTAL_TREES * int(WOOD_CFG.get("per_tree", 1))
 
 
 def forest_slow_mult(x):
-    """Sprint 16: 살아 있는 나무 하나라도 줄기/수관 범위(68px) 안이면 x0.55 1회 적용(비중첩)."""
+    """Sprint 16: 살아 있는 나무 하나라도 줄기/수관 범위(68px) 안이면 x0.85 1회 적용(비중첩)."""
     for tx in TREE_XS:
         if abs(float(x) - tx) <= TREE_RADIUS:
             return TREE_SLOW
@@ -917,7 +917,7 @@ def print_table(label, rows, defeat_day, st):
 
 
 if __name__ == "__main__":
-    print("킹덤오브조선 Sprint 16 밸런스 시뮬레이션 — 전 구간 분산 나무·자연 방벽 감속(x0.55)·목재 수급 재검증 + Sprint 15/14 검수 항목")
+    print("킹덤오브조선 Sprint 16 밸런스 시뮬레이션 — 전 구간 분산 나무·자연 방벽 감속(x0.85)·목재 수급 재검증 + Sprint 15/14 검수 항목")
     print("가정: 뇌물·탈것 특수능력·수동 어보도둑 회피는 사용하지 않음(보수적). 떨어진 어보는 회수 가능으로 계산. 밤 90초 0.5초 틱 결정론 모사.")
     core = ["무방비", "활잡이 우선", "성벽 우선", "기본 방어", "강화 방어"]
     results = {}
@@ -1096,7 +1096,7 @@ if __name__ == "__main__":
     print(f"  · 귀문 접근로: 좌 귀문({B['world']['left_portal_x']:.0f})에서 가장 가까운 나무 {pl:.0f}px · 우 귀문({B['world']['right_portal_x']:.0f})에서 {pr:.0f}px")
     poi_xs = [float(p["x"]) for p in B.get("layout", {}).get("walls", [])] + [float(p["x"]) for p in B.get("hunting_grounds", [])] + [float(p["x"]) for p in DISPERSED_TREES]
     min_poi = min(abs(x - px) for x in TREE_XS for px in [float(v) for v in [B["world"]["left_portal_x"], B["world"]["right_portal_x"]]])
-    print(f"  · 감속 범위: 나무마다 반경 {TREE_RADIUS:.0f}px(지름 {TREE_RADIUS * 2:.0f}px), 배율 x{TREE_SLOW} (기존 숲 x0.85) · 여러 나무 겹침 비중첩(1회 적용) · 날도깨비(flying) 제외 · 벌목 시 즉시 제거")
+    print(f"  · 감속 범위: 나무마다 반경 {TREE_RADIUS:.0f}px(지름 {TREE_RADIUS * 2:.0f}px), 배율 x{TREE_SLOW} (이전 x0.55 → x0.85 조정) · 여러 나무 겹침 비중첩(1회 적용) · 날도깨비(flying) 제외 · 벌목 시 즉시 제거")
     spd0 = B["king"]["speed"] * DK["speed_ratio_to_king"]
     t_one = TREE_RADIUS * 2.0 / spd0
     t_one_slow = t_one / TREE_SLOW
