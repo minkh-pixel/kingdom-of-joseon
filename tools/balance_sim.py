@@ -1,22 +1,14 @@
 #!/usr/bin/env python3
-"""킹덤오브조선 Sprint 14 밸런스 시뮬레이션.
+"""킹덤오브조선 Sprint 17 밸런스 시뮬레이션.
 
 실제 게임 코드(scripts/main.gd)와 같은 수치/공식을 data/balance.json 에서 읽어,
 무방비 / 기본 방어 / 강화 방어 3개 시나리오의 1~10일차를 결정론적으로 모사한다.
 
-모델 요약:
-- 낮: 사냥터(수용량·들판 망루 효율) + 농사 + 밤 처치 보상(+1엽전/마리)
-- 구매: 시나리오별 일차 구매 계획 (부족하면 이월, 하한 0)
-- 밤(90초, 0.5초 틱):
-  * 편성: base_by_day[d] x 지역 배율 x 웨이브 위협 배수(귀문+영토) x 붉은 달(1.5) - 휴식일(-2)
-  * 변종 보장: 3일차+ 날도깨비, 4일차+ 거대 도깨비/어보도둑, 붉은 달 추가
-  * 3일차+ 양쪽 동시 압박(한 틱에 좌우 1마리), 스폰 간격 일차별 단축
-  * 방어: 활잡이(지상만) · 궁장 · 망루(Lv.2만 비행 격추 2.2x) · 화차/신기전(AoE, 불 1.75x vs brute,
-    경직) · 화포장 · 전초기지 · 목수 수리/긴급 복구
-  * 변종: 날도깨비=성벽 무시·도구 탈취(활잡이 1명 방랑자 강등), 거대 도깨비=바위(성벽 12)·잡귀 2 소환,
-    어보도둑=성벽 무시·세자 추격·0.9초 경고 후 어보 탈취(즉사 아님)
-  * 단계적 손실: 피격 시 엽전 2닢 흩어짐 → 0엽전에서 어보 떨어짐 → 어보 없는 상태 피격 시 패배
-- 뇌물(엽전 던지기)·탈것 특수능력·수동 회피는 시나리오에 포함하지 않은 보수적 값이다.
+Sprint 17 추가 모델:
+- 2단계 귀문: 초반(첫 붉은 달 다음 날 밤 전까지)은 작은 귀문(±3160/3220)에서, 큰 귀문 활성화 후에는
+  작은 귀문이 남아 있으면 작은·큰 귀문에서 교대로 동시 스폰 (mission 미수행 = 보수적 기본 시나리오)
+- 모닥불 사냥감: 반경 380 · 상한 2 · 리스폰 30초(겨울 x1.25) · 도망 움직임 · 밤 활잡이 방어 우선
+- 5배 맵(-32500~+32500) 탐험 이벤트 47곳: 거리 비례 보상·최소 간격·최대 공백·컬링·귀환 동선
 """
 import json, math, os
 
@@ -65,6 +57,44 @@ TREE_SLOW = float(TREE_CFG.get("slow_mult", 0.85))
 STAM = B.get("stamina", {})
 BW = B.get("builder_work", {})
 DKK_WALL_PER_DAY = DK.get("wall_damage_per_day", 0.0)
+
+# Sprint 17: 2단계 귀문 · 모닥불 사냥감 · 확장 맵 탐험 이벤트
+WORLD_CFG = B["world"]
+SG = B.get("small_gates", {})
+SMALL_GATE_X = {-1: float(WORLD_CFG.get("small_gate_left_x", WORLD_CFG["left_portal_x"] * 0.5)),
+                1: float(WORLD_CFG.get("small_gate_right_x", WORLD_CFG["right_portal_x"] * 0.5))}
+BIG_PORTAL_X = {-1: float(WORLD_CFG["left_portal_x"]), 1: float(WORLD_CFG["right_portal_x"])}
+BIG_GATE_ACTIVE_DAY = int(BM["first_day"]) + int(SG.get("big_gate_activation_day_offset", 1))
+GATE_TOGGLE = {-1: 0, 1: 0}
+CF = B.get("campfire_wildlife", {})
+EXP = B.get("exploration_events", {})
+SIGNPOSTS = B.get("signposts", [])
+STAMINA_SPOTS = STAM.get("spots", [])
+
+
+def is_big_gate_active(day):
+    return day >= BIG_GATE_ACTIVE_DAY
+
+
+def gate_for_spawn(side, day, small_alive=True):
+    if not small_alive:
+        return "big"
+    if not is_big_gate_active(day):
+        return "small"
+    c = GATE_TOGGLE[side]
+    GATE_TOGGLE[side] = c + 1
+    return "small" if c % 2 == 0 else "big"
+
+
+PRE_ACTIVATION_BIG_VARIANTS = tuple(SG.get("early_special_from_big_gate", ["thief", "brute", "flyer"]))
+
+
+def spawn_x_for(side, day, small_alive=True, vid="normal"):
+    # Sprint 17: 초반 큰 귀문 비활성 구간에는 일반/잡귀만 작은 귀문에서,
+    # 어보도둑·거대 도깨비·날도깨비 같은 특수 개체는 먼 큰 귀문에서 나온다 (초반 압박 완화)
+    if small_alive and not is_big_gate_active(day) and vid in PRE_ACTIVATION_BIG_VARIANTS:
+        return BIG_PORTAL_X[side]
+    return SMALL_GATE_X[side] if gate_for_spawn(side, day, small_alive) == "small" else BIG_PORTAL_X[side]
 
 
 def build_tree_xs():
@@ -442,6 +472,8 @@ def item_wood_cost(name, st):
 
 def run_night(day, st):
     """밤 90초 시뮬레이션(0.5초 틱). 결과 dict 반환."""
+    GATE_TOGGLE[-1] = 0
+    GATE_TOGGLE[1] = 0
     rng = 1234567
     def rnd():
         nonlocal rng
@@ -507,7 +539,7 @@ def run_night(day, st):
         if hp_override is not None:
             hp = hp_override
         enemies.append({
-            "side": side, "vid": vid, "hp": hp, "max_hp": hp, "x": (PORTAL_L if side < 0 else PORTAL_R),
+            "side": side, "vid": vid, "hp": hp, "max_hp": hp, "x": spawn_x_for(side, day, True, vid),
             "cd": 0.0, "rock": v.get("rock_interval_sec", 5.0), "summon": v.get("summon_interval_sec", 10.0),
             "stagger": 0.0, "windup": 0.0, "bribed": False, "reached": False,
         })
@@ -1124,3 +1156,229 @@ if __name__ == "__main__":
         rows, st, dd = results[label]
         unmet = st.get("unmet", [])
         print(f"  · {label}: 목재 사용 {st.get('wood_used', 0)}/{st.get('wood_start', wood_supply)} · 계획 구매 막힘 {len(unmet)}건")
+
+    print("\n" + "=" * 78)
+    print("[S17] Sprint 17 — 모닥불 사냥감 · 2단계 귀문(작은→큰) · 5배 맵 확장 + 탐험 이벤트")
+
+    # ---------------- S17-1. 모닥불 근처 사냥감: 분당 기대 엽전 vs 농장 ----------------
+    cf_kinds = CF.get("kinds", [{"kind": "rabbit", "weight": 3}, {"kind": "deer", "weight": 1}])
+    tw = sum(float(k.get("weight", 1)) for k in cf_kinds) or 1.0
+    cf_avg = sum(float(k.get("weight", 1)) * (B["units"]["deer_income"] if k.get("kind") == "deer" else B["units"]["rabbit_income"]) for k in cf_kinds) / tw
+    cf_cap = int(CF.get("max_alive", 2))
+    cf_respawn = float(CF.get("respawn_sec", 30.0))
+    cf_winter_mult = float(CF.get("winter_respawn_mult", 1.25))
+    farm_income = float(B["units"]["farmer_income"])
+    farm_base = float(B["units"]["farmer_interval_sec"])
+
+    def farm_per_plot_min(day):
+        iv = min(ECO["farm_interval_cap_sec"], farm_base + max(0, day - 3) * ECO["farm_interval_extra_sec_per_day_after_3"])
+        if is_winter(day):
+            iv *= WINTER["farm_interval_mult"]
+        return 60.0 / iv * farm_income
+
+    def cf_per_min(day, eff=1.0):
+        rs = cf_respawn * (cf_winter_mult if is_winter(day) else 1.0)
+        # 겨울 수익 절감 적용 (get_hunt_reward 와 동일)
+        reward_mult = WINTER["hunt_income_mult"] if is_winter(day) else 1.0
+        avg = 0.0
+        for k in cf_kinds:
+            r = B["units"]["deer_income"] if k.get("kind") == "deer" else B["units"]["rabbit_income"]
+            avg += float(k.get("weight", 1)) * math.floor(r * reward_mult)
+        avg /= tw
+        return (60.0 / rs) * avg * eff
+
+    print(f"- 설정: 반경 {CF.get('radius')}px · 동시 상한 {cf_cap}마리 · 리스폰 {cf_respawn:.0f}초(겨울 x{cf_winter_mult}) · 구성 {cf_kinds} → 평균 보상 {cf_avg:.2f}엽전/마리")
+    print(f"- 도망: 세자·궁수·무관이 {CF.get('flee_radius'):.0f}px 안에 오면 x{CF.get('flee_speed_mult')} 속도로 {CF.get('flee_duration_sec')}초 반대 방향 도주 · 밤에는 활잡이 사냥 금지(방어 위치 우선)")
+    print("일차 | 계절 | 모닥불 최대 기대(분당) | 모닥불 실전 기대 x0.85 (분당) | 농경 1칸(분당) | 농경 2칸(분당) | 모닥불/농경1칸")
+    for d in (1, 3, 5, 10, 13):
+        c_max = cf_per_min(d, 1.0)
+        c_eff = cf_per_min(d, 0.85)
+        f1 = farm_per_plot_min(d)
+        print(f"{d:>2}일 | {season_name(d)} | {c_max:>5.2f} | {c_eff:>5.2f} | {f1:>5.2f} | {f1 * 2:>5.2f} | {c_max / f1 * 100:>4.0f}%")
+    print(f"→ 모닥불 사냥감은 최대(상한 유지) 기준 농경 1칸 수입의 {cf_per_min(1, 1.0) / farm_per_plot_min(1) * 100:.0f}% 수준 (2칸 합계의 약 {cf_per_min(1, 1.0) / (farm_per_plot_min(1) * 2) * 100:.0f}%) — 농장을 대체하지 않음")
+    print(f"→ 120초 낮 1일차 최대 획득 추정: 시작 {cf_cap}마리 + 리스폰(즉시 1 + {cf_respawn:.0f}초 간격 {(120 - 1) // cf_respawn:.0f}회) = {cf_cap + 1 + int((120 - 1) // cf_respawn)}마리 × {cf_avg:.2f} = {(cf_cap + 1 + int((120 - 1) // cf_respawn)) * cf_avg:.1f}엽전/낮")
+
+    # ---------------- S17-2. 2단계 귀문: 일차별 스폰 지점·도달 시간·성벽 피해 ----------------
+    print("\n[S17-2] 2단계 귀문 — 작은 귀문(±3160/3220, 체력 30) → 큰 귀문(±6320/6440, 체력 60)")
+    print(f"- 큰 귀문 활성화: {BIG_GATE_ACTIVE_DAY}일차 밤부터 (첫 붉은 달 {BM['first_day']}일차 밤 다음 날)")
+    print(f"- 작은 귀문: 체력 {float(B['regions'][0]['portal_hp']) * float(SG.get('hp_ratio_to_big', 0.5)):.0f} · 수비 도깨비 {SG.get('guard_count')}마리(체력 x{SG.get('guard_hp_mult')}) · 파괴 보상 엽전 +{SG.get('reward_coins')}·옥 +{SG.get('reward_jade')} · 낮 한정 공격")
+    print(f"- 무관(공격력 {B['officer']['attack_damage']}·쿨 {B['officer']['attack_cooldown_sec']}초·사거리 {B['officer']['attack_range']}) 1명 기준 작은 귀문 파괴: {float(B['regions'][0]['portal_hp']) * float(SG.get('hp_ratio_to_big', 0.5)) / (B['officer']['attack_damage'] / B['officer']['attack_cooldown_sec']):.1f}초 + 접근 이동")
+
+    dk_base_spd = B["king"]["speed"] * DK["speed_ratio_to_king"]
+
+    def path_time(x_from, x_to, use_slow=True):
+        step = 1.0 if x_to >= x_from else -1.0
+        x = x_from
+        t = 0.0
+        while (x <= x_to) if step > 0 else (x >= x_to):
+            m = forest_slow_mult(x) if use_slow else 1.0
+            t += 1.0 / (dk_base_spd * m)
+            x += step
+        return t
+
+    left_wall = float(LEFT_WALL_X)
+    right_wall = float(RIGHT_WALL_X)
+    small_l_t = path_time(SMALL_GATE_X[-1], left_wall)
+    small_r_t = path_time(SMALL_GATE_X[1], right_wall)
+    big_l_t = path_time(BIG_PORTAL_X[-1], left_wall)
+    big_r_t = path_time(BIG_PORTAL_X[1], right_wall)
+    print(f"- 도달 시간(지상 도깨비 {dk_base_spd:.0f}px/s, 살아 있는 나무 감속 x{TREE_SLOW} 포함):")
+    print(f"  · 작은 귀문→성벽: 좌 {abs(SMALL_GATE_X[-1] - left_wall):.0f}px {small_l_t:.1f}초 · 우 {abs(SMALL_GATE_X[1] - right_wall):.0f}px {small_r_t:.1f}초")
+    print(f"  · 큰 귀문→성벽:   좌 {abs(BIG_PORTAL_X[-1] - left_wall):.0f}px {big_l_t:.1f}초 · 우 {abs(BIG_PORTAL_X[1] - right_wall):.0f}px {big_r_t:.1f}초")
+    print(f"  → 초반 도달 시간 {big_l_t:.1f}초→{small_l_t:.1f}초 (약 {big_l_t / small_l_t:.1f}배 빨라짐). 밤 90초 중 도달 가능 시간: 큰 귀문 {max(0.0, 90.0 - big_l_t):.1f}초 → 작은 귀문 {max(0.0, 90.0 - small_l_t):.1f}초")
+    print("- 초반 압박 완화 규칙: 큰 귀문 비활성(1~5일차) 동안 특수 개체(어보도둑·거대·날도깨비)는 먼 큰 귀문에서 출현 (일반·잡귀는 작은 귀문)")
+    print("\n일차 | 계절 | 큰귀문 | 좌 스폰 귀문 | 우 스폰 귀문 | 좌 도달(초) | 우 도달(초) | 기본방어 벽도달 | 벽 손실HP | 밤후 최소HP | 비고")
+    rows17 = results["기본 방어"][0]
+    for d in range(1, 11):
+        r = next((x for x in rows17 if x["day"] == d), None)
+        active = is_big_gate_active(d)
+        if not active:
+            gl, gr = "작은(특수는 큰)", "작은(특수는 큰)"
+            tl, tr = small_l_t, small_r_t
+        else:
+            gl, gr = "작은+큰(교대)", "작은+큰(교대)"
+            tl, tr = small_l_t, small_r_t
+        note = []
+        if is_blood_moon(d): note.append("붉은달")
+        if is_rest_day(d): note.append("휴식일")
+        if d == BIG_GATE_ACTIVE_DAY: note.append("큰 귀문 활성화")
+        if r is None:
+            print(f"{d:>2} | {season_name(d)} | {'활성' if active else '비활성'} | {gl} | {gr} | {tl:.1f} | {tr:.1f} | - | - | - | {' '.join(note)}")
+            continue
+        print(f"{d:>2} | {season_name(d)} | {'활성' if active else '비활성'} | {gl} | {gr} | {tl:.1f} | {tr:.1f} | {r['reached']:>2}마리 | {r['wall_dmg_total']:>5.1f} | {r['wall_min']:>5.1f} | {' '.join(note)}")
+    print("- 큰 귀문 활성화 후 작은 귀문 미파괴 시: 같은 방향 스폰이 작은·큰 귀문에 교대로 나뉘어 두 곳에서 동시에 출현")
+    print("- 작은 귀문을 낮에 부수면(미션 성공): 그 방향은 큰 귀문(먼 곳)에서만 출현 → 도달 시간이 작은 귀문 대비 +%.1f초 늦어져 방어 여유가 커짐" % (big_l_t - small_l_t))
+
+    print("\n[S17-2b] 초반 압박(1~4일차) 점검 — 작은 귀문 근접 스폰 반영 후 시나리오별 성벽 여유")
+    print("시나리오 | 패배 일차 | 1일차 벽도달/손실/최소HP | 2일차 | 3일차 | 4일차 | 4일차까지 성벽붕괴/어보탈취")
+    for label in core:
+        rows, st, dd = results[label]
+        cells = []
+        for d in range(1, 5):
+            r = next((x for x in rows if x["day"] == d), None)
+            if r is None:
+                cells.append("-")
+            else:
+                cells.append(f"{r['reached']}마리/{r['wall_dmg_total']:.0f}HP/{r['wall_min']:.0f}")
+        early = [r for r in rows if r["day"] <= 4]
+        col4 = [r["day"] for r in early if r["collapsed"]]
+        seal4 = [d for d in st.get("seal_lost_days", []) if d <= 4]
+        print(f"{label} | {dd if dd else '생존'} | " + " | ".join(cells) + f" | 붕괴 {col4 or '없음'} · 탈취 {seal4 or '없음'}")
+    print("  (참고 Sprint 16 x0.85 기준: 무방비 패배 3일·탈취[3] / 활잡이 우선 생존·탈취[5,9,10] / 성벽 우선 패배 5일 / 기본·강화 방어 생존·탈취[5,10])")
+
+    # ---------------- S17-3. 5배 맵 확장 + 탐험 이벤트 ----------------
+    evs = EXP.get("events", [])
+    mults = EXP.get("reward_mult_by_band", [1.0, 1.35, 1.75, 2.2])
+    bspan = float(EXP.get("band_span", 6500.0))
+    bstart = float(EXP.get("outer_start_abs_x", 6500.0))
+
+    def ex_band(x):
+        ax = abs(float(x))
+        if ax <= bstart:
+            return 0
+        return max(0, min(len(mults) - 1, int((ax - bstart) / bspan)))
+
+    print(f"\n[S17-3] 5배 맵 확장 — 월드 {WORLD_CFG['min_x']:.0f}~+{WORLD_CFG['max_x']:.0f} (폭 {WORLD_CFG['max_x'] - WORLD_CFG['min_x']:.0f}px = 이전 13,000px의 {(WORLD_CFG['max_x'] - WORLD_CFG['min_x']) / 13000.0:.1f}배)")
+    print(f"- 자유 탐험: sectors.free_exploration={B.get('sectors', {}).get('free_exploration')} (초반부터 막지 않음, 위험은 밤 귀환 시간으로)")
+    # kinds per band & side
+    from collections import Counter
+    print(f"- 탐험 이벤트 {len(evs)}곳 · 종류 {dict(Counter(e['kind'] for e in evs))}")
+    band_side = {}
+    for e in evs:
+        key = ("W" if float(e["x"]) < 0 else "E", ex_band(e["x"]))
+        band_side[key] = band_side.get(key, 0) + 1
+    print("  · 구간별 이벤트 수 (외곽 6500px 단위 4구간): " + " · ".join(f"{s}{bi+1} {band_side.get((s, bi), 0)}" for s in ("W", "E") for bi in range(4)))
+    # outer POIs gap
+    outer_pois = []
+    for e in evs:
+        outer_pois.append(float(e["x"]))
+    for sp in SIGNPOSTS:
+        if abs(float(sp["x"])) >= 6500.0:
+            outer_pois.append(float(sp["x"]))
+    for sp in STAMINA_SPOTS:
+        if abs(float(sp["x"])) >= 6500.0:
+            outer_pois.append(float(sp["x"]))
+    for side in (-1, 1):
+        ox = sorted(x for x in outer_pois if (x < 0) == (side < 0))
+        gaps = [ox[i] - ox[i - 1] for i in range(1, len(ox))]
+        print(f"  · 외곽 {'서' if side < 0 else '동'}쪽 POI {len(ox)}곳 (이벤트+이정표+기력) · 평균 간격 {sum(gaps) / len(gaps):.0f}px · 최대 공백 {max(gaps):.0f}px")
+    # min spacing all POIs (approx mirror of get_layout_points)
+    poi_x = [float(B["town_center"]["x"]), float(B["pouch"]["vault_x"]), float(LAYOUT["mount_stable_x"])]
+    poi_x += [float(w["x"]) for w in LAYOUT["walls"]]
+    poi_x += [float(t["x"]) for t in LAYOUT["tower_sites"]]
+    poi_x += [float(s["x"]) for s in LAYOUT["shops"]]
+    poi_x += [float(f["x"]) for f in LAYOUT["farm_plots"]]
+    poi_x += [float(x) for x in LAYOUT["fire_cart_sites"]]
+    poi_x += [float(LAYOUT[k]) for k in ("hidden_tree_x", "hidden_shrine_x", "dice_x", "peddler_x")]
+    poi_x += [float(B["shipyard"]["x"]), float(QUARRY["x"]), float(HERM["x"]), float(B.get("companion_site", {}).get("x", 0))]
+    poi_x += [float(l["x"]) for l in B.get("landmarks", [])]
+    poi_x += [float(s["x"]) for s in SIGNPOSTS]
+    poi_x += [float(j["x"]) for j in JADE_CHESTS]
+    poi_x += [float(s["x"]) for s in STATUES]
+    poi_x += [float(s["x"]) for s in STAMINA_SPOTS]
+    poi_x += [float(MOUNT_SITES["haetae"]["x"]), float(MOUNT_SITES["cheongryong"]["x"])]
+    poi_x += [float(o["x"]) for o in B.get("outposts", [])]
+    poi_x += [float(h["camp_x"]) for h in HUNTING]
+    poi_x += [float(f["sign_x"]) for f in FORESTS]
+    poi_x += [float(f["x"]) for f in FORESTS]
+    poi_x += [BIG_PORTAL_X[-1], BIG_PORTAL_X[1], SMALL_GATE_X[-1], SMALL_GATE_X[1]]
+    poi_x += [float(e["x"]) for e in evs]
+    ux = sorted(set(round(x, 1) for x in poi_x))
+    mg = min((ux[i] - ux[i - 1], ux[i - 1], ux[i]) for i in range(1, len(ux)))
+    print(f"- 전체 POI {len(ux)}곳 최소 간격 {mg[0]:.0f}px ({mg[1]:.0f}↔{mg[2]:.0f}) — 규칙 >=200px 유지 · 겹침 0건")
+    # reward by band
+    print("- 거리 비례 보상 (같은 종류일수록 깊은 구간에서 큼):")
+    for kind in ("jade_chest", "abandoned_shrine", "resource_node", "npc_help", "peddler_camp", "ambush"):
+        parts = []
+        for bi in range(4):
+            cand = [e for e in evs if e["kind"] == kind and ex_band(e["x"]) == bi]
+            if not cand:
+                continue
+            e = cand[0]
+            mult = mults[bi]
+            coins = int(round(float(e.get("coins_base", 0)) * mult))
+            jades = int(e.get("jades_base", 0)) + int(e.get("jades_per_band", 0)) * bi
+            wood = int(e.get("wood_base", 0)) + int(e.get("wood_per_band", 0)) * bi
+            tal = 1 if int(e.get("talisman_from_band", 99)) <= bi else 0
+            rtxt = []
+            if coins: rtxt.append(f"엽{coins}")
+            if jades: rtxt.append(f"옥{jades}")
+            if wood: rtxt.append(f"목{wood}")
+            if tal: rtxt.append("부적")
+            parts.append(f"구간{bi+1}(x~{abs(e['x']):.0f}): {'·'.join(rtxt)}")
+        print(f"  · {kind}: " + " | ".join(parts))
+    # return route / walking & mount times
+    king_spd = float(B["king"]["speed"])
+    speeds = [("말", float(B["mounts"]["horse"]["speed"])), ("해태", float(B["mounts"]["haetae"]["speed"])), ("청룡", float(B["mounts"]["cheongryong"]["speed"]))]
+    print(f"- 이동·귀환 시간 (낮 {B['cycle']['day_duration_sec']:.0f}초, 밤 {B['cycle']['night_duration_sec']:.0f}초):")
+    for nm, spd in speeds:
+        print(f"  · {nm} {spd:.0f}px/s: 첫 외곽 이정표(±8850)까지 {8850 / spd:.1f}초 · 외곽 끝(±32500)까지 {32500 / spd:.1f}초 (낮 {B['cycle']['day_duration_sec']:.0f}초 {'안' if 32500 / spd < B['cycle']['day_duration_sec'] else '초과 — 외곽 이정표 경유 필요'})")
+    ev_to_sign = max(min(abs(float(e["x"]) - float(sp["x"])) for sp in SIGNPOSTS) for e in evs)
+    closest_sign_first = min(abs(float(sp["x"])) for sp in SIGNPOSTS if abs(float(sp["x"])) >= 6500.0)
+    print(f"  · 외곽 이정표 {len([sp for sp in SIGNPOSTS if abs(float(sp['x'])) >= 6500.0])}곳(총 {len(SIGNPOSTS)}곳) · 첫 외곽 이정표 {closest_sign_first:.0f}px → 걸어서 {closest_sign_first / king_spd:.1f}초(왕복 여유)")
+    print(f"  · 가장 먼 탐험 이벤트도 이정표까지 {ev_to_sign:.0f}px → 걸어서 {ev_to_sign / king_spd:.1f}초, 이정표에서 본진 순간 귀환(쿨다운 {B['movement'].get('signpost_return_cooldown_sec', 15)}초)")
+    # culling stats
+    def cull_stats(cam_x, half=780.0, margin=140.0):
+        vl, vr = cam_x - half - margin, cam_x + half + margin
+        tx = TREE_XS
+        out = {}
+        out["trees"] = (sum(1 for x in tx if vl <= x <= vr), len(tx))
+        out["events"] = (sum(1 for e in evs if vl <= float(e["x"]) <= vr), len(evs))
+        out["signposts"] = (sum(1 for s in SIGNPOSTS if vl <= float(s["x"]) <= vr), len(SIGNPOSTS))
+        out["stamina"] = (sum(1 for s in STAMINA_SPOTS if vl <= float(s["x"]) <= vr), len(STAMINA_SPOTS))
+        out["jade_chests"] = (sum(1 for j in JADE_CHESTS if vl <= float(j["x"]) <= vr), len(JADE_CHESTS))
+        out["landmarks"] = (sum(1 for l in B.get("landmarks", []) if vl <= float(l["x"]) <= vr), len(B.get("landmarks", [])))
+        out["portals+gates"] = (sum(1 for x in (BIG_PORTAL_X[-1], BIG_PORTAL_X[1], SMALL_GATE_X[-1], SMALL_GATE_X[1]) if vl <= x <= vr), 4)
+        return out
+    print("- 컬링(화면 1560px + 여유 140px=1840px 창 밖 그리기 생략) — 보이는 개체/전체:")
+    for cam in (0.0, 7000.0, 16000.0, 30000.0):
+        cs = cull_stats(cam)
+        tot_vis = sum(v[0] for v in cs.values())
+        tot_all = sum(v[1] for v in cs.values())
+        detail = " · ".join(f"{k} {v[0]}/{v[1]}" for k, v in cs.items())
+        print(f"  · 카메라 x={cam:>7.0f}: 합계 {tot_vis}/{tot_all} 그리기 ({100.0 - tot_vis / tot_all * 100:.0f}% 생략) — {detail}")
+    pck_path = os.path.join(HERE, "..", "build", "web", "index.pck")
+    if os.path.exists(pck_path):
+        import hashlib
+        pck_bytes = open(pck_path, "rb").read()
+        print(f"- 로딩 자산: index.pck {len(pck_bytes):,}B (sha256 {hashlib.sha256(pck_bytes).hexdigest()[:8]}) · 월드 정적 개체: 나무 {TOTAL_TREES} · 탐험 이벤트 {len(evs)} · 이정표 {len(SIGNPOSTS)} · 기력 지점 {len(STAMINA_SPOTS)} · 옥 상자 {len(JADE_CHESTS) + 6} · 랜드마크 {len(B.get('landmarks', []))} — 데이터는 balance.json 로드 후 런타임 생성(추가 에셋 없음)")

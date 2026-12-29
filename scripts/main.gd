@@ -281,6 +281,12 @@ var general: Dictionary = {}
 var peddler: Dictionary = {}
 var last_peddler_result := ""
 var portals: Array[Dictionary] = []
+# Sprint 17: 2단계 귀문(1차 작은 귀문 → 2차 큰 귀문) · 넓어진 맵 탐험 이벤트
+var small_gates: Array[Dictionary] = []
+var exploration_events: Array[Dictionary] = []
+var squad_target_small_side := 0
+var gate_spawn_toggle: Dictionary = {-1: 0, 1: 0}
+var campfire_wildlife_timer := 0.0
 var current_mount := "horse"
 var mount_stamina := 100.0
 var mount_max_stamina := 100.0
@@ -316,6 +322,8 @@ var wave_spawn_queue := 0
 var wave_spawn_timer := 0.0
 var camp_respawn_timer := 0.0
 var wildlife_respawn_timer := 0.0
+var campfire_wildlife_cfg: Dictionary = {}
+var cycle_index_campfire := 0
 
 # Camera / UI
 var cam: Camera2D
@@ -718,6 +726,10 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	for sp0 in stam_cfg.get("spots", []):
 		if sp0 is Dictionary:
 			stamina_spots.append({"id": str(sp0.get("id", "")), "label": str(sp0.get("label", "회복 지점")), "x": float(sp0.get("x", 0.0)), "radius": float(stam_cfg.get("spot_radius", 90.0))})
+	# Sprint 17: 모닥불 근처 사냥감 설정 + 5배 확장 맵 탐험 이벤트 로드
+	campfire_wildlife_timer = 0.5
+	cycle_index_campfire = 0
+	_init_exploration_events()
 	exposure_timer = float(balance.get_value("night_exposure", "spawn_interval_sec", 6.0))
 	exposure_spawns = 0
 	exposure_warned = false
@@ -778,6 +790,18 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 		{"id": "portal_L", "x": left_portal_x, "side": -1, "hp": p_hp, "max_hp": p_hp, "destroyed": false},
 		{"id": "portal_R", "x": right_portal_x, "side": 1, "hp": p_hp, "max_hp": p_hp, "destroyed": false},
 	]
+	# Sprint 17: 1차 작은 귀문 (기존 큰 귀문과 본진의 중간 지점, 양쪽 동일 구조)
+	small_gates.clear()
+	var sg_cfg: Dictionary = balance.data.get("small_gates", {})
+	if not (sg_cfg is Dictionary):
+		sg_cfg = {}
+	var sg_hp := p_hp * float(sg_cfg.get("hp_ratio_to_big", 0.5))
+	gate_spawn_toggle = {-1: 0, 1: 0}
+	squad_target_small_side = 0
+	var sg_left_x := float(balance.get_value("world", "small_gate_left_x", left_portal_x * 0.5))
+	var sg_right_x := float(balance.get_value("world", "small_gate_right_x", right_portal_x * 0.5))
+	small_gates.append({"id": "small_gate_L", "side": -1, "x": sg_left_x, "hp": sg_hp, "max_hp": sg_hp, "destroyed": false, "is_small_gate": true})
+	small_gates.append({"id": "small_gate_R", "side": 1, "x": sg_right_x, "hp": sg_hp, "max_hp": sg_hp, "destroyed": false, "is_small_gate": true})
 	counter_wave_triggered_count = 0
 	squad_order_active = false
 	squad_target_portal_idx = 1
@@ -968,6 +992,10 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 		var zi := clampi(int(sc2.get("zone", 0)), 0, maxi(0, hunting_grounds.size() - 1))
 		var zx := 0.0 if hunting_grounds.is_empty() else float(hunting_grounds[zi]["x"])
 		_spawn_wildlife(str(sc2.get("kind", "rabbit")), zx + float(sc2.get("offset", 0.0)))
+	# Sprint 17: 모닥불 근처 초기 사냥감 (상한 start_count)
+	var cf_start := int(campfire_wildlife_cfg.get("start_count", 2))
+	for cf_i in range(cf_start):
+		_spawn_campfire_wildlife()
 	_hide_overlays()
 
 
@@ -1031,7 +1059,10 @@ func grant_jades(amount: int) -> int:
 
 
 func get_unlocked_x_range() -> Vector2:
-	# 본진 단계에 따라 열린 구역 범위 (중심 → 내곽/외곽 → 먼 유적·귀문)
+	# Sprint 17: 5배 확장 맵 — 초반부터 막지 않고 끝까지 탐험 가능 (위험은 밤 귀환 시간으로 만든다)
+	if bool(balance.get_value("sectors", "free_exploration", false)):
+		return Vector2(world_min_x, world_max_x)
+	# (이전 규칙) 본진 단계에 따라 열린 구역 범위
 	var lo := world_min_x
 	var hi := world_max_x
 	var secs: Array = balance.get_value("sectors", "list", [])
@@ -1044,6 +1075,486 @@ func get_unlocked_x_range() -> Vector2:
 			elif xmn >= 0.0:
 				hi = minf(hi, xmn)
 	return Vector2(lo, hi)
+
+
+# =========================================================
+# Sprint 17: 모닥불 사냥감 · 2단계 귀문 · 5배 맵 탐험 이벤트 · 컬링
+# =========================================================
+func _init_exploration_events() -> void:
+	exploration_events.clear()
+	var ev_cfg: Dictionary = balance.data.get("exploration_events", {})
+	if ev_cfg is Dictionary:
+		campfire_wildlife_cfg = balance.data.get("campfire_wildlife", {})
+		if not (campfire_wildlife_cfg is Dictionary):
+			campfire_wildlife_cfg = {}
+		for ev0 in (ev_cfg.get("events", []) as Array):
+			if not (ev0 is Dictionary):
+				continue
+			exploration_events.append({
+				"id": str(ev0.get("id", "exp_%d" % exploration_events.size())),
+				"kind": str(ev0.get("kind", "jade_chest")),
+				"label": str(ev0.get("label", "탐험 지점")),
+				"x": float(ev0.get("x", 0.0)),
+				"cost": int(ev0.get("cost", 0)),
+				"coins_base": float(ev0.get("coins_base", 0.0)),
+				"jades_base": int(ev0.get("jades_base", 0)),
+				"jades_per_band": int(ev0.get("jades_per_band", 0)),
+				"wood_base": int(ev0.get("wood_base", 0)),
+				"wood_per_band": int(ev0.get("wood_per_band", 0)),
+				"talisman_from_band": int(ev0.get("talisman_from_band", 99)),
+				"ambush_base": int(ev0.get("ambush_base", 0)),
+				"ambush_per_band": int(ev0.get("ambush_per_band", 0)),
+				"coins": 0,
+				"completed": false,
+				"triggered": false,
+				"ambush_alive": 0,
+			})
+
+
+func get_exploration_band(absx: float) -> int:
+	var cfg: Dictionary = balance.data.get("exploration_events", {})
+	var start := float(cfg.get("outer_start_abs_x", 6500.0))
+	var span := maxf(1.0, float(cfg.get("band_span", 6500.0)))
+	var mults: Array = cfg.get("reward_mult_by_band", [1.0, 1.35, 1.75, 2.2])
+	if absx <= start:
+		return 0
+	return clampi(int((absx - start) / span), 0, mults.size() - 1)
+
+
+func get_exploration_reward_mult(px: float) -> float:
+	var cfg: Dictionary = balance.data.get("exploration_events", {})
+	var mults: Array = cfg.get("reward_mult_by_band", [1.0, 1.35, 1.75, 2.2])
+	return float(mults[clampi(get_exploration_band(absf(px)), 0, mults.size() - 1)])
+
+
+func get_exploration_event_reward(ev: Dictionary) -> Dictionary:
+	var ex := float(ev.get("x", 0.0))
+	var band := get_exploration_band(absf(ex))
+	var mult := get_exploration_reward_mult(ex)
+	var coins := int(round(float(ev.get("coins_base", 0.0)) * mult))
+	var jades := int(ev.get("jades_base", 0)) + int(ev.get("jades_per_band", 0)) * band
+	var wood := int(ev.get("wood_base", 0)) + int(ev.get("wood_per_band", 0)) * band
+	var talisman := 1 if int(ev.get("talisman_from_band", 99)) <= band else 0
+	return {"coins": coins, "jades": jades, "wood": wood, "talisman": talisman, "band": band}
+
+
+func get_exploration_event_by_id(ev_id: String) -> Dictionary:
+	for ev in exploration_events:
+		if str(ev.get("id", "")) == ev_id:
+			return ev
+	return {}
+
+
+func get_exploration_events_completed_count() -> int:
+	var c := 0
+	for ev in exploration_events:
+		if bool(ev.get("completed", false)):
+			c += 1
+	return c
+
+
+func get_exploration_event_guide_text(ev: Dictionary) -> String:
+	var rw: Dictionary = get_exploration_event_reward(ev)
+	var cost := int(ev.get("cost", 0))
+	var parts: Array = []
+	if int(rw["coins"]) > 0:
+		parts.append("엽전 %d" % int(rw["coins"]))
+	if int(rw["jades"]) > 0:
+		parts.append("옥 %d" % int(rw["jades"]))
+	if int(rw["wood"]) > 0:
+		parts.append("목재 %d" % int(rw["wood"]))
+	if int(rw["talisman"]) > 0:
+		parts.append("보호 부적 1장")
+	var reward_txt := ", ".join(PackedStringArray(parts))
+	if bool(ev.get("completed", false)):
+		return "%s — 완료됨" % str(ev.get("label", "탐험 지점"))
+	match str(ev.get("kind", "")):
+		"ambush":
+			if bool(ev.get("triggered", false)):
+				return "%s — 매복 도깨비 %d마리 남음 (모두 쓰러뜨리면 보상: %s)" % [str(ev["label"]), int(ev.get("ambush_alive", 0)), reward_txt]
+			return "%s — 접근하면 도깨비 매복! 격뗕시 보상: %s (금주 연장)" % [str(ev["label"]), reward_txt]
+		"jade_chest":
+			return "%s — %d엽전을 바치면 옥 상자를 엽니다 (보상: %s · 깊은 곳일수록 큼) (%d/%d)" % [str(ev["label"]), cost, reward_txt, int(ev.get("coins", 0)), maxi(1, cost)]
+		"abandoned_shrine":
+			return "%s — %d엽전을 바치면 신사의 축복을 받습니다 (보상: %s)" % [str(ev["label"]), cost, reward_txt]
+		"resource_node":
+			return "%s — %d엽전으로 자원을 정리합니다 (보상: %s)" % [str(ev["label"]), cost, reward_txt]
+		"peddler_camp":
+			return "%s — %d엽전 거래 (보상: %s · 깊은 곳일수록 남는 장사)" % [str(ev["label"]), cost, reward_txt]
+	return "%s — %d엽전을 바치면 보상: %s" % [str(ev["label"]), cost, reward_txt]
+
+
+func _complete_exploration_event(ev: Dictionary) -> void:
+	if bool(ev.get("completed", false)):
+		return
+	ev["completed"] = true
+	var rw: Dictionary = get_exploration_event_reward(ev)
+	var coins := int(rw.get("coins", 0))
+	if coins > 0:
+		var added := add_yeopjeon(coins)
+		vault_coins += coins - added
+	var jades := int(rw.get("jades", 0))
+	if jades > 0:
+		grant_jades(jades)
+	var wood := int(rw.get("wood", 0))
+	if wood > 0:
+		wood_stock += wood
+		wood_earned_total += wood
+	if int(rw.get("talisman", 0)) > 0:
+		has_protection_talisman = true
+	var hint := []
+	if coins > 0: hint.append("엽전 +%d" % coins)
+	if jades > 0: hint.append("옥 +%d" % jades)
+	if wood > 0: hint.append("목재 +%d" % wood)
+	if int(rw.get("talisman", 0)) > 0: hint.append("보호 부적 +1")
+	add_banner("%s 완료! %s" % [str(ev.get("label", "탐험 지점")), " · ".join(PackedStringArray(hint))], 3.2)
+	_spawn_particles("spark", float(ev.get("x", 0.0)), 16)
+	play_sfx("win")
+	_autosave("explore_%s" % str(ev.get("id", "")))
+
+
+func _trigger_exploration_ambush(ev: Dictionary) -> void:
+	if bool(ev.get("triggered", false)) or bool(ev.get("completed", false)):
+		return
+	ev["triggered"] = true
+	var band := get_exploration_band(absf(float(ev.get("x", 0.0))))
+	var n := int(ev.get("ambush_base", 0)) + int(ev.get("ambush_per_band", 0)) * band
+	n = maxi(1, n)
+	ev["ambush_alive"] = n
+	var ex := float(ev.get("x", 0.0))
+	for k in range(n):
+		var v_id := "swift" if (k % 3 == 2 and day >= 2) else "normal"
+		_spawn_dokkaebi(-1 if ex < 0.0 else 1, v_id, "big")
+		if dokkaebis.is_empty():
+			continue
+		var e: Dictionary = dokkaebis[dokkaebis.size() - 1]
+		var off := float(k - (n - 1) * 0.5) * 36.0
+		e["x"] = clampf(ex + off + 90.0 * signf(-ex if ex != 0.0 else 1.0), world_min_x + 60.0, world_max_x - 60.0)
+		e["ambush_id"] = str(ev.get("id", ""))
+		e["ambush_home_x"] = ex
+		e["seal_guard"] = true
+		night_dokkaebi_spawned += 1
+	add_banner("매복! %s — 도깨비 %d마리! 모두 쓰러뜨리면 보상을 얻습니다" % [str(ev.get("label", "")), n], 3.2)
+	play_sfx("alert")
+
+
+func _on_ambush_dokkaebi_killed(ev_id: String) -> void:
+	var ev := get_exploration_event_by_id(ev_id)
+	if ev.is_empty() or bool(ev.get("completed", false)):
+		return
+	ev["ambush_alive"] = maxi(0, int(ev.get("ambush_alive", 1)) - 1)
+	if int(ev["ambush_alive"]) <= 0:
+		_complete_exploration_event(ev)
+
+
+func get_small_gate_index(side: int) -> int:
+	for i in range(small_gates.size()):
+		if int(small_gates[i].get("side", 0)) == int(signf(float(side))):
+			return i
+	return -1
+
+
+func get_small_gate(side: int) -> Dictionary:
+	var idx := get_small_gate_index(side)
+	return small_gates[idx] if idx != -1 else {}
+
+
+func get_big_gate_activation_day() -> int:
+	var first_bm := int(balance.get_value("blood_moon", "first_day", 5))
+	var off := int(balance.get_value("small_gates", "big_gate_activation_day_offset", 1))
+	return first_bm + off
+
+
+func is_big_gate_active(for_day: int = -1) -> bool:
+	var d := day if for_day < 0 else for_day
+	return d >= get_big_gate_activation_day()
+
+
+func get_gate_mission_text() -> String:
+	# 유저 모드 안내 — 좌표·디버그 없이 활성화 시점과 미션 기한을 알린다
+	var act_day := get_big_gate_activation_day()
+	var rw_coins := int(balance.get_value("small_gates", "reward_coins", 6))
+	var rw_jade := int(balance.get_value("small_gates", "reward_jade", 1))
+	var alive := 0
+	for g in small_gates:
+		if not bool(g.get("destroyed", false)):
+			alive += 1
+	if alive <= 0:
+		if is_big_gate_active():
+			return "큰 귀문이 열려 있습니다 — 작은 귀문 2곳은 봉쇄 완료"
+		return "작은 귀문 2곳 봉쇄 완료 — %d일차 밤부터 큰 귀문만 열립니다" % act_day
+	if day < act_day:
+		return "작은 귀문 %d곳 — %d일차 밤부터 큰 귀문이 열립니다. 그 전에 부수면 보상(엽전 %d·옥 %d)과 함께 그 방향 압박이 줄어듭니다" % [alive, act_day, rw_coins, rw_jade]
+	return "큰 귀문 활성화! 작은 귀문이 남은 방향은 두 귀문에서 동시에 도깨비가 쏟아집니다"
+
+
+func get_small_gate_guide_text(gate: Dictionary) -> String:
+	if gate.is_empty():
+		return ""
+	if bool(gate.get("destroyed", false)):
+		return "작은 귀문 (봉쇄됨) — 이 방향의 압박이 줄었습니다"
+	var guards := 0
+	for e in dokkaebis:
+		if int(e.get("gate_guard_side", 0)) == int(gate.get("side", 0)):
+			guards += 1
+	var rw_coins := int(balance.get_value("small_gates", "reward_coins", 6))
+	var rw_jade := int(balance.get_value("small_gates", "reward_jade", 1))
+	var act_day := get_big_gate_activation_day()
+	var deadline := "%d일차 밤 이전" % act_day if day < act_day else "큰 귀문 활성화됨"
+	return "작은 귀문 — 체력 %d/%d · 수비 도깨비 %d마리\n낮에 무관을 보내 부수세요 ([상황 버튼: 무관 출동]) — 보상 엽전 %d·옥 %d, 이 방향 압박 감소\n미션 기한: %s (그 뒤에는 큰 귀문과 동시에 스폰)" % [int(gate.get("hp", 0.0)), int(gate.get("max_hp", 0.0)), guards, rw_coins, rw_jade, deadline]
+
+
+func damage_small_gate(gate_idx: int, dmg: float) -> bool:
+	# 1차 작은 귀문: 낮에만 공격해 부술 수 있는 미션 목표
+	if gate_idx < 0 or gate_idx >= small_gates.size():
+		return false
+	var g: Dictionary = small_gates[gate_idx]
+	if bool(g.get("destroyed", false)):
+		return false
+	if phase != Phase.DAY:
+		return false
+	g["hp"] = maxf(0.0, float(g["hp"]) - dmg)
+	if float(g["hp"]) > 0.0:
+		return false
+	g["destroyed"] = true
+	var side := int(g.get("side", -1))
+	if squad_target_small_side == side:
+		squad_order_active = false
+		squad_target_small_side = 0
+	var rcfg: Dictionary = balance.data.get("small_gates", {})
+	var rw_coins := int(rcfg.get("reward_coins", 6))
+	var rw_jade := int(rcfg.get("reward_jade", 1))
+	king_coins = mini(king_max_coins, king_coins + rw_coins)
+	if rw_jade > 0:
+		grant_jades(rw_jade)
+	_remove_small_gate_guards(side)
+	_spawn_particles("fire", float(g.get("x", 0.0)), 18)
+	add_banner("작은 귀문 파괴! %s 방향 압박 감소 — 보상 엽전 +%d · 옥 +%d" % ["서쪽" if side < 0 else "동쪽", rw_coins, rw_jade], 3.5)
+	play_sfx("win")
+	_autosave("small_gate_destroyed_%s" % str(g.get("id", "")))
+	return true
+
+
+func command_squad_attack_small_gate(side: int) -> bool:
+	var idx := get_small_gate_index(side)
+	if idx == -1 or bool(small_gates[idx].get("destroyed", false)):
+		return false
+	if count_units(Job.OFFICER) <= 0:
+		return false
+	if phase != Phase.DAY:
+		return false
+	squad_target_portal_idx = -1
+	squad_target_small_side = int(signf(float(side)))
+	squad_order_active = true
+	return true
+
+
+func _update_gate_guard(e: Dictionary, delta: float, base_spd: float) -> void:
+	# 수비 도깨비: 작은 귀문 곁을 지키다가 세자가 가까이 오면 달려들어 공격
+	var gside := int(e.get("gate_guard_side", 0))
+	var g := get_small_gate(gside)
+	if g.is_empty() or bool(g.get("destroyed", false)):
+		e["hp"] = 0.0
+		return
+	var aggro := float(balance.get_value("small_gates", "guard_aggro_radius", 230.0))
+	var home_x := float(e.get("gate_home_x", e["x"]))
+	var cd := float(balance.get_value("dokkaebi", "attack_cooldown_sec", 1.1)) * float(e.get("cd_mult", 1.0))
+	e["attack_timer"] = maxf(0.0, float(e["attack_timer"]) - delta)
+	var ex := float(e["x"])
+	var chase_x := home_x
+	var chasing := false
+	if absf(king_x - home_x) <= aggro:
+		chase_x = king_x
+		chasing = true
+	else:
+		var off_i := _find_closest_unit_in_range(home_x, aggro, Job.OFFICER)
+		if off_i != -1:
+			chase_x = float(units[off_i]["x"])
+			chasing = true
+	if chasing:
+		if absf(ex - chase_x) > 26.0:
+			e["x"] = move_toward(ex, chase_x, base_spd * float(e.get("speed_mult", 1.0)) * 0.72 * delta)
+		elif chase_x == king_x and absf(ex - king_x) <= 30.0 and float(e["attack_timer"]) <= 0.0:
+			e["attack_timer"] = cd
+			damage_king()
+	else:
+		e["x"] = move_toward(ex, home_x, base_spd * 0.6 * delta)
+
+
+func _find_closest_unit_in_range(x_pos: float, max_dist: float, job_filter: int) -> int:
+	var best := -1
+	var best_d := max_dist
+	for i in range(units.size()):
+		if int(units[i]["job"]) == job_filter:
+			var dd := absf(float(units[i]["x"]) - x_pos)
+			if dd <= best_d:
+				best_d = dd
+				best = i
+	return best
+
+
+func _ensure_small_gate_guards() -> void:
+	var sg_cfg: Dictionary = balance.data.get("small_gates", {})
+	var guard_cnt := int(sg_cfg.get("guard_count", 2))
+	var hp_mult := float(sg_cfg.get("guard_hp_mult", 0.8))
+	var home_off := float(sg_cfg.get("guard_home_offset", 55.0))
+	for gi in range(small_gates.size()):
+		var g: Dictionary = small_gates[gi]
+		if bool(g.get("destroyed", false)):
+			continue
+		var side := int(g.get("side", -1))
+		var alive := 0
+		for e in dokkaebis:
+			if int(e.get("gate_guard_side", 0)) == side:
+				alive += 1
+		if alive >= guard_cnt:
+			continue
+		for k in range(guard_cnt - alive):
+			_spawn_dokkaebi(side, "normal", "small")
+			if dokkaebis.is_empty():
+				continue
+			var e2: Dictionary = dokkaebis[dokkaebis.size() - 1]
+			var hx := float(g.get("x", 0.0)) + (float(k) - float(guard_cnt - 1) * 0.5) * home_off * 2.0
+			e2["x"] = hx
+			e2["gate_guard_side"] = side
+			e2["gate_home_x"] = hx
+			e2["role"] = "gate_guard"
+			e2["hp"] = float(e2["hp"]) * hp_mult
+			e2["max_hp"] = float(e2["hp"])
+			e2["bribe_immune"] = true
+			# 수비 도깨비는 밤 웨이브 수에 넣지 않는다
+			night_dokkaebi_spawned = maxi(0, night_dokkaebi_spawned - 1)
+
+
+func _remove_small_gate_guards(side: int) -> void:
+	for i in range(dokkaebis.size() - 1, -1, -1):
+		if int(dokkaebis[i].get("gate_guard_side", 0)) == int(signf(float(side))):
+			dokkaebis.remove_at(i)
+
+
+func pick_spawn_gate(side: int) -> String:
+	# 초반: 작은 귀문. 큰 귀문 활성화 후: 작은 귀문이 남아 있으면 두 귀문에서 교대로 동시 스폰
+	var g := get_small_gate(side)
+	var small_alive := not g.is_empty() and not bool(g.get("destroyed", false))
+	if not small_alive:
+		return "big"
+	if not is_big_gate_active():
+		return "small"
+	var cnt := int(gate_spawn_toggle.get(side, 0))
+	gate_spawn_toggle[side] = cnt + 1
+	return "small" if cnt % 2 == 0 else "big"
+
+
+func get_campfire_max_alive() -> int:
+	return int(campfire_wildlife_cfg.get("max_alive", 2))
+
+
+func get_campfire_respawn_interval() -> float:
+	var base := float(campfire_wildlife_cfg.get("respawn_sec", 30.0))
+	if is_winter():
+		base *= float(campfire_wildlife_cfg.get("winter_respawn_mult", 1.5))
+	return base
+
+
+func get_campfire_wildlife_count() -> int:
+	var c := 0
+	var cx := float(campfire_wildlife_cfg.get("x", town_center.get("x", 0.0)))
+	var rad := float(campfire_wildlife_cfg.get("radius", 380.0))
+	for w in wildlife:
+		if str(w.get("zone", "")) == "campfire" and absf(float(w["x"]) - cx) <= rad + 40.0:
+			c += 1
+	return c
+
+
+func _spawn_campfire_wildlife() -> void:
+	var cfg := campfire_wildlife_cfg
+	var cx := float(cfg.get("x", town_center.get("x", 0.0)))
+	var rad := float(cfg.get("radius", 380.0))
+	var kinds: Array = cfg.get("kinds", [{"kind": "rabbit", "weight": 3}, {"kind": "deer", "weight": 1}])
+	var total_w := 0
+	for kc in kinds:
+		total_w += int(kc.get("weight", 1))
+	var roll := (total_wildlife_hunted + int(cycle_index_campfire) + 1) % maxi(1, total_w)
+	cycle_index_campfire += 1
+	var acc := 0
+	var kind := "rabbit"
+	for kc in kinds:
+		acc += int(kc.get("weight", 1))
+		if roll < acc:
+			kind = str(kc.get("kind", "rabbit"))
+			break
+	var slot := get_campfire_wildlife_count()
+	var off := (140.0 + float((cycle_index_campfire * 97) % 160)) * (1.0 if slot % 2 == 0 else -1.0)
+	off = clampf(off, -rad * 0.85, rad * 0.85)
+	_spawn_wildlife(kind, clampf(cx + off, world_min_x + 120.0, world_max_x - 120.0))
+	var w: Dictionary = wildlife[wildlife.size() - 1]
+	w["zone"] = "campfire"
+	w["flee_timer"] = 0.0
+	w["flee_dir"] = 1.0
+
+
+func get_campfire_expected_coins_per_min() -> float:
+	# 이론적 최대 기대 수입/분 (상한 유지 · 리스폰 간격 기준, 도망/이동 시간 제외)
+	var cfg := campfire_wildlife_cfg
+	if cfg.is_empty():
+		return 0.0
+	var kinds: Array = cfg.get("kinds", [])
+	var total_w := 0.0
+	var avg_reward := 0.0
+	for kc in kinds:
+		var w := float(kc.get("weight", 1))
+		var kind := str(kc.get("kind", "rabbit"))
+		var r := int(balance.get_value("units", "deer_income", 3)) if kind == "deer" else int(balance.get_value("units", "rabbit_income", 1))
+		total_w += w
+		avg_reward += w * float(r)
+	if total_w <= 0.0:
+		return 0.0
+	avg_reward /= total_w
+	return (60.0 / maxf(1.0, get_campfire_respawn_interval())) * avg_reward
+
+
+func get_culling_stats(view_center_x: float = 0.0, half_width: float = 780.0) -> Dictionary:
+	# 화면 밖 그리기 생략(컬링) 대상 수 비교 — 성능 보고/테스트용
+	var margin := 140.0
+	var vl := view_center_x - half_width - margin
+	var vr := view_center_x + half_width + margin
+	var stats := {"trees_total": trees.size(), "trees_visible": 0,
+		"events_total": exploration_events.size(), "events_visible": 0,
+		"jade_chests_total": jade_chests.size(), "jade_chests_visible": 0,
+		"signposts_total": signposts.size(), "signposts_visible": 0,
+		"stamina_total": stamina_spots.size(), "stamina_visible": 0,
+		"portals_total": portals.size() + small_gates.size(), "portals_visible": 0,
+		"landmarks_total": landmarks.size(), "landmarks_visible": 0}
+	for t in trees:
+		if bool(t.get("alive", true)) and float(t["x"]) >= vl and float(t["x"]) <= vr:
+			stats["trees_visible"] += 1
+	for ev in exploration_events:
+		if float(ev["x"]) >= vl and float(ev["x"]) <= vr:
+			stats["events_visible"] += 1
+	for jc in jade_chests:
+		if float(jc["x"]) >= vl and float(jc["x"]) <= vr:
+			stats["jade_chests_visible"] += 1
+	for sp in signposts:
+		if float(sp["x"]) >= vl and float(sp["x"]) <= vr:
+			stats["signposts_visible"] += 1
+	for st in stamina_spots:
+		if float(st["x"]) >= vl and float(st["x"]) <= vr:
+			stats["stamina_visible"] += 1
+	for p in portals:
+		if float(p["x"]) >= vl and float(p["x"]) <= vr:
+			stats["portals_visible"] += 1
+	for g in small_gates:
+		if float(g["x"]) >= vl and float(g["x"]) <= vr:
+			stats["portals_visible"] += 1
+	for lm in landmarks:
+		if float(lm["x"]) >= vl and float(lm["x"]) <= vr:
+			stats["landmarks_visible"] += 1
+	return stats
+
+
+func _is_in_draw_view(x: float, margin: float = 140.0) -> bool:
+	var cam_x: float = cam.position.x if cam != null else king_x
+	return x >= cam_x - 780.0 - margin and x <= cam_x + 780.0 + margin
 
 
 func get_layout_points() -> Array[Dictionary]:
@@ -1103,6 +1614,10 @@ func get_layout_points() -> Array[Dictionary]:
 		add_pt.call(str(sp1["label"]), float(sp1["x"]), "poi")
 	for p0 in portals:
 		add_pt.call(str(p0["id"]), float(p0["x"]), "portal")
+	for g0 in small_gates:
+		add_pt.call(str(g0["id"]), float(g0["x"]), "portal")
+	for ev0 in exploration_events:
+		add_pt.call(str(ev0["id"]), float(ev0["x"]), "event")
 	return pts
 
 
@@ -1631,6 +2146,24 @@ func _get_context_action() -> Dictionary:
 		if signpost_cooldown <= 0.0:
 			return {"id": "signpost", "label": "이정표: 본진으로 귀환", "enabled": true}
 		return {"id": "signpost", "label": "이정표 귀환 (%.0f초 후)" % signpost_cooldown, "enabled": false}
+	# Sprint 17: 작은 귀문 미션 목표 — 낮에 무관 분대 출동
+	for gi in range(small_gates.size()):
+		var sg: Dictionary = small_gates[gi]
+		if not bool(sg.get("destroyed", false)) and absf(king_x - float(sg["x"])) <= 120.0:
+			var has_off := count_units(Job.OFFICER) > 0
+			if phase != Phase.DAY:
+				return {"id": "small_gate:%d" % gi, "label": "작은 귀문 — 낮에만 공격 가능", "enabled": false}
+			if not has_off:
+				return {"id": "small_gate:%d" % gi, "label": "작은 귀문 — 무관 승급 필요 (활잡이 4엽전)", "enabled": false}
+			return {"id": "small_gate:%d" % gi, "label": "무관 출동: 작은 귀문 공략 (체력 %d/%d)" % [int(sg["hp"]), int(sg["max_hp"])], "enabled": true}
+	# Sprint 17: 넓어진 맵 탐험 이벤트 — 엽전으로 조건을 채워 완료
+	for ei in range(exploration_events.size()):
+		var ev: Dictionary = exploration_events[ei]
+		if bool(ev.get("completed", false)) or str(ev.get("kind", "")) == "ambush":
+			continue
+		if absf(king_x - float(ev["x"])) <= 90.0:
+			var ecost := int(ev.get("cost", 0))
+			return {"id": "explore:%d" % ei, "label": "%s (%d엽전)" % [str(ev["label"]), ecost], "enabled": king_coins >= ecost}
 	if can_recruit_fire_master():
 		return {"id": "fire_master", "label": "화포장 영입 (%d엽전)" % int(balance.get_value("fire_master", "cost", 8)), "enabled": true}
 	return {"id": "", "label": "", "enabled": false}
@@ -1684,6 +2217,14 @@ func _do_context_action() -> void:
 			var aid := str(act.get("id", ""))
 			if aid.begins_with("statue:"):
 				pray_statue(int(aid.substr(7)))
+			elif aid.begins_with("small_gate:"):
+				var gi2 := int(aid.substr(11))
+				if gi2 >= 0 and gi2 < small_gates.size():
+					var sg_side := int(small_gates[gi2].get("side", -1))
+					if command_squad_attack_small_gate(sg_side):
+						add_banner("무관 출동! 작은 귀문 공략 (%s)" % ("왼쪽" if sg_side < 0 else "오른쪽"), 2.2)
+			elif aid.begins_with("explore:"):
+				drop_coin()
 
 
 func _do_promote_officer() -> void:
@@ -1691,17 +2232,30 @@ func _do_promote_officer() -> void:
 
 
 func _do_squad_attack() -> void:
-	var best := -1
+	var best_kind := ""
+	var best_idx := -1
 	var best_d := INF
+	for i in range(small_gates.size()):
+		if not bool(small_gates[i].get("destroyed", false)) and phase == Phase.DAY:
+			var dg := absf(float(small_gates[i]["x"]) - king_x)
+			if dg < best_d:
+				best_d = dg
+				best_kind = "small"
+				best_idx = i
 	for i in range(portals.size()):
 		if not portals[i].get("destroyed", false):
 			var dd := absf(float(portals[i]["x"]) - king_x)
 			if dd < best_d:
 				best_d = dd
-				best = i
-	if best != -1:
-		if command_squad_attack_portal(best):
-			add_banner("무관 출동! %s 귀문 공략" % ("왼쪽" if best == 0 else "오른쪽"), 2.0)
+				best_kind = "portal"
+				best_idx = i
+	if best_kind == "small":
+		var sg_side := int(small_gates[best_idx]["side"])
+		if command_squad_attack_small_gate(sg_side):
+			add_banner("무관 출동! 작은 귀문 공략 (%s)" % ("왼쪽" if sg_side < 0 else "오른쪽"), 2.0)
+	elif best_kind == "portal":
+		if command_squad_attack_portal(best_idx):
+			add_banner("무관 출동! %s 큰 귀문 공략" % ("왼쪽" if best_idx == 0 else "오른쪽"), 2.0)
 
 
 func _do_mount_special() -> void:
@@ -1939,7 +2493,7 @@ func step_simulation(delta: float) -> void:
 			# 편성표가 비어 있는 비정상 상태 복구 (구 세이브 로드 등)
 			tonight_wave_plan = _build_tonight_wave_plan(day)
 			wave_spawn_index = 0
-		elif night_dokkaebi_spawned > 0 and dokkaebis.is_empty():
+		elif night_dokkaebi_spawned > 0 and _count_wave_dokkaebis() <= 0:
 			_enter_dawn_summary()
 
 	# 3b. Sprint 14 seq 80: 밤에 성벽 밖으로 나가면 노출 위험 — 주기적으로 추격 도깨비가 붙는다
@@ -1967,6 +2521,8 @@ func step_simulation(delta: float) -> void:
 
 	# 5. Wildlife wander & respawn during daytime
 	_update_wildlife(delta)
+	# 5b. Sprint 17: 넓어진 맵 매복 이벤트 근접 판정
+	_update_exploration_ambushes()
 
 	# 6. Units AI
 	_update_units(delta)
@@ -2511,12 +3067,17 @@ func get_sector_name_at(x: float) -> String:
 	var s := get_sector_at(x)
 	if s.is_empty():
 		return ""
+	if bool(balance.get_value("sectors", "free_exploration", false)):
+		return str(s.get("name", ""))
 	if get_town_tier() < int(s.get("unlock_town_tier", 1)):
 		return "%s (본진 %d단계 해금)" % [str(s.get("name", "")), int(s.get("unlock_town_tier", 1))]
 	return str(s.get("name", ""))
 
 
 func is_sector_unlocked_at(x: float) -> bool:
+	# Sprint 17: 초반부터 막지 않고 전 구역 탐험 가능 (자유 탐험 규칙)
+	if bool(balance.get_value("sectors", "free_exploration", false)):
+		return true
 	var s := get_sector_at(x)
 	if s.is_empty():
 		return true
@@ -2590,13 +3151,21 @@ func get_effective_archer_range(ux: float) -> float:
 	return base + float(get_field_tower_tiers_at(ux)) * float(fb.get("archer_range_bonus_per_tier", 45.0))
 
 
+func is_archer_hunting_allowed() -> bool:
+	# Sprint 17: 밤에는 활잡이가 방어 위치를 우선 — 사냥은 낮/해질녘에만
+	return phase == Phase.DAY or phase == Phase.DUSK_WARNING
+
+
 func get_archer_hunt_search_range(_ux: float) -> float:
-	if hunting_grounds.is_empty():
-		return 650.0
 	var best := 650.0
-	for i in range(hunting_grounds.size()):
-		if get_hunting_ground_capacity(i) > 0:
-			best = maxf(best, float(hunting_grounds[i].get("hunt_search_range", 1400.0)))
+	if not hunting_grounds.is_empty():
+		for i in range(hunting_grounds.size()):
+			if get_hunting_ground_capacity(i) > 0:
+				best = maxf(best, float(hunting_grounds[i].get("hunt_search_range", 1400.0)))
+	# Sprint 17: 모닥불 근처 사냥감도 탐색 범위에 포함 (성벽에서도 모닥불 쪽 사냥감을 본다)
+	var cf_range := float(campfire_wildlife_cfg.get("hunt_search_range", 1250.0))
+	if cf_range > 0.0:
+		best = maxf(best, cf_range)
 	return best
 
 
@@ -2975,6 +3544,8 @@ func get_exploration_summary_text() -> String:
 		wood_stock, wood_earned_total, wood_spent_total, "해금" if has_quarry_tech else "미해금",
 		_opened_chests_count(), jade_chests.size(),
 	]
+	line3 += "\n" + get_gate_mission_text()
+	line3 += "\n탐험 이벤트 %d/%d 완료 · 모닥불 사냥감 %d/%d 마리" % [get_exploration_events_completed_count(), exploration_events.size(), get_campfire_wildlife_count(), get_campfire_max_alive()]
 	return "탐험 · 배 수리 %d/%d · 폐허 %s\n%s" % [
 		int(shipyard.get("stage", 0)), stages.size(),
 		"완료" if _is_landmark_opened("ruins") else "미발견", line3,
@@ -3512,6 +4083,14 @@ func get_torches() -> Array[Dictionary]:
 		if not p.get("destroyed", false):
 			out.append({"x": float(p["x"]) - 30.0, "y": ground_y - 108.0, "kind": "purple", "size": 1.0})
 			out.append({"x": float(p["x"]) + 30.0, "y": ground_y - 108.0, "kind": "purple", "size": 1.0})
+	for sg in small_gates:
+		if not bool(sg.get("destroyed", false)):
+			out.append({"x": float(sg["x"]) - 20.0, "y": ground_y - 70.0, "kind": "purple", "size": 0.9})
+			out.append({"x": float(sg["x"]) + 20.0, "y": ground_y - 70.0, "kind": "purple", "size": 0.9})
+	for ev in exploration_events:
+		var evk := str(ev.get("kind", ""))
+		if evk == "abandoned_shrine" or evk == "peddler_camp" or evk == "npc_help":
+			out.append({"x": float(ev["x"]), "y": ground_y - 36.0, "kind": "warm", "size": 0.9})
 	if not shipyard.is_empty():
 		out.append({"x": float(shipyard["x"]) - 52.0, "y": ground_y - 58.0, "kind": "warm", "size": 1.1})
 		out.append({"x": float(shipyard["x"]) + 64.0, "y": ground_y - 40.0, "kind": "warm", "size": 0.9})
@@ -3732,6 +4311,15 @@ func get_nearby_guide_text() -> String:
 		return get_peddler_guide_text()
 	if not peddler.is_empty() and not get_peddler_active() and absf(king_x - float(peddler["x"])) <= 90.0:
 		return "빈 자리 — 보부상이 숲이 사라진 뒤 짐을 싸서 떠났습니다"
+	# Sprint 17: 작은 귀문 · 확장 맵 탐험 이벤트 근접 안내
+	for sg in small_gates:
+		if absf(king_x - float(sg["x"])) <= 120.0:
+			return get_small_gate_guide_text(sg)
+	for ev in exploration_events:
+		if absf(king_x - float(ev["x"])) <= 85.0:
+			if bool(ev.get("completed", false)):
+				continue
+			return get_exploration_event_guide_text(ev)
 	var fgi := get_forest_at(king_x, 0.0)
 	if fgi != -1:
 		return get_forest_guide_text(fgi)
@@ -3827,6 +4415,8 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_Q: action = "quarry"
 		KEY_H: action = "hermit"
 		KEY_J: action = "jade"
+		KEY_G: action = "small_gate"
+		KEY_T: action = "explore_event"
 		KEY_W: action = "wood"
 		KEY_E: action = "wall"
 		KEY_B: action = "battle"
@@ -3915,6 +4505,16 @@ func apply_debug_action(action: String) -> bool:
 			for jc in jade_chests:
 				if not bool(jc.get("opened", false)):
 					king_x = float(jc["x"])
+					break
+			return true
+		"small_gate":
+			if not small_gates.is_empty():
+				king_x = float(small_gates[0]["x"]) + 110.0
+			return true
+		"explore_event":
+			for ev_d in exploration_events:
+				if not bool(ev_d.get("completed", false)) and str(ev_d.get("kind", "")) != "ambush":
+					king_x = float(ev_d["x"])
 					break
 			return true
 		"statue":
@@ -4579,6 +5179,25 @@ func _resolve_coin_interaction(idx: int) -> void:
 				_autosave("open_%s" % str(ch.get("id", "")))
 			return
 
+	# --- Sprint 17: 확장 맵 탐험 이벤트 (거리 비례 보상) ---
+	for ev in exploration_events:
+		if bool(ev.get("completed", false)) or str(ev.get("kind", "")) == "ambush":
+			continue
+		if absf(float(ev["x"]) - cx) <= 70.0:
+			var ecost := int(ev.get("cost", 0))
+			if ecost <= 0:
+				continue
+			ev["coins"] = int(ev.get("coins", 0)) + 1
+			coin["claimed"] = true
+			play_sfx("coin")
+			_spawn_particles("coin", cx, 2)
+			if int(ev["coins"]) >= ecost:
+				ev["coins"] = 0
+				_complete_exploration_event(ev)
+			else:
+				add_banner("%s — %d/%d엽전" % [str(ev["label"]), int(ev["coins"]), ecost], 1.6)
+			return
+
 	# --- Sprint 15: 채석장 — 엽전으로 열면 석벽·석탑 기술 해금 ---
 	if not quarry.is_empty() and not bool(quarry.get("opened", false)) and absf(float(quarry["x"]) - cx) <= 65.0:
 		quarry["coins"] = int(quarry.get("coins", 0)) + 1
@@ -4880,10 +5499,10 @@ func _trigger_counter_wave(side: int) -> void:
 			vid = "brute"
 		elif i % 3 == 1:
 			vid = "swift"
-		_spawn_dokkaebi(side, vid)
+		_spawn_dokkaebi(side, vid, "big")
 		night_dokkaebi_spawned += 1
 	if day >= thief_from:
-		_spawn_dokkaebi(-side, "thief")
+		_spawn_dokkaebi(-side, "thief", "big")
 		night_dokkaebi_spawned += 1
 	_spawn_particles("fire", float(left_portal_x if side < 0 else right_portal_x), 16)
 	# 다른 출현 배너에 묻히지 않게 보복 경고를 마지막에 세운다
@@ -5236,7 +5855,20 @@ func _spawn_wildlife(kind: String, x_pos: float) -> void:
 		"reward": reward,
 		"dir": 1.0 if int(absf(x_pos)) % 2 == 0 else -1.0,
 		"speed": 48.0 if is_deer else 34.0,
+		"zone": "hunting",
+		"flee_timer": 0.0,
+		"flee_dir": 1.0,
+		"flee_cd": 0.0,
 	})
+
+
+func _update_exploration_ambushes() -> void:
+	var trig := float(balance.get_value("exploration_events", "trigger_radius", 130.0))
+	for ev in exploration_events:
+		if str(ev.get("kind", "")) != "ambush" or bool(ev.get("triggered", false)) or bool(ev.get("completed", false)):
+			continue
+		if absf(king_x - float(ev.get("x", 0.0))) <= trig:
+			_trigger_exploration_ambush(ev)
 
 
 func _update_wildlife(delta: float) -> void:
@@ -5273,12 +5905,85 @@ func _update_wildlife(delta: float) -> void:
 					wildlife_respawn_timer = 2.0
 				# Sprint 14 seq 80: 건물로 사냥터 수용량이 줄면 초과 야생동물은 떠난다 (사슴·토끼 감소)
 				_enforce_hunting_ground_caps()
+		# Sprint 17: 모닥불 근처 사냥감 — 동시 개체 수 상한(max_alive)과 일정 간격 리스폰
+		var cf_max := get_campfire_max_alive()
+		var cf_count := get_campfire_wildlife_count()
+		if cf_count > cf_max:
+			for ri in range(wildlife.size() - 1, -1, -1):
+				if cf_count <= cf_max:
+					break
+				if str(wildlife[ri].get("zone", "")) == "campfire":
+					wildlife.remove_at(ri)
+					cf_count -= 1
+		campfire_wildlife_timer -= delta
+		if campfire_wildlife_timer <= 0.0:
+			if cf_count < cf_max:
+				_spawn_campfire_wildlife()
+				campfire_wildlife_timer = get_campfire_respawn_interval()
+			else:
+				# 상한에 등어 있을 때는 다음 빈자리까지 대기 — 리스폰 간기는 최소 respawn_sec 유지
+				campfire_wildlife_timer = 0.0
 
+	# 사냥감 이동 + 도망 움직임 (Sprint 17: 세자·궁수·무관이 가까이 오면 반대 방향으로 빠르게 도망)
+	var cf_cfg := campfire_wildlife_cfg
+	var cf_x := float(cf_cfg.get("x", 0.0))
+	var cf_rad := float(cf_cfg.get("radius", 380.0))
+	var flee_radius := float(cf_cfg.get("flee_radius", 160.0))
+	var flee_mult := float(cf_cfg.get("flee_speed_mult", 2.0))
+	var flee_dur := float(cf_cfg.get("flee_duration_sec", 1.4))
+	var cf_wander := float(cf_cfg.get("wander_radius", 90.0))
 	for w in wildlife:
-		var wx := float(w["x"]) + float(w["dir"]) * float(w["speed"]) * delta
-		if absf(wx - float(w["home_x"])) > 90.0:
+		var wx := float(w["x"])
+		var is_cf := str(w.get("zone", "")) == "campfire"
+		var has_threat := false
+		var threat_x := 0.0
+		var best_d := flee_radius
+		if absf(king_x - wx) < best_d:
+			best_d = absf(king_x - wx)
+			threat_x = king_x
+			has_threat = true
+		for u in units:
+			var uj := int(u["job"])
+			if uj == Job.ARCHER or uj == Job.OFFICER:
+				var dd := absf(float(u["x"]) - wx)
+				if dd < best_d:
+					best_d = dd
+					threat_x = float(u["x"])
+					has_threat = true
+		if float(w.get("flee_cd", 0.0)) > 0.0:
+			w["flee_cd"] = maxf(0.0, float(w["flee_cd"]) - delta)
+		if has_threat and float(w.get("flee_timer", 0.0)) <= 0.0 and float(w.get("flee_cd", 0.0)) <= 0.0:
+			w["flee_timer"] = flee_dur
+			var away := signf(wx - threat_x)
+			if away == 0.0:
+				away = 1.0
+			w["flee_dir"] = away
+			w["flee_cd"] = 0.8
+		if float(w.get("flee_timer", 0.0)) > 0.0:
+			w["flee_timer"] = maxf(0.0, float(w["flee_timer"]) - delta)
+			var nfx := wx + float(w["flee_dir"]) * float(w["speed"]) * flee_mult * delta
+			if is_cf:
+				var lim := cf_rad * 0.85
+				if nfx > cf_x + lim:
+					nfx = cf_x + lim
+					w["flee_dir"] = -1.0
+				elif nfx < cf_x - lim:
+					nfx = cf_x - lim
+					w["flee_dir"] = 1.0
+			else:
+				if nfx > float(w["home_x"]) + cf_wander:
+					nfx = float(w["home_x"]) + cf_wander
+					w["flee_dir"] = -1.0
+				elif nfx < float(w["home_x"]) - cf_wander:
+					nfx = float(w["home_x"]) - cf_wander
+					w["flee_dir"] = 1.0
+			w["x"] = clampf(nfx, world_min_x + 120.0, world_max_x - 120.0)
+			continue
+		var nx := float(w["x"]) + float(w["dir"]) * float(w["speed"]) * delta
+		var wr := cf_wander if is_cf else 90.0
+		if absf(nx - float(w["home_x"])) > wr:
 			w["dir"] = -float(w["dir"])
-		w["x"] = clampf(wx, world_min_x + 120.0, world_max_x - 120.0)
+		w["x"] = clampf(nx, world_min_x + 120.0, world_max_x - 120.0)
 
 
 func _find_damaged_wall() -> int:
@@ -5513,7 +6218,7 @@ func _update_units(delta: float) -> void:
 						play_sfx("bow")
 						if _apply_dokkaebi_damage(enemy_idx, archer_dmg * get_unit_damage_mult(), "archer"):
 							_spawn_particles("hit", ux, 4)
-				elif phase == Phase.DAY or phase == Phase.DUSK_WARNING:
+				elif is_archer_hunting_allowed():
 					var w_idx := _find_closest_wildlife(ux, get_archer_hunt_search_range(ux))
 					if w_idx != -1:
 						var wx := float(wildlife[w_idx]["x"])
@@ -5650,7 +6355,25 @@ func _update_units(delta: float) -> void:
 					u["x"] = move_toward(ux, 0.0, speed * delta)
 			Job.OFFICER:
 				u["attack_timer"] = maxf(0.0, float(u["attack_timer"]) - delta)
-				if squad_order_active and squad_target_portal_idx >= 0 and squad_target_portal_idx < portals.size():
+				if squad_order_active and squad_target_small_side != 0:
+					# Sprint 17: 1차 작은 귀문 공략 — 낮에만 공격, 밤에는 해제되고 수비로 복귀
+					var sg_idx := get_small_gate_index(squad_target_small_side)
+					if sg_idx == -1 or bool(small_gates[sg_idx].get("destroyed", false)) or phase != Phase.DAY:
+						if sg_idx == -1 or bool(small_gates[sg_idx].get("destroyed", false)) or phase != Phase.DAY:
+							squad_order_active = false
+							squad_target_small_side = 0
+						u["x"] = move_toward(ux, 150.0, off_spd * delta)
+					else:
+						var sgx := float(small_gates[sg_idx]["x"])
+						if absf(sgx - ux) <= off_range:
+							if float(u["attack_timer"]) <= 0.0:
+								u["attack_timer"] = off_cd * get_unit_cooldown_mult()
+								damage_small_gate(sg_idx, off_dmg * get_unit_damage_mult())
+								_add_fx("arrow", ux, sgx, 0.25)
+								play_sfx("bow")
+						else:
+							u["x"] = move_toward(ux, sgx, off_spd * delta)
+				elif squad_order_active and squad_target_portal_idx >= 0 and squad_target_portal_idx < portals.size():
 					var p: Dictionary = portals[squad_target_portal_idx]
 					if not p.get("destroyed", false):
 						var px := float(p["x"])
@@ -5802,6 +6525,9 @@ func _apply_dokkaebi_damage(idx: int, dmg: float, source: String = "unit") -> bo
 		total_dokkaebi_defeated += 1
 		king_coins = mini(king_max_coins, king_coins + 1)
 		night_coins_earned += 1
+		var amb_id := str(e.get("ambush_id", ""))
+		if amb_id != "":
+			_on_ambush_dokkaebi_killed(amb_id)
 		return true
 	return false
 
@@ -5979,6 +6705,15 @@ func _update_bribed_dokkaebi(i: int, e: Dictionary, delta: float, base_spd: floa
 	return false
 
 
+func _count_wave_dokkaebis() -> int:
+	# Sprint 17: 수비 도깨비(작은 귀문 수호)는 밤 웨이브 종료 판정에서 제외
+	var c := 0
+	for e in dokkaebis:
+		if str(e.get("role", "")) != "gate_guard":
+			c += 1
+	return c
+
+
 func _update_dokkaebis(delta: float) -> void:
 	var base_dmg := float(balance.get_value("dokkaebi", "attack_damage", 6))
 	var base_cd := float(balance.get_value("dokkaebi", "attack_cooldown_sec", 1.1))
@@ -5988,6 +6723,11 @@ func _update_dokkaebis(delta: float) -> void:
 		var e: Dictionary = dokkaebis[i]
 		var vid := str(e.get("variant", "normal"))
 		var vcfg := get_variant_cfg(vid)
+		if str(e.get("role", "")) == "gate_guard":
+			_update_gate_guard(e, delta, base_spd)
+			if float(e["hp"]) <= 0.0:
+				dokkaebis.remove_at(i)
+			continue
 		if bool(e.get("bribed", false)):
 			_update_bribed_dokkaebi(i, e, delta, base_spd)
 			continue
@@ -6138,6 +6878,24 @@ func _enter_night() -> void:
 		_spawn_particles("spark", king_x, 8)
 	phase_changed.emit(phase, day)
 	play_sfx("gong_night")
+	# Sprint 17: 1차 작은 귀문 미션은 낮 한정 — 밤에는 공략 해제
+	if squad_target_small_side != 0:
+		squad_target_small_side = 0
+		squad_order_active = false
+	if day == get_big_gate_activation_day():
+		var act_day := get_big_gate_activation_day()
+		var alive_small := 0
+		for g in small_gates:
+			if not bool(g.get("destroyed", false)):
+				alive_small += 1
+		if alive_small > 0:
+			add_banner("큰 귀문이 열렸습니다! 남은 작은 귀문 %d곳 방향은 두 귀문에서 동시에 도깨비가 쏟아집니다" % alive_small, 4.2)
+		else:
+			add_banner("큰 귀문이 열렸습니다 — 작은 귀문 2곳은 봉쇄해 두었으니 큰 귀문에서만 옵니다", 4.2)
+		play_sfx("alert")
+		_autosave("big_gate_activated_d%d" % act_day)
+	if not is_headless_test:
+		_ensure_small_gate_guards()
 	_autosave("night_start_d%d" % day)
 
 
@@ -6186,13 +6944,23 @@ func _enter_day() -> void:
 	if is_blood_moon_eve(day):
 		add_banner("내일 밤 붉은 달이 뜹니다 — 까마귀 떼가 하늘을 덮습니다. 방어를 준비하세요!", 4.5)
 		play_sfx("crow")
+	# Sprint 17: 큰 귀문 활성화 당일 / 작은 귀문 미션 기한 안내 (유저 모드 문구)
+	if day == get_big_gate_activation_day():
+		add_banner("오늘 밤부터 큰 귀문이 활성화됩니다 — 오늘이 작은 귀문을 부술 마지막 날입니다. %s" % get_gate_mission_text(), 4.5)
+	campfire_wildlife_timer = 0.5
+	squad_target_small_side = 0
+	squad_order_active = false
+	if not is_headless_test:
+		_ensure_small_gate_guards()
 	phase_changed.emit(phase, day)
 	_autosave("day_start_d%d" % day)
 
 
 func _serialize_state() -> Dictionary:
 	return {
-		"version": 6,
+		"version": 7,
+		"small_gates": small_gates,
+		"exploration_events": exploration_events,
 		"region_idx": region_idx,
 		"day": day,
 		"phase": int(phase),
@@ -6428,6 +7196,24 @@ func load_game() -> bool:
 			portals[i]["hp"] = float(p.get("hp", p_hp))
 			portals[i]["max_hp"] = float(p.get("max_hp", p_hp))
 			portals[i]["destroyed"] = bool(p.get("destroyed", false))
+	# Sprint 17: 작은 귀문 · 확장 맵 탐험 이벤트 복원 (구버전 세이브에는 없으므로 기본값)
+	if d.get("small_gates", []) is Array:
+		for sgl in (d.get("small_gates", []) as Array):
+			if sgl is Dictionary:
+				for gi_l in range(small_gates.size()):
+					if str(small_gates[gi_l].get("id", "")) == str(sgl.get("id", "")):
+						small_gates[gi_l]["hp"] = float(sgl.get("hp", small_gates[gi_l].get("hp", 0.0)))
+						small_gates[gi_l]["max_hp"] = float(sgl.get("max_hp", small_gates[gi_l].get("max_hp", 0.0)))
+						small_gates[gi_l]["destroyed"] = bool(sgl.get("destroyed", false))
+	if d.get("exploration_events", []) is Array:
+		for evl in (d.get("exploration_events", []) as Array):
+			if evl is Dictionary:
+				var cur_ev := get_exploration_event_by_id(str(evl.get("id", "")))
+				if not cur_ev.is_empty():
+					cur_ev["coins"] = int(evl.get("coins", 0))
+					cur_ev["completed"] = bool(evl.get("completed", false))
+					cur_ev["triggered"] = bool(evl.get("triggered", false))
+					cur_ev["ambush_alive"] = int(evl.get("ambush_alive", 0))
 	# units
 	units.clear()
 	if d.get("units", []) is Array:
@@ -6578,6 +7364,8 @@ func load_game() -> bool:
 	elif phase == Phase.DAWN_SUMMARY:
 		phase_timer = maxf(phase_timer, dawn_summary_sec)
 	game_started = true
+	if not is_headless_test:
+		_ensure_small_gate_guards()
 	_hide_overlays()
 	if is_victory and not post_victory_explore:
 		_show_result_overlay(true)
@@ -6594,7 +7382,7 @@ func _spawn_unit(job: Job, x_pos: float) -> void:
 	})
 
 
-func _spawn_dokkaebi(side: int, variant_id: String = "") -> void:
+func _spawn_dokkaebi(side: int, variant_id: String = "", from_gate: String = "") -> void:
 	var base_hp := float(balance.get_value("dokkaebi", "base_hp", 3))
 	var per_day := float(balance.get_value("dokkaebi", "hp_per_day", 0.5))
 	var hp := base_hp + float(day - 1) * per_day
@@ -6605,10 +7393,30 @@ func _spawn_dokkaebi(side: int, variant_id: String = "") -> void:
 	if is_blood_moon_night():
 		hp_mult *= float(balance.get_value("blood_moon", "hp_mult", 1.25))
 	hp = hp * hp_mult
+	# Sprint 17: 2단계 귀문 — 초반은 작은 귀문, 큰 귀문 활성화 후에는 남은 작은 귀문과 큰 귀문에서 동시 스폰
+	# (초반 압박 완화: 큰 귀문 비활성 구간에는 특수 개체[어보도둑·거대·날도깨비]만 먼 큰 귀문에서 나온다)
+	var gate := from_gate
+	if gate == "":
+		var early_special: Array = balance.get_value("small_gates", "early_special_from_big_gate", ["thief", "brute", "flyer"])
+		if not is_big_gate_active() and early_special.has(vid):
+			gate = "big"
+		else:
+			gate = pick_spawn_gate(side)
 	var spawn_x := left_portal_x if side < 0 else right_portal_x
+	if gate == "small":
+		var sg := get_small_gate(side)
+		if not sg.is_empty() and not bool(sg.get("destroyed", false)):
+			spawn_x = float(sg["x"])
+		else:
+			gate = "big"
 	var e := {
 		"side": side,
 		"x": spawn_x,
+		"from_gate": gate,
+		"gate_guard_side": 0,
+		"gate_home_x": 0.0,
+		"role": "",
+		"ambush_id": "",
 		"hp": hp,
 		"max_hp": hp,
 		"attack_timer": 0.0,
@@ -6701,6 +7509,8 @@ func get_user_exploration_text() -> String:
 		out += " · 장수 각성"
 	if not jade_stage_text().is_empty():
 		out += "\n" + jade_stage_text()
+	out += "\n" + get_gate_mission_text()
+	out += "\n탐험 이벤트 %d/%d 완료 · 모닥불 사냥감 %d/%d 마리" % [get_exploration_events_completed_count(), exploration_events.size(), get_campfire_wildlife_count(), get_campfire_max_alive()]
 	return out
 
 
@@ -7147,6 +7957,8 @@ func start_new_game() -> void:
 	unlock_audio()
 	_init_world(0)
 	game_started = true
+	if not is_headless_test:
+		_ensure_small_gate_guards()
 
 
 func continue_game() -> void:
@@ -7156,12 +7968,16 @@ func continue_game() -> void:
 	else:
 		_init_world(0)
 		game_started = true
+		if not is_headless_test:
+			_ensure_small_gate_guards()
 
 
 func restart_game() -> void:
 	unlock_audio()
 	_init_world(0)
 	game_started = true
+	if not is_headless_test:
+		_ensure_small_gate_guards()
 
 
 func start_next_region() -> void:
@@ -7494,6 +8310,27 @@ func _draw() -> void:
 			draw_rect(Rect2(px - 30.0, ground_y - 152.0, 60.0, 4.0), Color(0.12, 0.06, 0.14))
 			draw_rect(Rect2(px - 30.0, ground_y - 152.0, 60.0 * hp_ratio, 4.0), Color(0.80, 0.44, 0.96))
 
+	# 3a2. Sprint 17: 1차 작은 귀문 (기존 큰 귀문과 본진의 중간) — 낮 미션 목표
+	for g in small_gates:
+		var sgx := float(g["x"])
+		if not _is_in_draw_view(sgx, 260.0):
+			continue
+		if bool(g.get("destroyed", false)):
+			draw_rect(Rect2(sgx - 18.0, ground_y - 12.0, 36.0, 12.0), Color(0.30, 0.26, 0.30))
+			_draw_nameplate(sgx, ground_y - 22.0, "작은 귀문 (봉쇄됨)", Color(0.76, 0.78, 0.72))
+		else:
+			var sg_pulse := 0.68 + 0.10 * sin(anim_time * 3.4 + sgx)
+			draw_circle(Vector2(sgx, ground_y - 42.0), 34.0, Color(0.56, 0.18, 0.68, 0.10))
+			draw_rect(Rect2(sgx - 20.0, ground_y - 78.0, 8.0, 78.0), Color(0.32, 0.14, 0.36))
+			draw_rect(Rect2(sgx + 12.0, ground_y - 78.0, 8.0, 78.0), Color(0.32, 0.14, 0.36))
+			draw_rect(Rect2(sgx - 26.0, ground_y - 88.0, 52.0, 12.0), Color(0.22, 0.10, 0.26))
+			draw_rect(Rect2(sgx - 11.0, ground_y - 74.0, 22.0, 74.0), Color(0.58, 0.20, 0.70, sg_pulse))
+			_draw_nameplate(sgx, ground_y - 96.0, "작은 귀문", Color(0.98, 0.74, 1.0))
+			var sg_ratio := clampf(float(g["hp"]) / maxf(1.0, float(g["max_hp"])), 0.0, 1.0)
+			draw_rect(Rect2(sgx - 24.0, ground_y - 108.0, 48.0, 4.0), Color(0.12, 0.06, 0.14))
+			draw_rect(Rect2(sgx - 24.0, ground_y - 108.0, 48.0 * sg_ratio, 4.0), Color(0.86, 0.56, 0.98))
+			_draw_nameplate(sgx, ground_y - 120.0, "HP %d/%d" % [int(g["hp"]), int(g["max_hp"])], Color(0.86, 0.76, 0.96))
+
 	# 3b. Town center (본진: 모닥불 -> 궁궐 문 -> 궁궐)
 	_draw_town_center()
 
@@ -7667,6 +8504,8 @@ func _draw() -> void:
 	_draw_outposts()
 	_draw_companion_site()
 	_draw_sprint15_pois()
+	# 3m4. Sprint 17: 5배 확장 맵 탐험 이벤트 (화면 밖은 컬링)
+	_draw_exploration_events()
 
 	# 3n. Units with distinct pixel silhouettes + nameplates (Sprint 14: 직업별 디테일·작업/공격 프레임)
 	for ui in range(units.size()):
@@ -8512,6 +9351,8 @@ func _draw_landmarks() -> void:
 	var gy := ground_y
 	for lm in landmarks:
 		var lx := float(lm["x"])
+		if not _is_in_draw_view(lx, 200.0):
+			continue
 		var opened := bool(lm.get("opened", false))
 		var lid := str(lm.get("id", ""))
 		match lid:
@@ -8605,6 +9446,8 @@ func _draw_mount_sites() -> void:
 	var gy := ground_y
 	for ms in _mount_sites_runtime:
 		var mx := float(ms["x"])
+		if not _is_in_draw_view(mx, 220.0):
+			continue
 		var mid := str(ms["id"])
 		var disc := _is_mount_discovered(mid)
 		var unl := _is_mount_unlocked(mid)
@@ -8672,6 +9515,8 @@ func _draw_signposts() -> void:
 	var gy := ground_y
 	for sp in signposts:
 		var sx := float(sp["x"])
+		if not _is_in_draw_view(sx, 160.0):
+			continue
 		var is_right := sx > 0.0
 		draw_rect(Rect2(sx - 2.0, gy - 46.0, 4.0, 46.0), Color(0.36, 0.26, 0.16))
 		draw_rect(Rect2(sx - 26.0, gy - 62.0, 52.0, 18.0), Color(0.62, 0.46, 0.26))
@@ -9377,12 +10222,16 @@ func _draw_fish_jumps() -> void:
 
 func _draw_forests() -> void:
 	var gy := ground_y
-	# ① Sprint 16 (seq 88): 모든 벌목 가능 나무(숲 군락 24 + 분산 16)를 개별 렌더
+	# ① Sprint 16 (seq 88): 모든 벌목 가능 나무(숲 군락 24 + 분산 16)를 개별 렌더 (Sprint 17: 화면 밖 컬링)
 	for t in trees:
+		if not _is_in_draw_view(float(t["x"]), 180.0):
+			continue
 		_draw_tree(t, gy)
 	# ② 숲(군락) 표식·팻말 — 캠프/보부상 트레이드오프 정보
 	for f in forests:
 		var fx := float(f["x"])
+		if not _is_in_draw_view(fx, 420.0):
+			continue
 		var rad := float(f["radius"])
 		var trees_left := int(f.get("trees_left", 0))
 		var total := maxi(1, int(f.get("trees", 6)))
@@ -9473,6 +10322,8 @@ func _draw_stamina_spots() -> void:
 	for i in range(stamina_spots.size()):
 		var sp: Dictionary = stamina_spots[i]
 		var sx := float(sp["x"])
+		if not _is_in_draw_view(sx, 240.0):
+			continue
 		var rad := float(sp.get("radius", 90.0))
 		var near := absf(king_x - sx) <= rad
 		draw_rect(Rect2(sx - rad * 0.8, gy - 3.0, rad * 1.6, 4.0), Color(0.30, 0.56, 0.40) if near else Color(0.30, 0.48, 0.34))
@@ -9515,10 +10366,12 @@ func _draw_dusk_return_indicator() -> void:
 
 func _draw_sprint15_pois() -> void:
 	# =========================================================
-	# Sprint 15: 보석 상자(옥) · 채석장 · 은둔자 장수 · 석상
+	# Sprint 15: 보석 상자(옥) · 채석장 · 은둔자 장수 · 석상 (Sprint 17: 화면 밖 컬링)
 	# =========================================================
 	for ch in jade_chests:
 		var cx := float(ch["x"])
+		if not _is_in_draw_view(cx, 200.0):
+			continue
 		var opened := bool(ch.get("opened", false))
 		# 받침 돌 + 상자
 		draw_rect(Rect2(cx - 28.0, ground_y - 6.0, 56.0, 6.0), Color(0.36, 0.36, 0.40))
@@ -9539,7 +10392,7 @@ func _draw_sprint15_pois() -> void:
 			_draw_nameplate(cx, ground_y - 62.0, "보석 상자 (옥 %d)" % int(ch.get("jades", 3)), Color(0.72, 1.0, 0.86))
 			_draw_cost_pips(cx, ground_y - 92.0, int(ch.get("coins", 0)), int(ch.get("cost", 2)))
 
-	if not quarry.is_empty():
+	if not quarry.is_empty() and _is_in_draw_view(float(quarry["x"]), 220.0):
 		var qx := float(quarry["x"])
 		var q_open := bool(quarry.get("opened", false))
 		# 바위 산 + 곡괭이
@@ -9559,7 +10412,7 @@ func _draw_sprint15_pois() -> void:
 			_draw_nameplate(qx, ground_y - 68.0, "채석장 (%d)" % int(quarry.get("cost", 10)), Color(0.94, 0.90, 0.78))
 			_draw_cost_pips(qx, ground_y - 98.0, int(quarry.get("coins", 0)), int(quarry.get("cost", 10)))
 
-	if not hermit.is_empty():
+	if not hermit.is_empty() and _is_in_draw_view(float(hermit["x"]), 220.0):
 		var hx := float(hermit["x"])
 		# 작은 암자 + 은둔자
 		draw_rect(Rect2(hx - 26.0, ground_y - 46.0, 52.0, 46.0), Color(0.40, 0.36, 0.30))
@@ -9578,6 +10431,8 @@ func _draw_sprint15_pois() -> void:
 
 	for stq in stone_statues:
 		var sx := float(stq["x"])
+		if not _is_in_draw_view(sx, 200.0):
+			continue
 		var s_open := bool(stq.get("opened", false))
 		draw_rect(Rect2(sx - 18.0, ground_y - 12.0, 36.0, 12.0), Color(0.50, 0.50, 0.54))
 		draw_rect(Rect2(sx - 12.0, ground_y - 44.0, 24.0, 32.0), Color(0.62, 0.64, 0.68) if s_open else Color(0.52, 0.52, 0.54))
@@ -9587,3 +10442,73 @@ func _draw_sprint15_pois() -> void:
 			_draw_nameplate(sx, ground_y - 66.0, str(stq["label"]) + " (봉헌)", Color(0.74, 1.0, 0.84))
 		else:
 			_draw_nameplate(sx, ground_y - 66.0, "%s (옥 %d)" % [str(stq["label"]), int(stq.get("cost", 2))], Color(0.90, 0.92, 0.96))
+
+
+func _draw_exploration_events() -> void:
+	# Sprint 17: 5배 확장 맵 탐험 이벤트 — 화면 밖 이벤트는 그리기 생략(컬링)
+	for ev in exploration_events:
+		var ex := float(ev["x"])
+		if not _is_in_draw_view(ex, 160.0):
+			continue
+		var done := bool(ev.get("completed", false))
+		var kind := str(ev.get("kind", ""))
+		var col_dim := Color(0.52, 0.50, 0.50)
+		if done:
+			draw_rect(Rect2(ex - 16.0, ground_y - 8.0, 32.0, 8.0), col_dim)
+			_draw_nameplate(ex, ground_y - 20.0, "%s (완료)" % str(ev.get("label", "탐험 지점")), Color(0.66, 0.70, 0.66))
+			continue
+		match kind:
+			"jade_chest":
+				var glow := 0.5 + 0.3 * sin(anim_time * 3.0 + ex)
+				draw_circle(Vector2(ex, ground_y - 24.0), 26.0, Color(0.30, 0.95, 0.66, 0.10 * glow))
+				draw_rect(Rect2(ex - 16.0, ground_y - 24.0, 32.0, 18.0), Color(0.46, 0.34, 0.22))
+				draw_rect(Rect2(ex - 16.0, ground_y - 30.0, 32.0, 7.0), Color(0.62, 0.48, 0.30))
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(ex, ground_y - 44.0), Vector2(ex + 6.0, ground_y - 35.0), Vector2(ex, ground_y - 28.0), Vector2(ex - 6.0, ground_y - 35.0),
+				]), Color(0.40, 0.94, 0.70))
+				_draw_nameplate(ex, ground_y - 54.0, str(ev.get("label", "옥 상자")), Color(0.74, 1.0, 0.86))
+			"abandoned_shrine":
+				draw_rect(Rect2(ex - 22.0, ground_y - 36.0, 44.0, 36.0), Color(0.42, 0.38, 0.34))
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(ex - 32.0, ground_y - 36.0), Vector2(ex, ground_y - 62.0), Vector2(ex + 32.0, ground_y - 36.0),
+				]), Color(0.28, 0.24, 0.30))
+				draw_rect(Rect2(ex - 6.0, ground_y - 26.0, 12.0, 18.0), Color(0.22, 0.20, 0.22))
+				_draw_nameplate(ex, ground_y - 70.0, str(ev.get("label", "버려진 신사")), Color(0.92, 0.86, 1.0))
+			"resource_node":
+				draw_rect(Rect2(ex - 18.0, ground_y - 20.0, 14.0, 20.0), Color(0.52, 0.38, 0.22))
+				draw_rect(Rect2(ex + 2.0, ground_y - 16.0, 16.0, 16.0), Color(0.44, 0.32, 0.20))
+				draw_rect(Rect2(ex - 20.0, ground_y - 26.0, 40.0, 6.0), Color(0.60, 0.46, 0.28))
+				_draw_nameplate(ex, ground_y - 36.0, str(ev.get("label", "자원 노드")), Color(0.94, 0.86, 0.68))
+			"npc_help":
+				draw_rect(Rect2(ex - 8.0, ground_y - 34.0, 16.0, 34.0), Color(0.50, 0.54, 0.62))
+				draw_rect(Rect2(ex - 6.0, ground_y - 44.0, 12.0, 10.0), Color(0.90, 0.80, 0.68))
+				draw_rect(Rect2(ex + 10.0, ground_y - 42.0, 3.0, 42.0), Color(0.56, 0.42, 0.24))
+				draw_circle(Vector2(ex - 16.0, ground_y - 40.0 + sin(anim_time * 3.0) * 3.0), 4.0, Color(1.0, 0.92, 0.50))
+				_draw_nameplate(ex, ground_y - 54.0, str(ev.get("label", "도움 필요한 NPC")), Color(1.0, 0.94, 0.76))
+			"peddler_camp":
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(ex - 26.0, ground_y), Vector2(ex, ground_y - 40.0), Vector2(ex + 26.0, ground_y),
+				]), Color(0.60, 0.38, 0.64))
+				draw_rect(Rect2(ex - 3.0, ground_y - 18.0, 6.0, 18.0), Color(0.20, 0.16, 0.22))
+				draw_rect(Rect2(ex + 12.0, ground_y - 16.0, 12.0, 14.0), Color(0.94, 0.78, 0.28))
+				_draw_nameplate(ex, ground_y - 48.0, str(ev.get("label", "보부상 막사")), Color(1.0, 0.84, 1.0))
+			"ambush":
+				var triggered := bool(ev.get("triggered", false))
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(ex - 30.0, ground_y), Vector2(ex - 14.0, ground_y - 28.0), Vector2(ex + 10.0, ground_y - 34.0), Vector2(ex + 30.0, ground_y),
+				]), Color(0.24, 0.20, 0.22))
+				draw_rect(Rect2(ex - 10.0, ground_y - 18.0, 20.0, 18.0), Color(0.08, 0.06, 0.08))
+				if not triggered:
+					var eye := 0.55 + 0.45 * sin(anim_time * 4.0 + ex)
+					draw_rect(Rect2(ex - 6.0, ground_y - 12.0, 3.0, 3.0), Color(1.0, 0.30, 0.22, 0.5 + 0.5 * eye))
+					draw_rect(Rect2(ex + 3.0, ground_y - 12.0, 3.0, 3.0), Color(1.0, 0.30, 0.22, 0.5 + 0.5 * eye))
+				_draw_nameplate(ex, ground_y - 44.0, str(ev.get("label", "매복")), Color(1.0, 0.68, 0.62))
+		if kind != "ambush":
+			_draw_cost_pips(ex, ground_y - 84.0, int(ev.get("coins", 0)), maxi(1, int(ev.get("cost", 0))))
+			var rw := get_exploration_event_reward(ev)
+			var rparts: Array = []
+			if int(rw["coins"]) > 0: rparts.append("엽%d" % int(rw["coins"]))
+			if int(rw["jades"]) > 0: rparts.append("옥%d" % int(rw["jades"]))
+			if int(rw["wood"]) > 0: rparts.append("목%d" % int(rw["wood"]))
+			if int(rw["talisman"]) > 0: rparts.append("부적")
+			_draw_nameplate(ex, ground_y - 102.0, "보상: " + "·".join(PackedStringArray(rparts)), Color(0.96, 0.90, 0.64))

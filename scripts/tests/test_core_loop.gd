@@ -901,7 +901,7 @@ func _init() -> void:
 	_assert(main.world_min_x <= -3000.0 and main.world_max_x >= 3000.0, "S13: Exploration zones extend past ±3000")
 	_assert(main.landmarks.size() == 5 and float(main._get_landmark("ruins")["x"]) < -1500.0 and float(main._get_landmark("beacon")["x"]) > 2000.0, "S13: 5 distant landmarks placed (폐허·약수터·봉화대·등대·보물)")
 	_assert(float(main._get_mount_site_runtime("haetae")["x"]) < -2000.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) > 1500.0, "S13: Mount discovery sites far left/right (해태 -2450 / 청룡 1900)")
-	_assert(main.signposts.size() == 3 and absf(float(main.signposts[0]["x"])) > 1400.0, "S13: Signposts placed mid-way for quick night return (%d개)" % main.signposts.size())
+	_assert(main.signposts.size() >= 3 and absf(float(main.signposts[0]["x"])) > 1400.0, "S13: Signposts placed mid-way for quick night return (%d개)" % main.signposts.size())
 	_assert(main.get_exploration_summary_text().contains("배 수리"), "S13: Exploration HUD summary shows ship/mount progress")
 	main.king_coins = 20
 	_assert(main.switch_mount("haetae") == false and main.haetae_discovered == false, "S13: Haetae cannot be switched before discovery")
@@ -1489,14 +1489,16 @@ func _init() -> void:
 	_assert(shops_all_east and float(main.farm_plots[0]["x"]) < -260.0 and float(main.hidden_tree["x"]) < -800.0, "S14: 좌우 구역 역할 분산 (동쪽 저잣거리 상점 · 서쪽 농경/고목)")
 	_assert(main.towers.size() == 4 and bool(main.towers[2]["field"]) and bool(main.towers[3]["field"]), "S14: 들판 망루 2곳 추가 (총 4개 망루)")
 	_assert(main.hunting_grounds.size() == 2 and main.get_hunting_ground_capacity(0) == 2 and main.get_hunting_ground_capacity(1) == 2, "S14: 들판 사냥터 2곳 (수용 2마리씩)")
-	# 구역 해금: 들판은 본진 2단계
-	_assert(main.is_sector_unlocked_at(float(main.towers[2]["x"])) == false and main.get_sector_name_at(float(main.towers[2]["x"])).contains("본진 2단계"), "S14: 들판 구역은 본진 2단계 전 잠김")
+	# 구역 해금: Sprint 17 자유 탐험 — 본진 1단계에서도 들판 구역 열림 (탐험 잠금 없음)
+	_assert(main.is_sector_unlocked_at(float(main.towers[2]["x"])) == true and not main.get_sector_name_at(float(main.towers[2]["x"])).contains("본진 2단계"), "S14/S17: 자유 탐험 — 본진 1단계에서도 들판 구역 열림")
 	main.king_coins = 10
 	main.king_x = float(main.towers[2]["x"])
+	main.dropped_coins.clear()
 	main.drop_coin()
-	_assert(int(main.towers[2]["tier"]) == 0 and main.king_coins == 10, "S14: 본진 1단계에서는 들판 망루 건설 거부(엽전 환급)")
+	_assert(int(main.towers[2]["coins"]) == 1 and main.king_coins == 9, "S14/S17: 본진 1단계에서도 들판 망루 건설 착수 (구역 잠금 없음)")
+	main.towers[2]["coins"] = 0
 	main.town_center["tier"] = 2
-	_assert(main.is_sector_unlocked_at(float(main.towers[2]["x"])) == true, "S14: 본진 2단계에서 들판 구역 해금")
+	_assert(main.is_sector_unlocked_at(float(main.towers[2]["x"])) == true, "S14: 본진 2단계에서도 들판 구역 열림")
 	# 들판 망루: 사냥 효율/활잡이 사거리 보상
 	main.king_coins = 10
 	main.king_x = float(main.towers[2]["x"])
@@ -1841,26 +1843,26 @@ func _init() -> void:
 	var sec_names: Array = []
 	for sc15 in secs15:
 		sec_names.append(str(sc15["name"]))
-	_assert(secs15.size() == 7 and sec_names.has("중심 마을") and sec_names.has("서쪽 내곽") and sec_names.has("서쪽 외곽 숲") and sec_names.has("서쪽 먼 유적") and sec_names.has("동쪽 먼 유적"), "S15: 4단계 구역(중심 마을→내곽→외곽 숲→먼 유적·귀문, 좌우 7구역)")
-	# 구역 단계 해금 + 이동 제한
+	_assert(secs15.size() == 13 and sec_names.has("중심 마을") and sec_names.has("서쪽 내곽") and sec_names.has("서쪽 외곽 숲") and sec_names.has("서쪽 먼 유적") and sec_names.has("동쪽 먼 유적") and sec_names.has("서쪽 변경") and sec_names.has("서쪽 끝자락") and sec_names.has("동쪽 끝자락"), "S15/S17: 4단계 구역 + 5배 확장 외곽 3단계(서·동 변경·황무지·끝자락) = 13구역")
+	# Sprint 17: 자유 탐험 — 초반부터 맵 끝까지 막지 짓는다 (위험은 밤 귀환 시간)
 	main.town_center["tier"] = 1
-	_assert(main.is_sector_unlocked_at(-2070.0) == false and main.is_sector_unlocked_at(2990.0) == false and main.is_sector_unlocked_at(0.0) == true, "S15: 본진 1단계 = 중심 마을만 열림 (내곽·저잣거리 잠김)")
+	_assert(main.is_sector_unlocked_at(-2070.0) == true and main.is_sector_unlocked_at(2990.0) == true and main.is_sector_unlocked_at(0.0) == true and main.is_sector_unlocked_at(-30000.0) == true, "S17: 본진 1단계에서도 5배 맵 전 구역 열림 (탐험 잠금 없음)")
 	var rng15_1: Vector2 = main.get_unlocked_x_range()
 	main.king_x = 2500.0
 	main.move_input_override = 1.0
 	for _i in range(20):
 		main.step_simulation(0.1)
 	main.move_input_override = 0.0
-	_assert(rng15_1.y > 2500.0 and main.king_x <= rng15_1.y - 39.0, "S15: 잠긴 구역 경계에서 세자 이동이 막힘 (x=%.0f, 경계 %.0f)" % [main.king_x, rng15_1.y])
+	_assert(is_equal_approx(rng15_1.x, main.world_min_x) and is_equal_approx(rng15_1.y, main.world_max_x) and main.king_x > 2800.0, "S17: 탐험 범위 = 월드 끝까지(%.0f~%.0f) · 경계에 막히지 않고 이동 (x=%.0f)" % [rng15_1.x, rng15_1.y, main.king_x])
 	main.town_center["tier"] = 2
-	_assert(main.is_sector_unlocked_at(-2070.0) == true and main.is_sector_unlocked_at(2990.0) == true and main.is_sector_unlocked_at(-4710.0) == false, "S15: 본진 2단계 = 내곽·외곽 숲 해금, 먼 유적은 잠김")
+	_assert(main.is_sector_unlocked_at(-2070.0) == true and main.is_sector_unlocked_at(2990.0) == true and main.is_sector_unlocked_at(-4710.0) == true, "S17: 본진 2단계 — 먼 유적 너머도 그대로 자유 탐험")
 	main.town_center["tier"] = 3
-	_assert(main.is_sector_unlocked_at(-4710.0) == true and main.is_sector_unlocked_at(6420.0) == true and is_equal_approx(main.get_unlocked_x_range().y, main.world_max_x), "S15: 본진 3단계 = 먼 유적·귀문까지 전 구역 해금")
+	_assert(main.is_sector_unlocked_at(-4710.0) == true and main.is_sector_unlocked_at(6420.0) == true and is_equal_approx(main.get_unlocked_x_range().y, main.world_max_x) and is_equal_approx(main.get_unlocked_x_range().x, main.world_min_x), "S17: 본진 3단계 = 맵 끝까지 전 구역 해금")
 	# 먼 구역 POI 분산
 	_assert(main.jade_chests.size() == 6 and main.jade_chests[0]["x"] < -5000.0 and main.jade_chests[5]["x"] > 5000.0, "S15: 보석 상자 6곳이 먼 유적(좌 -5860~-5400 / 우 4830~5290)에 분산")
 	_assert(not main.quarry.is_empty() and main.quarry["x"] < -3500.0 and not main.hermit.is_empty() and main.hermit["x"] < -4500.0, "S15: 채석장(외곽 서쪽) · 은둔자 장수(먼 유적) 배치")
 	_assert(main.stone_statues.size() == 2 and main.stone_statues[0]["x"] < -3000.0 and main.stone_statues[1]["x"] > 4000.0, "S15: 석상 2곳(호위 -3450 / 풍요 4600) 배치")
-	_assert(float(main.companion_site["x"]) < -4500.0 and float(main._get_landmark("treasure")["x"]) > 6000.0 and main.signposts.size() == 3, "S15: 삽살개·보물·이정표(3곳) 먼 구역 배치")
+	_assert(float(main.companion_site["x"]) < -4500.0 and float(main._get_landmark("treasure")["x"]) > 6000.0 and main.signposts.size() >= 3, "S15: 삽살개·보물·이정표(%d곳) 먼 구역 배치" % main.signposts.size())
 	_assert(float(main._get_mount_site_runtime("haetae")["x"]) < -4500.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) > 5000.0, "S15: 탈것 발견 지대(해태 -4940 / 청룡 5520) 먼 구역")
 
 	# --- 15-2. 옥(보석): 보석 상자 유한 획득·자동 저장·재획득 불가 ---
@@ -2193,7 +2195,11 @@ func _init() -> void:
 		sector_counts16[zname16] = int(sector_counts16.get(zname16, 0)) + 1
 	var min_sec16 := 999
 	var sec_parts16: Array = []
+	var core_secs16 := 0
 	for sc16 in sectors16:
+		if absf(float(sc16["x_min"])) > 6500.0 or absf(float(sc16["x_max"])) > 6500.0:
+			continue
+		core_secs16 += 1
 		var c16 := int(sector_counts16.get(str(sc16["name"]), 0))
 		min_sec16 = mini(min_sec16, c16)
 		sec_parts16.append("%s %d" % [str(sc16["name"]), c16])
@@ -2234,7 +2240,7 @@ func _init() -> void:
 		else:
 			forest_tree_n16 += 1
 	_assert(main.trees.size() == 40 and forest_tree_n16 == 24 and dispersed_n16 == 16, "S16: 벌목 가능 나무 %d그루 (숲 군락 %d + 전 구간 분산 %d)" % [main.trees.size(), forest_tree_n16, dispersed_n16])
-	_assert(min_sec16 >= 1 and sec_parts16.size() == 7, "S16: 맵 7구역 전부에 나무 분산 (최소 %d그루/구역 — %s)" % [min_sec16, " · ".join(PackedStringArray(sec_parts16))])
+	_assert(min_sec16 >= 1 and core_secs16 == 7, "S16: 핵심 7구역 전부에 나무 분산 (최소 %d그루/구역 — %s)" % [min_sec16, " · ".join(PackedStringArray(sec_parts16))])
 	_assert(gw_l16 and gw_r16, "S16: 동·서 귀문 접근로(±150px)에 나무 배치 (좌 %.0f / 우 %.0f)" % [float(main.portals[0]["x"]), float(main.portals[1]["x"])])
 	_assert(min_poi_d16 >= 100.0 and in_world16, "S16: 모든 나무가 건물·POI와 %.0fpx 이상 간격(%s) · 월드 -6500~+6500 안" % [min_poi_d16, min_poi_pair16])
 	_assert(min_tree_d16 >= 100.0, "S16: 서로 다른 군락·분산 나무 최소 간격 %.0fpx (≥100px)" % min_tree_d16)
@@ -2348,6 +2354,434 @@ func _init() -> void:
 	lf5.store_string(JSON.stringify(legacy5))
 	lf5.close()
 	_assert(main.load_game() == true and int(main.forests[0]["trees_left"]) == 5 and bool(main.trees[4]["alive"]) and not bool(main.trees[5]["alive"]) and bool(_tree_by_id(main, disp1_id).get("alive", false)), "S16: 구버전 v5 세이브 호환 — trees_state 없이 숲 trees_left에서 나무 상태 동기화")
+
+	# ======================================================================
+	# [Sprint 17] 모닥불 사냥감 · 2단계 귀문(작은 귀문→큰 귀문) · 5배 맵 확장 + 탐험 이벤트
+	# ======================================================================
+
+	# --- 17-1. 모닥불 근처 사냥감: 설정·초기 출현·상한·리스폰·도망·밤 방어 우선·수입 ---
+	main.restart_game()
+	var cf17: Dictionary = main.campfire_wildlife_cfg
+	_assert(is_equal_approx(float(cf17.get("x", -1.0)), 0.0) and is_equal_approx(float(cf17.get("radius", 0.0)), 380.0) and int(cf17.get("max_alive", 0)) == 2 and is_equal_approx(float(cf17.get("respawn_sec", 0.0)), 30.0) and is_equal_approx(float(cf17.get("flee_radius", 0.0)), 160.0), "S17: 모닥불 사냥감 설정 (반경 380 · 상한 2 · 리스폰 30초 · 도망 반경 160)")
+	var cf_init17: int = main.get_campfire_wildlife_count()
+	var cf_inzone17 := true
+	for w17a in main.wildlife:
+		if str(w17a.get("zone", "")) == "campfire" and absf(float(w17a["x"]) - 0.0) > 380.0:
+			cf_inzone17 = false
+	_assert(cf_init17 == 2 and cf_inzone17 and main.wildlife.size() >= 6, "S17: 시작 시 모닥불 근처 사냥감 %d마리 (기존 사냥터 4마리 유지 · 총 %d마리)" % [cf_init17, main.wildlife.size()])
+	# 동시 개체 수 상한
+	main._spawn_campfire_wildlife()
+	main._spawn_campfire_wildlife()
+	main.units.clear()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 200.0
+	main.step_simulation(0.1)
+	_assert(main.get_campfire_wildlife_count() == 2, "S17: 상한 초과 모닥불 사냥감은 즉시 정리 (4→%d, 상한 2)" % main.get_campfire_wildlife_count())
+	# 리스폰: 상한까지 차례로, 상한에서 멈춤
+	main.restart_game()
+	for ri17 in range(main.wildlife.size() - 1, -1, -1):
+		if str(main.wildlife[ri17].get("zone", "")) == "campfire":
+			main.wildlife.remove_at(ri17)
+	main.units.clear()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 200.0
+	main.campfire_wildlife_timer = 0.2
+	main.step_simulation(0.3)
+	var cf_after1_17: int = main.get_campfire_wildlife_count()
+	main.campfire_wildlife_timer = 0.1
+	main.step_simulation(0.2)
+	var cf_after2_17: int = main.get_campfire_wildlife_count()
+	main.campfire_wildlife_timer = 0.1
+	main.step_simulation(0.5)
+	_assert(cf_after1_17 == 1 and cf_after2_17 == 2 and main.get_campfire_wildlife_count() == 2, "S17: 모닥불 사냥감 일정 간격 리스폰 (0→1→2) 후 상한 2에서 멈춤")
+	_assert(is_equal_approx(main.get_campfire_respawn_interval(), 30.0) and main.get_archer_hunt_search_range(850.0) >= 1250.0, "S17: 모닥불 리스폰 30초 · 활잡이 탐색 범위에 모닥불 포함 (%.0f)" % main.get_archer_hunt_search_range(850.0))
+	main.day = 13
+	_assert(is_equal_approx(main.get_campfire_respawn_interval(), 37.5), "S17: 겨울 모닥불 리스폰 x1.25 (37.5초)")
+	main.day = 1
+	# 도망 움직임
+	main.restart_game()
+	main.wildlife.clear()
+	main.units.clear()
+	main.king_x = 0.0
+	main._spawn_wildlife("rabbit", 150.0)
+	main.wildlife[0]["zone"] = "campfire"
+	var flee_start17: float = float(main.wildlife[0]["x"])
+	main.step_simulation(0.2)
+	var flee_moved17: float = float(main.wildlife[0]["x"]) - flee_start17
+	var flee_timer17: float = float(main.wildlife[0].get("flee_timer", 0.0))
+	_assert(flee_moved17 > 10.0 and flee_timer17 > 0.0, "S17: 세자가 다가가면 사냥감이 반대 방향으로 도망 (0.2초 +%.1fpx > 정상 6.8px · flee_timer %.2f)" % [flee_moved17, flee_timer17])
+	main.king_x = -3000.0
+	main.step_simulation(1.6)
+	var flee_after_x17: float = float(main.wildlife[0]["x"])
+	main.step_simulation(0.2)
+	var wander_moved17: float = absf(float(main.wildlife[0]["x"]) - flee_after_x17)
+	_assert(float(main.wildlife[0].get("flee_timer", 0.0)) <= 0.0 and wander_moved17 < 9.0, "S17: 도망 시간이 지나면 평소 배회 속도로 복귀 (0.2초 %.1fpx < 9)" % wander_moved17)
+	# 밤에는 활잡이가 방어 위치 우선 — 사냥감을 쳇지 않는다
+	main.restart_game()
+	main.dokkaebis.clear()
+	main.wildlife.clear()
+	main.units.clear()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.night_dokkaebi_spawned = 0
+	main.king_x = 0.0
+	main._spawn_unit(main.Job.ARCHER, -600.0)
+	main._spawn_unit(main.Job.ARCHER, 600.0)
+	main._spawn_wildlife("rabbit", -420.0)
+	main.wildlife[0]["zone"] = "campfire"
+	var rabbit_hp17: float = float(main.wildlife[0]["hp"])
+	main.step_simulation(0.5)
+	var arch_x17: float = float(main.units[0]["x"])
+	_assert(not main.is_archer_hunting_allowed() and arch_x17 < -630.0 and is_equal_approx(float(main.wildlife[0]["hp"]), rabbit_hp17), "S17: 밤에는 활잡이 사냥 금지 — 사냥감을 쳇지 않고 방어 위치로 이동 (x %.0f→%.0f)" % [-600.0, arch_x17])
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = -900.0
+	main.dokkaebis[0]["hp"] = 10.0
+	main.dokkaebis[0]["max_hp"] = 10.0
+	for _i17n in range(16):
+		main.step_simulation(0.1)
+	_assert(float(main.dokkaebis[0]["hp"]) < 10.0 and is_equal_approx(float(main.wildlife[0]["hp"]), rabbit_hp17), "S17: 밤 활잡이 방어 우선 — 사거리 안 도깨비를 사격(HP %.1f→%.1f)하고 사냥감은 그대로" % [10.0, float(main.dokkaebis[0]["hp"])])
+	# 수입: 모닥불 사냥감 분당 기대 엽전 <= 농경 1칸 수입 (과하지 않음)
+	main.restart_game()
+	var cf_income17: float = main.get_campfire_expected_coins_per_min()
+	var farm_per_plot17: float = 60.0 / float(main.balance.get_value("units", "farmer_interval_sec", 20.0)) * float(main.balance.get_value("units", "farmer_income", 1))
+	_assert(cf_income17 > 0.0 and absf(cf_income17 - 3.0) < 0.01 and cf_income17 <= farm_per_plot17 + 0.01 and cf_income17 < farm_per_plot17 * 2.0, "S17: 모닥불 사냥감 최대 기대 수입 %.1f엽전/분 <= 농경 1칸 %.1f엽전/분 (2칸 합계 %.1f 미만 — 농장 대체 안 함)" % [cf_income17, farm_per_plot17, farm_per_plot17 * 2.0])
+
+	# --- 17-2. 2단계 귀문: 위치·체력·수비 도깨비·낮 공격·파괴 보상·활성화 시점·동시 스폰·안내 ---
+	main.restart_game()
+	var sg_l17: Dictionary = main.small_gates[0]
+	var sg_r17: Dictionary = main.small_gates[1]
+	_assert(main.small_gates.size() == 2 and int(sg_l17["side"]) == -1 and int(sg_r17["side"]) == 1 and is_equal_approx(float(sg_l17["x"]), -3160.0) and is_equal_approx(float(sg_r17["x"]), 3220.0), "S17: 작은 귀문 2곳 (서 -3160 / 동 +3220) 배치")
+	_assert(is_equal_approx(float(sg_l17["x"]), (main.left_portal_x + float(main.town_center["x"])) * 0.5) and is_equal_approx(float(sg_r17["x"]), (main.right_portal_x + float(main.town_center["x"])) * 0.5), "S17: 작은 귀문은 기존 큰 귀문과 본진의 정확한 중간 지점 (좌·우 동일 구조)")
+	_assert(is_equal_approx(float(sg_l17["max_hp"]), 30.0) and is_equal_approx(float(sg_r17["max_hp"]), 30.0) and not bool(sg_l17["destroyed"]) and not bool(sg_r17["destroyed"]), "S17: 작은 귀문 체력 30 (큰 귀문 60의 x0.5) · 초기 생존")
+	# 수비 도깨비
+	main.dokkaebis.clear()
+	main._ensure_small_gate_guards()
+	var guard_cnt17 := 0
+	var guard_ok17 := true
+	for e17g in main.dokkaebis:
+		if str(e17g.get("role", "")) == "gate_guard":
+			guard_cnt17 += 1
+			if not (int(e17g.get("gate_guard_side", 0)) == -1 or int(e17g.get("gate_guard_side", 0)) == 1) or float(e17g["hp"]) > 2.5:
+				guard_ok17 = false
+	main._ensure_small_gate_guards()
+	_assert(guard_cnt17 == 4 and guard_ok17 and main.dokkaebis.size() == 4, "S17: 작은 귀문마다 수비 도깨비 2마리(총 4) · 체력 x0.8 · 중복 소환 없음")
+	# 활성화 시점: 첫 붉은 달(5일차 밤) 다음 날 밤 = 6일차 밤부터
+	_assert(main.get_big_gate_activation_day() == 6 and main.is_big_gate_active(5) == false and main.is_big_gate_active(6) == true, "S17: 큰 귀문 활성화 시점 = 첫 붉은 달(5일차) 다음 날인 6일차 밤부터")
+	# 활성화 전에는 작은 귀문에서 스폰
+	main.dokkaebis.clear()
+	main.day = 1
+	main._spawn_dokkaebi(-1, "normal")
+	var e17l: Dictionary = main.dokkaebis[0]
+	main._spawn_dokkaebi(1, "normal")
+	var e17r: Dictionary = main.dokkaebis[1]
+	_assert(str(e17l.get("from_gate", "")) == "small" and is_equal_approx(float(e17l["x"]), float(sg_l17["x"])) and str(e17r.get("from_gate", "")) == "small" and is_equal_approx(float(e17r["x"]), float(sg_r17["x"])), "S17: 초반(큰 귀문 비활성) 도깨비는 양쪽 모두 가까운 작은 귀문에서 출현 (좌 %.0f / 우 %.0f)" % [float(e17l["x"]), float(e17r["x"])])
+	# 초반 압박 완화: 큰 귀문 비활성 구간에는 특수 개체(어보도둑·거대·날도깨비)만 먼 큰 귀문에서
+	main.dokkaebis.clear()
+	main.day = 4
+	main._spawn_dokkaebi(-1, "thief")
+	var e17th: Dictionary = main.dokkaebis[0]
+	main._spawn_dokkaebi(-1, "brute")
+	var e17br: Dictionary = main.dokkaebis[1]
+	_assert(str(e17th.get("from_gate", "")) == "big" and is_equal_approx(float(e17th["x"]), main.left_portal_x) and str(e17br.get("from_gate", "")) == "big", "S17: 초반(1~5일차) 특수 개체(어보도둑·거대·날도깨비)는 먼 큰 귀문에서 출현 — 초반 압박 완화")
+	main.day = 1
+	# 작은 귀문을 부수지 못한 채 큰 귀문 활성화 → 두 귀문에서 동시 스폰
+	main.day = 6
+	main.gate_spawn_toggle = {-1: 0, 1: 0}
+	main.dokkaebis.clear()
+	var gates_l17: Array = []
+	for _k17 in range(2):
+		main._spawn_dokkaebi(-1, "normal")
+		gates_l17.append(str(main.dokkaebis[main.dokkaebis.size() - 1].get("from_gate", "")))
+	var x_l_small17 := false
+	var x_l_big17 := false
+	for e17b in main.dokkaebis:
+		if is_equal_approx(float(e17b["x"]), float(sg_l17["x"])):
+			x_l_small17 = true
+		if is_equal_approx(float(e17b["x"]), main.left_portal_x):
+			x_l_big17 = true
+	_assert(gates_l17.has("small") and gates_l17.has("big") and x_l_small17 and x_l_big17, "S17: 6일차 밤 큰 귀문 활성화 — 작은 귀문 미파괴 시 두 귀문에서 동시 스폰 (%s)" % str(gates_l17))
+	# 활성화 후 작은 귀문을 부쉈으면 큰 귀문에서만
+	main.day = 2
+	main.damage_small_gate(0, 999.0)
+	main.day = 6
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(-1, "normal")
+	main._spawn_dokkaebi(-1, "normal")
+	var only_big17 := true
+	for e17c in main.dokkaebis:
+		if str(e17c.get("from_gate", "")) != "big" or not is_equal_approx(float(e17c["x"]), main.left_portal_x):
+			only_big17 = false
+	_assert(only_big17 and main.dokkaebis.size() == 2, "S17: 작은 귀문 파괴 후 큰 귀문 활성화 — 그 방향은 큰 귀문에서만 스폰 (압박 감소)")
+	# 활성화 전이라도 작은 귀문을 부쉈으면 큰 귀문(먼 곳)에서
+	main.day = 2
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(-1, "normal")
+	_assert(str(main.dokkaebis[0].get("from_gate", "")) == "big" and is_equal_approx(float(main.dokkaebis[0]["x"]), main.left_portal_x), "S17: 활성화 전 작은 귀문 파괴 → 그 방향은 먼 큰 귀문에서 늦게 도착")
+	# 낮에만 공격 가능 + 파괴 보상 + 수비 도깨비 제거
+	main.restart_game()
+	main.dokkaebis.clear()
+	main._ensure_small_gate_guards()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	var hp_before17: float = float(main.small_gates[0]["hp"])
+	_assert(main.damage_small_gate(0, 999.0) == false and is_equal_approx(float(main.small_gates[0]["hp"]), hp_before17) and main.command_squad_attack_small_gate(-1) == false, "S17: 밤에는 작은 귀문 공격 불가 (체력 유지 %.0f · 분대 명령 거부)" % hp_before17)
+	main.restart_game()
+	main.dokkaebis.clear()
+	main._ensure_small_gate_guards()
+	main.units.clear()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 120.0
+	main.king_x = 0.0
+	main.king_coins = 5
+	main.king_jades = 0
+	main.vault_jades = 0
+	_assert(main.command_squad_attack_small_gate(-1) == false, "S17: 무관이 없으면 작은 귀문 공략 불가")
+	main._spawn_unit(main.Job.OFFICER, float(main.small_gates[0]["x"]) + 100.0)
+	var cmd_ok17: bool = main.command_squad_attack_small_gate(-1)
+	var sg_elapsed17 := 0.0
+	for _i17 in range(250):
+		if bool(main.small_gates[0]["destroyed"]):
+			break
+		main.step_simulation(0.1)
+		sg_elapsed17 += 0.1
+	var guards_left17 := 0
+	for e17d in main.dokkaebis:
+		if int(e17d.get("gate_guard_side", 0)) == -1:
+			guards_left17 += 1
+	_assert(cmd_ok17 and bool(main.small_gates[0]["destroyed"]) and main.is_victory == false and main.squad_order_active == false, "S17: 낮에 무관 분대가 %.1f초 만에 작은 귀문 파괴 (큰 귀문 승리 조건은 유지)" % sg_elapsed17)
+	_assert(main.king_coins == 11 and main.get_total_jades() == 1 and main.autosave_events.has("small_gate_destroyed_small_gate_L") and guards_left17 == 0, "S17: 작은 귀문 파괴 보상 엽전 +6·옥 +1 · 수비 도깨비 제거 · 자동 저장")
+	# 유저 모드 안내 (활성화 시점·미션 기한)
+	main.restart_game()
+	var gm17: String = main.get_gate_mission_text()
+	var sg_guide17: String = main.user_mode_text(main.get_small_gate_guide_text(main.small_gates[0]))
+	_assert(gm17.contains("작은 귀문") and gm17.contains("6일차") and not gm17.contains("px") and not gm17.contains("x="), "S17: 유저 모드 귀문 안내 — 작은 귀문 미션 기한(6일차 밤)을 막힘 없이 표시")
+	_assert(sg_guide17.contains("미션 기한") and sg_guide17.contains("6일차") and sg_guide17.contains("체력 30/30") and not sg_guide17.contains("px") and main.get_user_exploration_text().contains("작은 귀문"), "S17: 작은 귀문 근접 안내·탐험 요약에 기한·체력·보상 표시 (px 없음)")
+	main.day = 6
+	_assert(main.get_gate_mission_text().contains("큰 귀문 활성화"), "S17: 6일차에는 큰 귀문 활성화 안내로 전환")
+	# 큰 귀문 승리 조건 유지 / 세이브왕복
+	main.restart_game()
+	main.damage_small_gate(0, 999.0)
+	main.damage_portal(0, 999.0)
+	main.damage_portal(1, 999.0)
+	var victory17: bool = main.is_victory
+	main.restart_game()
+	main.damage_small_gate(1, 999.0)
+	var ev_done17: Dictionary = {}
+	for ev17a in main.exploration_events:
+		if str(ev17a["kind"]) == "jade_chest":
+			ev_done17 = ev17a
+			break
+	main.king_x = float(ev_done17["x"])
+	main.king_coins = 10
+	main.king_jades = 0
+	main.dropped_coins.clear()
+	main.drop_coin()
+	main.drop_coin()
+	main._autosave("s17_roundtrip")
+	main.restart_game()
+	var fresh_sg17: bool = not bool(main.small_gates[1]["destroyed"])
+	var fresh_ev17: Dictionary = main.get_exploration_event_by_id(str(ev_done17["id"]))
+	var fresh17: bool = fresh_sg17 and not bool(fresh_ev17.get("completed", true))
+	var loaded17: bool = main.load_game()
+	var ev_l17: Dictionary = main.get_exploration_event_by_id(str(ev_done17["id"]))
+	_assert(victory17 and fresh17 and loaded17 and bool(main.small_gates[1]["destroyed"]) and bool(ev_l17.get("completed", false)), "S17: 승리는 큰 귀문 2곳 파괴 시 · 작은 귀문 파괴와 탐험 이벤트 완료 세이브 복원")
+	var legacy6: Dictionary = main._serialize_state()
+	legacy6.erase("small_gates")
+	legacy6.erase("exploration_events")
+	legacy6["version"] = 6
+	var lf6 := FileAccess.open("user://save.json", FileAccess.WRITE)
+	lf6.store_string(JSON.stringify(legacy6))
+	lf6.close()
+	_assert(main.load_game() == true and not bool(main.small_gates[1]["destroyed"]) and not bool(main.get_exploration_event_by_id(str(ev_done17["id"]))["completed"]) and main.exploration_events.size() == 47, "S17: 구버전 v6 세이브 호환 — 작은 귀문·탐험 이벤트는 안전 기본값 (47개)")
+
+	# --- 17-3. 맵 약 5배 확장 · 자유 탐험 · 탐험 이벤트 밀도/거리 비례 보상 · 겹침/간격 · 컬링 · 귀환 동선 ---
+	main.restart_game()
+	var w17: float = main.world_max_x - main.world_min_x
+	_assert(is_equal_approx(main.world_min_x, -32500.0) and is_equal_approx(main.world_max_x, 32500.0) and is_equal_approx(w17, 13000.0 * 5.0), "S17: 맵 가로 폭 %.0fpx (-32500~+32500) = 기존 13,000px의 정확히 5배" % w17)
+	_assert(main.is_sector_unlocked_at(-32000.0) and main.is_sector_unlocked_at(32000.0) and main.is_sector_unlocked_at(0.0), "S17: 초반부터 맵 끝까지 탐험 가능 (구역 잠금 없음)")
+	main.king_x = 30500.0
+	main.move_input_override = 1.0
+	for _i17b in range(20):
+		main.step_simulation(0.1)
+	main.move_input_override = 0.0
+	_assert(main.king_x > 30800.0, "S17: 먼 끝자락에서도 이동이 막히지 않음 (x %.0f→%.0f)" % [30500.0, main.king_x])
+	# 탐험 이벤트 분포·밀도·간격
+	var kinds17: Dictionary = {}
+	var band_cnt17: Dictionary = {}
+	for ev17b in main.exploration_events:
+		kinds17[str(ev17b["kind"])] = int(kinds17.get(str(ev17b["kind"]), 0)) + 1
+		var ab17 := absf(float(ev17b["x"]))
+		var bd17 := clampi(int((ab17 - 6500.0) / 6500.0), 0, 3)
+		var key17 := "%s_%d" % ["W" if float(ev17b["x"]) < 0.0 else "E", bd17]
+		band_cnt17[key17] = int(band_cnt17.get(key17, 0)) + 1
+	_assert(main.exploration_events.size() == 47 and kinds17.has("jade_chest") and kinds17.has("abandoned_shrine") and kinds17.has("resource_node") and kinds17.has("npc_help") and kinds17.has("peddler_camp") and kinds17.has("ambush"), "S17: 확장 맵 탐험 이벤트 47곳 — 옥 상자·신사/유적·자원 노드·NPC·보부상·매복 6종 혼합 (%s)" % str(kinds17))
+	var min_band17 := 99
+	for side17 in ["W", "E"]:
+		for bd17b in range(4):
+			min_band17 = mini(min_band17, int(band_cnt17.get("%s_%d" % [side17, bd17b], 0)))
+	_assert(min_band17 >= 5, "S17: 외곽 4구간×양쪽 모든 구간에 탐험 이벤트 5곳 이상 (최소 %d곳)" % min_band17)
+	# 외곽 POI 최대 공백 (이벤트+이정표+기력 회복 지점)
+	var max_gap17 := 0.0
+	var max_gap_who17 := ""
+	for side17b in [-1.0, 1.0]:
+		var ox17: Array = []
+		for ev17c in main.exploration_events:
+			if signf(float(ev17c["x"])) == side17b and absf(float(ev17c["x"])) >= 6500.0:
+				ox17.append(float(ev17c["x"]))
+		for sp17 in main.signposts:
+			if signf(float(sp17["x"])) == side17b and absf(float(sp17["x"])) >= 6500.0:
+				ox17.append(float(sp17["x"]))
+		for st17 in main.stamina_spots:
+			if signf(float(st17["x"])) == side17b and absf(float(st17["x"])) >= 6500.0:
+				ox17.append(float(st17["x"]))
+		ox17.sort()
+		for i17 in range(1, ox17.size()):
+			var g17 := float(ox17[i17]) - float(ox17[i17 - 1])
+			if g17 > max_gap17:
+				max_gap17 = g17
+				max_gap_who17 = "%.0f→%.0f" % [float(ox17[i17 - 1]), float(ox17[i17])]
+	_assert(max_gap17 <= 1400.0, "S17: 외곽 빈 구간 최대 %.0fpx (%s) — 중간 경로마다 이벤트 배치 (≤1400px)" % [max_gap17, max_gap_who17])
+	# 거리 비례 보상
+	var m_near17: float = main.get_exploration_reward_mult(-7000.0)
+	var m_far17: float = main.get_exploration_reward_mult(-32000.0)
+	var jc_near17: Dictionary = {}
+	var jc_far17: Dictionary = {}
+	for ev17d in main.exploration_events:
+		if str(ev17d["kind"]) != "jade_chest":
+			continue
+		if jc_near17.is_empty() or absf(float(ev17d["x"])) < absf(float(jc_near17["x"])):
+			jc_near17 = ev17d
+		if jc_far17.is_empty() or absf(float(ev17d["x"])) > absf(float(jc_far17["x"])):
+			jc_far17 = ev17d
+	var shrine_full17: Dictionary = {}
+	var shrine_near17: Dictionary = {}
+	for ev17e in main.exploration_events:
+		if str(ev17e["kind"]) != "abandoned_shrine":
+			continue
+		if shrine_near17.is_empty() or absf(float(ev17e["x"])) < absf(float(shrine_near17["x"])):
+			shrine_near17 = ev17e
+		if shrine_full17.is_empty() or absf(float(ev17e["x"])) > absf(float(shrine_full17["x"])):
+			shrine_full17 = ev17e
+	var rw_jc_near17: Dictionary = main.get_exploration_event_reward(jc_near17)
+	var rw_jc_far17: Dictionary = main.get_exploration_event_reward(jc_far17)
+	var rw_sh_near17: Dictionary = main.get_exploration_event_reward(shrine_near17)
+	var rw_sh_far17: Dictionary = main.get_exploration_event_reward(shrine_full17)
+	_assert(m_far17 > m_near17 + 0.5 and int(rw_jc_far17["jades"]) > int(rw_jc_near17["jades"]) and int(rw_sh_far17["coins"]) > int(rw_sh_near17["coins"]) and int(rw_sh_far17["talisman"]) == 1 and int(rw_sh_near17["talisman"]) == 0, "S17: 거리 비례 보상 (배수 %.2f→%.2f · 옥 상자 옥 %d→%d · 신사 엽전 %d→%d +깊은 곳 부적)" % [m_near17, m_far17, int(rw_jc_near17["jades"]), int(rw_jc_far17["jades"]), int(rw_sh_near17["coins"]), int(rw_sh_far17["coins"])])
+	# 최소 간격·겹침 검사 (작은 귀문 + 모든 탐험 이벤트 포함한 전체 POI)
+	var pts17: Array = main.get_layout_points()
+	pts17.sort_custom(func(a, b): return float(a["x"]) < float(b["x"]))
+	var min_gap17 := INF
+	for i17b in range(1, pts17.size()):
+		min_gap17 = minf(min_gap17, float(pts17[i17b]["x"]) - float(pts17[i17b - 1]["x"]))
+	var ev_spacing_ok17 := true
+	for ev17f in main.exploration_events:
+		if absf(float(ev17f["x"])) < 6500.0 or absf(float(ev17f["x"])) > 32500.0:
+			ev_spacing_ok17 = false
+		for pp17 in pts17:
+			if str(pp17["name"]) == str(ev17f["id"]):
+				continue
+			if absf(float(pp17["x"]) - float(ev17f["x"])) < 200.0:
+				ev_spacing_ok17 = false
+	_assert(pts17.size() == 117 and min_gap17 >= 200.0 and ev_spacing_ok17, "S17: 건물·POI·작은 귀문·이벤트 %d곳 최소 간격 %.0fpx (≥200) · 이벤트 47곳 모두 월드 안·겹침 없음" % [pts17.size(), min_gap17])
+	# 이벤트 완료 동작: 옥 상자(엽전 투입 → 옥 획득), 자원 노드(목재), 신사(깊은 곳 부적)
+	main.restart_game()
+	main.king_coins = 10
+	main.king_jades = 0
+	main.vault_jades = 0
+	var jc_live17: Dictionary = main.get_exploration_event_by_id(str(jc_near17["id"]))
+	main.king_x = float(jc_live17["x"])
+	main.dropped_coins.clear()
+	main.drop_coin()
+	var jc_partial17: bool = bool(jc_live17["completed"]) == false and int(jc_live17["coins"]) == 1
+	main.drop_coin()
+	_assert(jc_partial17 and bool(jc_live17["completed"]) and main.get_total_jades() == int(rw_jc_near17["jades"]) and main.autosave_events.has("explore_" + str(jc_live17["id"])), "S17: 탐험 옥 상자 — 2엽전 투입 후 개방, 옥 +%d · 자동 저장" % int(rw_jc_near17["jades"]))
+	var jades_after17: int = main.get_total_jades()
+	main.king_coins = 10
+	main.dropped_coins.clear()
+	main.drop_coin()
+	_assert(main.get_total_jades() == jades_after17, "S17: 완료한 탐험 이벤트는 재보상 없음")
+	main.restart_game()
+	var res_ev17: Dictionary = {}
+	for ev17g in main.exploration_events:
+		if str(ev17g["kind"]) == "resource_node":
+			res_ev17 = ev17g
+			break
+	var rw_res17: Dictionary = main.get_exploration_event_reward(res_ev17)
+	main.wood_stock = 0
+	main.king_coins = 10
+	main.king_x = float(res_ev17["x"])
+	main.dropped_coins.clear()
+	main.drop_coin()
+	main.drop_coin()
+	_assert(bool(res_ev17["completed"]) and main.wood_stock == int(rw_res17["wood"]) and int(rw_res17["wood"]) >= 2, "S17: 자원 노드 완료 — 목재 +%d (거리 비례) " % int(rw_res17["wood"]))
+	main.restart_game()
+	main.has_protection_talisman = false
+	main.king_coins = 10
+	var shrine_live17: Dictionary = main.get_exploration_event_by_id(str(shrine_full17["id"]))
+	main.king_x = float(shrine_live17["x"])
+	main.dropped_coins.clear()
+	for _i17c in range(int(shrine_live17["cost"])):
+		main.drop_coin()
+	_assert(bool(shrine_live17["completed"]) and main.has_protection_talisman == true, "S17: 깊은 곳 버려진 신사 완료 — 보호 부적 1장 획득")
+	# 매복 이벤트: 접근 시 도깨비 출현 → 전멸 시 보상
+	main.restart_game()
+	main.dokkaebis.clear()
+	main.king_coins = 0
+	main.vault_coins = 0
+	main.units.clear()
+	var amb17: Dictionary = {}
+	for ev17h in main.exploration_events:
+		if str(ev17h["kind"]) == "ambush":
+			amb17 = ev17h
+			break
+	var rw_amb17: Dictionary = main.get_exploration_event_reward(amb17)
+	main.king_x = float(amb17["x"])
+	main.phase = main.Phase.DAY
+	main.phase_timer = 120.0
+	main.step_simulation(0.1)
+	var amb_count17 := 0
+	for e17h in main.dokkaebis:
+		if str(e17h.get("ambush_id", "")) == str(amb17["id"]):
+			amb_count17 += 1
+	var amb_triggered17: bool = bool(amb17["triggered"]) and amb_count17 == 2
+	var guard17 := 0
+	while guard17 < 20:
+		guard17 += 1
+		var hit_i17 := -1
+		for i17c in range(main.dokkaebis.size()):
+			if str(main.dokkaebis[i17c].get("ambush_id", "")) == str(amb17["id"]):
+				hit_i17 = i17c
+				break
+		if hit_i17 == -1:
+			break
+		main._apply_dokkaebi_damage(hit_i17, 999.0, "unit")
+	_assert(amb_triggered17 and bool(amb17["completed"]) and main.king_coins + main.vault_coins >= int(rw_amb17["coins"]), "S17: 매복 이벤트 — 접근 시 도깨비 2마리 출현, 전멸 시 보상 엽전 +%d" % int(rw_amb17["coins"]))
+	# 귀환 동선: 외곽 이정표 9곳 · 이벤트→가장 가까운 이정표 최대 3540px · 속도/걸음 점검
+	var outer_sign17 := 0
+	var outer_max_dist17 := 0.0
+	for sp17b in main.signposts:
+		if absf(float(sp17b["x"])) >= 6500.0:
+			outer_sign17 += 1
+	for ev17i in main.exploration_events:
+		var best_s17 := 99999.0
+		for sp17c in main.signposts:
+			best_s17 = minf(best_s17, absf(float(sp17c["x"]) - float(ev17i["x"])))
+		outer_max_dist17 = maxf(outer_max_dist17, best_s17)
+	var walk_spd17: float = float(main.balance.get_value("mounts", "horse", {}).get("speed", 260.0))
+	var dragon_spd17: float = float(main.balance.get_value("mounts", "cheongryong", {}).get("speed", 350.0))
+	_assert(outer_sign17 == 9 and main.signposts.size() == 11 and outer_max_dist17 <= 3600.0, "S17: 외곽 귀환 이정표 9곳 (총 11) · 가장 먼 이벤트도 이정표까지 %.0fpx 이내" % outer_max_dist17)
+	_assert(is_equal_approx(walk_spd17, 260.0) and is_equal_approx(dragon_spd17, 350.0) and 8850.0 / walk_spd17 < 120.0 and 32500.0 / dragon_spd17 < 120.0, "S17: 탈것 속도 유지(말 260·청룡 350) — 걸어서 첫 외곽 이정표 %.0f초(<낮 120초), 최원거리 청룡 %.0f초" % [8850.0 / walk_spd17, 32500.0 / dragon_spd17])
+	main.restart_game()
+	main.signpost_cooldown = 0.0
+	main.king_x = -8850.0
+	var dusk17: Dictionary = main.get_dusk_return_info()
+	_assert(str(dusk17["label"]) == "이정표" and absf(float(dusk17["x"]) + 8850.0) <= 1.0, "S17: 외곽에서도 해질녘 귀환 안내가 가까운 이정표를 가리킴")
+	# 컬링 통계: 화면(1560px) 밖 그리기 생략
+	var cull_center17: Dictionary = main.get_culling_stats(0.0, 780.0)
+	var cull_far17: Dictionary = main.get_culling_stats(30000.0, 780.0)
+	_assert(int(cull_center17["events_total"]) == 47 and int(cull_center17["events_visible"]) == 0 and int(cull_far17["events_visible"]) >= 1 and int(cull_far17["events_visible"]) <= 4, "S17: 컬링 — 시야(1560px) 밖 이벤트 그리기 생략 (본진 %d/%d · 먼 끝자락 %d/%d)" % [int(cull_center17["events_visible"]), int(cull_center17["events_total"]), int(cull_far17["events_visible"]), int(cull_far17["events_total"])])
+	_assert(int(cull_center17["trees_visible"]) < 20 and int(cull_center17["trees_total"]) == 40 and int(cull_far17["trees_visible"]) == 0 and int(cull_center17["portals_visible"]) + int(cull_center17["jade_chests_visible"]) + int(cull_center17["signposts_visible"]) + int(cull_center17["stamina_visible"]) < 6, "S17: 컬링 대상 — 나무 %d/40(본진) · 먼 곳 0/40 · 본진 정적 POI 보이는 곳 %d곳" % [int(cull_center17["trees_visible"]), int(cull_center17["portals_visible"]) + int(cull_center17["jade_chests_visible"]) + int(cull_center17["signposts_visible"]) + int(cull_center17["stamina_visible"])])
 	main.queue_free()
 
 	if failures.is_empty():

@@ -1,10 +1,12 @@
 {
   "world": {
-    "min_x": -6500.0,
-    "max_x": 6500.0,
+    "min_x": -32500.0,
+    "max_x": 32500.0,
     "ground_y": 540.0,
     "left_portal_x": -6320.0,
-    "right_portal_x": 6440.0
+    "right_portal_x": 6440.0,
+    "small_gate_left_x": -3160.0,
+    "small_gate_right_x": 3220.0
   },
   "king": {
     "speed": 260.0,
@@ -713,8 +715,48 @@
     },
     {
       "id": "sign_east_inner",
-      "x": 4140.0,
+      "x": 6750.0,
       "label": "이정표 (동쪽)"
+    },
+    {
+      "id": "sign_west_out1",
+      "x": -8850.0,
+      "label": "이정표 (서쪽 먼길 1)"
+    },
+    {
+      "id": "sign_west_out2",
+      "x": -15900.0,
+      "label": "이정표 (서쪽 먼길 2)"
+    },
+    {
+      "id": "sign_west_out3",
+      "x": -23000.0,
+      "label": "이정표 (서쪽 먼길 3)"
+    },
+    {
+      "id": "sign_west_out4",
+      "x": -30100.0,
+      "label": "이정표 (서쪽 먼길 4)"
+    },
+    {
+      "id": "sign_east_out1",
+      "x": 8900.0,
+      "label": "이정표 (동쪽 먼길 1)"
+    },
+    {
+      "id": "sign_east_out2",
+      "x": 16100.0,
+      "label": "이정표 (동쪽 먼길 2)"
+    },
+    {
+      "id": "sign_east_out3",
+      "x": 23400.0,
+      "label": "이정표 (동쪽 먼길 3)"
+    },
+    {
+      "id": "sign_east_out4",
+      "x": 30700.0,
+      "label": "이정표 (동쪽 먼길 4)"
     }
   ],
   "shipyard": {
@@ -744,7 +786,7 @@
     {
       "id": "ruins",
       "label": "폐허 (무너진 봉수대)",
-      "x": -2990.0,
+      "x": -4320.0,
       "cost": 4,
       "reward": "ruins"
     },
@@ -818,7 +860,7 @@
       },
       {
         "id": "tower_E",
-        "x": 3220.0,
+        "x": 4140.0,
         "side": 1,
         "field": true
       }
@@ -1034,44 +1076,87 @@
         "name": "서쪽 내곽",
         "x_min": -2875.0,
         "x_max": -1725.0,
-        "unlock_town_tier": 2
+        "unlock_town_tier": 1
       },
       {
         "id": "east_inner",
         "name": "동쪽 내곽",
         "x_min": 2890.0,
         "x_max": 4250.0,
-        "unlock_town_tier": 2
+        "unlock_town_tier": 1
       },
       {
         "id": "west_outer",
         "name": "서쪽 외곽 숲",
         "x_min": -4100.0,
         "x_max": -2875.0,
-        "unlock_town_tier": 2
+        "unlock_town_tier": 1
       },
       {
         "id": "east_outer",
         "name": "동쪽 외곽 숲",
         "x_min": 4250.0,
         "x_max": 4715.0,
-        "unlock_town_tier": 2
+        "unlock_town_tier": 1
       },
       {
         "id": "west_far",
         "name": "서쪽 먼 유적",
         "x_min": -6500.0,
         "x_max": -4100.0,
-        "unlock_town_tier": 3
+        "unlock_town_tier": 1
       },
       {
         "id": "east_far",
         "name": "동쪽 먼 유적",
         "x_min": 4715.0,
         "x_max": 6500.0,
-        "unlock_town_tier": 3
+        "unlock_town_tier": 1
+      },
+      {
+        "id": "west_marches",
+        "name": "서쪽 변경",
+        "x_min": -10000.0,
+        "x_max": -6500.0,
+        "unlock_town_tier": 1
+      },
+      {
+        "id": "west_wilds",
+        "name": "서쪽 황무지",
+        "x_min": -18000.0,
+        "x_max": -10000.0,
+        "unlock_town_tier": 1
+      },
+      {
+        "id": "west_edge",
+        "name": "서쪽 끝자락",
+        "x_min": -32500.0,
+        "x_max": -18000.0,
+        "unlock_town_tier": 1
+      },
+      {
+        "id": "east_marches",
+        "name": "동쪽 변경",
+        "x_min": 6500.0,
+        "x_max": 10000.0,
+        "unlock_town_tier": 1
+      },
+      {
+        "id": "east_wilds",
+        "name": "동쪽 황무지",
+        "x_min": 10000.0,
+        "x_max": 18000.0,
+        "unlock_town_tier": 1
+      },
+      {
+        "id": "east_edge",
+        "name": "동쪽 끝자락",
+        "x_min": 18000.0,
+        "x_max": 32500.0,
+        "unlock_town_tier": 1
       }
-    ]
+    ],
+    "free_exploration": true
   },
   "background": {
     "parallax_layers": 5,
@@ -1233,7 +1318,7 @@
       {
         "id": "meadow_w",
         "label": "들풀 쉼터",
-        "x": -3220.0
+        "x": -6650.0
       },
       {
         "id": "spring",
@@ -1244,6 +1329,36 @@
         "id": "meadow_e",
         "label": "들풀 쉼터",
         "x": 4370.0
+      },
+      {
+        "id": "meadow_w_out1",
+        "label": "들풀 쉼터 (서쪽 1)",
+        "x": -12400.0
+      },
+      {
+        "id": "meadow_w_out2",
+        "label": "들풀 쉼터 (서쪽 2)",
+        "x": -19800.0
+      },
+      {
+        "id": "meadow_w_out3",
+        "label": "들풀 쉼터 (서쪽 3)",
+        "x": -27200.0
+      },
+      {
+        "id": "meadow_e_out1",
+        "label": "들풀 쉼터 (동쪽 1)",
+        "x": 12600.0
+      },
+      {
+        "id": "meadow_e_out2",
+        "label": "들풀 쉼터 (동쪽 2)",
+        "x": 20200.0
+      },
+      {
+        "id": "meadow_e_out3",
+        "label": "들풀 쉼터 (동쪽 3)",
+        "x": 27900.0
       }
     ]
   },
@@ -1370,5 +1485,480 @@
       "jades": 4,
       "cost": 2
     }
-  ]
+  ],
+  "campfire_wildlife": {
+    "x": 0.0,
+    "radius": 380.0,
+    "max_alive": 2,
+    "respawn_sec": 30.0,
+    "winter_respawn_mult": 1.25,
+    "wander_radius": 90.0,
+    "flee_radius": 160.0,
+    "flee_speed_mult": 2.0,
+    "flee_duration_sec": 1.4,
+    "hunt_search_range": 1250.0,
+    "start_count": 2,
+    "kinds": [
+      {
+        "kind": "rabbit",
+        "weight": 3
+      },
+      {
+        "kind": "deer",
+        "weight": 1
+      }
+    ]
+  },
+  "small_gates": {
+    "hp_ratio_to_big": 0.5,
+    "guard_count": 2,
+    "guard_hp_mult": 0.8,
+    "guard_aggro_radius": 230.0,
+    "guard_home_offset": 55.0,
+    "reward_coins": 6,
+    "reward_jade": 1,
+    "big_gate_activation_day_offset": 1,
+    "mission_bandit_alert_radius": 170.0,
+    "early_special_from_big_gate": [
+      "thief",
+      "brute",
+      "flyer"
+    ]
+  },
+  "exploration_events": {
+    "min_poi_spacing": 200.0,
+    "outer_start_abs_x": 6500.0,
+    "band_span": 6500.0,
+    "reward_mult_by_band": [
+      1.0,
+      1.35,
+      1.75,
+      2.2
+    ],
+    "trigger_radius": 130.0,
+    "events": [
+      {
+        "id": "exp_w_01",
+        "kind": "jade_chest",
+        "label": "옥 상자 (서쪽 변경)",
+        "x": -6920.0,
+        "cost": 2,
+        "jades_base": 1,
+        "jades_per_band": 1
+      },
+      {
+        "id": "exp_w_02",
+        "kind": "abandoned_shrine",
+        "label": "버려진 신사 (서쪽 관문 밖)",
+        "x": -7950.0,
+        "cost": 3,
+        "coins_base": 8,
+        "talisman_from_band": 2
+      },
+      {
+        "id": "exp_w_03",
+        "kind": "resource_node",
+        "label": "자원 노드: 마른 장작 창고 (서쪽)",
+        "x": -9220.0,
+        "cost": 2,
+        "wood_base": 2,
+        "wood_per_band": 1,
+        "coins_base": 2
+      },
+      {
+        "id": "exp_w_04",
+        "kind": "npc_help",
+        "label": "도움 필요한 행상인 (서쪽)",
+        "x": -10250.0,
+        "cost": 1,
+        "coins_base": 4
+      },
+      {
+        "id": "exp_w_05",
+        "kind": "peddler_camp",
+        "label": "보부상 막사 (서쪽 변경)",
+        "x": -11280.0,
+        "cost": 3,
+        "coins_base": 7
+      },
+      {
+        "id": "exp_w_06",
+        "kind": "ambush",
+        "label": "매복: 도깨비 굴 (서쪽 변경)",
+        "x": -12790.0,
+        "cost": 0,
+        "coins_base": 10,
+        "ambush_base": 2,
+        "ambush_per_band": 1
+      },
+      {
+        "id": "exp_w_07",
+        "kind": "jade_chest",
+        "label": "옥 상자 (서쪽 황무지)",
+        "x": -13820.0,
+        "cost": 2,
+        "jades_base": 1,
+        "jades_per_band": 1
+      },
+      {
+        "id": "exp_w_08",
+        "kind": "abandoned_shrine",
+        "label": "폐사찰 터 (서쪽 황무지)",
+        "x": -14850.0,
+        "cost": 3,
+        "coins_base": 8,
+        "talisman_from_band": 2
+      },
+      {
+        "id": "exp_w_09",
+        "kind": "resource_node",
+        "label": "자원 노드: 오래된 숯가마 (서쪽)",
+        "x": -16240.0,
+        "cost": 2,
+        "wood_base": 2,
+        "wood_per_band": 1,
+        "coins_base": 2
+      },
+      {
+        "id": "exp_w_10",
+        "kind": "npc_help",
+        "label": "도움 필요한 사냥꾼 (서쪽)",
+        "x": -17270.0,
+        "cost": 1,
+        "coins_base": 4
+      },
+      {
+        "id": "exp_w_11",
+        "kind": "peddler_camp",
+        "label": "보부상 막사 (서쪽 황무지)",
+        "x": -18300.0,
+        "cost": 3,
+        "coins_base": 7
+      },
+      {
+        "id": "exp_w_12",
+        "kind": "ambush",
+        "label": "매복: 도깨비 소굴 (서쪽 황무지)",
+        "x": -19330.0,
+        "cost": 0,
+        "coins_base": 10,
+        "ambush_base": 2,
+        "ambush_per_band": 1
+      },
+      {
+        "id": "exp_w_13",
+        "kind": "jade_chest",
+        "label": "옥 상자 (서쪽 끝자락)",
+        "x": -20360.0,
+        "cost": 2,
+        "jades_base": 1,
+        "jades_per_band": 1
+      },
+      {
+        "id": "exp_w_14",
+        "kind": "abandoned_shrine",
+        "label": "버려진 봉수대 터 (서쪽 끝자락)",
+        "x": -21390.0,
+        "cost": 3,
+        "coins_base": 8,
+        "talisman_from_band": 2
+      },
+      {
+        "id": "exp_w_15",
+        "kind": "resource_node",
+        "label": "자원 노드: 돌채석터 (서쪽 끝자락)",
+        "x": -22420.0,
+        "cost": 2,
+        "wood_base": 2,
+        "wood_per_band": 1,
+        "coins_base": 2
+      },
+      {
+        "id": "exp_w_16",
+        "kind": "npc_help",
+        "label": "도움 필요한 은둔 화공 (서쪽)",
+        "x": -23450.0,
+        "cost": 1,
+        "coins_base": 4
+      },
+      {
+        "id": "exp_w_17",
+        "kind": "peddler_camp",
+        "label": "보부상 막사 (서쪽 끝자락)",
+        "x": -24480.0,
+        "cost": 3,
+        "coins_base": 7
+      },
+      {
+        "id": "exp_w_18",
+        "kind": "ambush",
+        "label": "매복: 도깨비 대장 굴 (서쪽 끝자락)",
+        "x": -25510.0,
+        "cost": 0,
+        "coins_base": 10,
+        "ambush_base": 2,
+        "ambush_per_band": 1
+      },
+      {
+        "id": "exp_w_19",
+        "kind": "jade_chest",
+        "label": "옥 상자 (서쪽 끝자락)",
+        "x": -26540.0,
+        "cost": 2,
+        "jades_base": 1,
+        "jades_per_band": 1
+      },
+      {
+        "id": "exp_w_20",
+        "kind": "abandoned_shrine",
+        "label": "버려진 봉수대 터 (서쪽 끝자락)",
+        "x": -27570.0,
+        "cost": 3,
+        "coins_base": 8,
+        "talisman_from_band": 2
+      },
+      {
+        "id": "exp_w_21",
+        "kind": "resource_node",
+        "label": "자원 노드: 돌채석터 (서쪽 끝자락)",
+        "x": -28600.0,
+        "cost": 2,
+        "wood_base": 2,
+        "wood_per_band": 1,
+        "coins_base": 2
+      },
+      {
+        "id": "exp_w_22",
+        "kind": "npc_help",
+        "label": "도움 필요한 은둔 화공 (서쪽)",
+        "x": -29630.0,
+        "cost": 1,
+        "coins_base": 4
+      },
+      {
+        "id": "exp_w_23",
+        "kind": "peddler_camp",
+        "label": "보부상 막사 (서쪽 끝자락)",
+        "x": -30660.0,
+        "cost": 3,
+        "coins_base": 7
+      },
+      {
+        "id": "exp_w_24",
+        "kind": "ambush",
+        "label": "매복: 도깨비 대장 굴 (서쪽 끝자락)",
+        "x": -31690.0,
+        "cost": 0,
+        "coins_base": 10,
+        "ambush_base": 2,
+        "ambush_per_band": 1
+      },
+      {
+        "id": "exp_e_01",
+        "kind": "jade_chest",
+        "label": "옥 상자 (동쪽 변경)",
+        "x": 7160.0,
+        "cost": 2,
+        "jades_base": 1,
+        "jades_per_band": 1
+      },
+      {
+        "id": "exp_e_02",
+        "kind": "abandoned_shrine",
+        "label": "버려진 신사 (동쪽 관문 밖)",
+        "x": 8190.0,
+        "cost": 3,
+        "coins_base": 8,
+        "talisman_from_band": 2
+      },
+      {
+        "id": "exp_e_03",
+        "kind": "resource_node",
+        "label": "자원 노드: 마른 장작 창고 (동쪽)",
+        "x": 9220.0,
+        "cost": 2,
+        "wood_base": 2,
+        "wood_per_band": 1,
+        "coins_base": 2
+      },
+      {
+        "id": "exp_e_04",
+        "kind": "npc_help",
+        "label": "도움 필요한 행상인 (동쪽)",
+        "x": 10250.0,
+        "cost": 1,
+        "coins_base": 4
+      },
+      {
+        "id": "exp_e_05",
+        "kind": "peddler_camp",
+        "label": "보부상 막사 (동쪽 변경)",
+        "x": 11280.0,
+        "cost": 3,
+        "coins_base": 7
+      },
+      {
+        "id": "exp_e_06",
+        "kind": "ambush",
+        "label": "매복: 도깨비 소굴 (동쪽 황무지)",
+        "x": 13030.0,
+        "cost": 0,
+        "coins_base": 10,
+        "ambush_base": 2,
+        "ambush_per_band": 1
+      },
+      {
+        "id": "exp_e_07",
+        "kind": "jade_chest",
+        "label": "옥 상자 (동쪽 황무지)",
+        "x": 14060.0,
+        "cost": 2,
+        "jades_base": 1,
+        "jades_per_band": 1
+      },
+      {
+        "id": "exp_e_08",
+        "kind": "abandoned_shrine",
+        "label": "폐사찰 터 (동쪽 황무지)",
+        "x": 15090.0,
+        "cost": 3,
+        "coins_base": 8,
+        "talisman_from_band": 2
+      },
+      {
+        "id": "exp_e_09",
+        "kind": "resource_node",
+        "label": "자원 노드: 오래된 숯가마 (동쪽)",
+        "x": 16480.0,
+        "cost": 2,
+        "wood_base": 2,
+        "wood_per_band": 1,
+        "coins_base": 2
+      },
+      {
+        "id": "exp_e_10",
+        "kind": "npc_help",
+        "label": "도움 필요한 사냥꾼 (동쪽)",
+        "x": 17510.0,
+        "cost": 1,
+        "coins_base": 4
+      },
+      {
+        "id": "exp_e_11",
+        "kind": "peddler_camp",
+        "label": "보부상 막사 (동쪽 황무지)",
+        "x": 18540.0,
+        "cost": 3,
+        "coins_base": 7
+      },
+      {
+        "id": "exp_e_12",
+        "kind": "ambush",
+        "label": "매복: 도깨비 대장 굴 (동쪽 끝자락)",
+        "x": 19570.0,
+        "cost": 0,
+        "coins_base": 10,
+        "ambush_base": 2,
+        "ambush_per_band": 1
+      },
+      {
+        "id": "exp_e_13",
+        "kind": "jade_chest",
+        "label": "옥 상자 (동쪽 끝자락)",
+        "x": 20600.0,
+        "cost": 2,
+        "jades_base": 1,
+        "jades_per_band": 1
+      },
+      {
+        "id": "exp_e_14",
+        "kind": "abandoned_shrine",
+        "label": "버려진 봉수대 터 (동쪽 끝자락)",
+        "x": 21630.0,
+        "cost": 3,
+        "coins_base": 8,
+        "talisman_from_band": 2
+      },
+      {
+        "id": "exp_e_15",
+        "kind": "resource_node",
+        "label": "자원 노드: 돌채석터 (동쪽 끝자락)",
+        "x": 22660.0,
+        "cost": 2,
+        "wood_base": 2,
+        "wood_per_band": 1,
+        "coins_base": 2
+      },
+      {
+        "id": "exp_e_16",
+        "kind": "npc_help",
+        "label": "도움 필요한 은둔 화공 (동쪽)",
+        "x": 23810.0,
+        "cost": 1,
+        "coins_base": 4
+      },
+      {
+        "id": "exp_e_17",
+        "kind": "peddler_camp",
+        "label": "보부상 막사 (동쪽 끝자락)",
+        "x": 24840.0,
+        "cost": 3,
+        "coins_base": 7
+      },
+      {
+        "id": "exp_e_18",
+        "kind": "ambush",
+        "label": "매복: 도깨비 대장 굴 (동쪽 끝자락)",
+        "x": 25870.0,
+        "cost": 0,
+        "coins_base": 10,
+        "ambush_base": 2,
+        "ambush_per_band": 1
+      },
+      {
+        "id": "exp_e_19",
+        "kind": "jade_chest",
+        "label": "옥 상자 (동쪽 끝자락)",
+        "x": 26900.0,
+        "cost": 2,
+        "jades_base": 1,
+        "jades_per_band": 1
+      },
+      {
+        "id": "exp_e_20",
+        "kind": "abandoned_shrine",
+        "label": "버려진 봉수대 터 (동쪽 끝자락)",
+        "x": 28290.0,
+        "cost": 3,
+        "coins_base": 8,
+        "talisman_from_band": 2
+      },
+      {
+        "id": "exp_e_21",
+        "kind": "resource_node",
+        "label": "자원 노드: 돌채석터 (동쪽 끝자락)",
+        "x": 29320.0,
+        "cost": 2,
+        "wood_base": 2,
+        "wood_per_band": 1,
+        "coins_base": 2
+      },
+      {
+        "id": "exp_e_22",
+        "kind": "npc_help",
+        "label": "도움 필요한 은둔 화공 (동쪽)",
+        "x": 30350.0,
+        "cost": 1,
+        "coins_base": 4
+      },
+      {
+        "id": "exp_e_23",
+        "kind": "peddler_camp",
+        "label": "보부상 막사 (동쪽 끝자락)",
+        "x": 31380.0,
+        "cost": 3,
+        "coins_base": 7
+      }
+    ]
+  }
 }
