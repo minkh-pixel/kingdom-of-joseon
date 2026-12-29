@@ -10,10 +10,11 @@
   },
   "king": {
     "speed": 260.0,
-    "start_coins": 8,
+    "start_coins": 10,
     "max_coins": 20,
     "coin_pickup_radius": 44.0,
-    "hit_invuln_sec": 1.0
+    "hit_invuln_sec": 0.0,
+    "hit_drop_fallback": 2
   },
   "pouch": {
     "capacities": [
@@ -44,20 +45,20 @@
     "tool_hammer": 3,
     "tool_scythe": 2,
     "farm_plot": 3,
-    "wall_tier_1": 1,
+    "wall_tier_1": 2,
     "wall_tier_2": 3,
     "wall_tier_3": 8,
-    "tower_tier_1": 3,
+    "tower_tier_1": 4,
     "tower_tier_2": 4,
     "hidden_tree_cost": 3,
     "peddler_bundle": 3,
     "promote_officer": 4,
     "mount_haetae": 0,
     "mount_cheongryong": 0,
-    "town_tier_2": 8,
-    "town_tier_3": 16,
-    "fire_cart_tier_1": 6,
-    "fire_cart_tier_2": 8,
+    "town_tier_2": 12,
+    "town_tier_3": 22,
+    "fire_cart_tier_1": 9,
+    "fire_cart_tier_2": 12,
     "recruit_fire_master": 8,
     "hidden_shrine_cost": 5,
     "dice_roll": 2,
@@ -109,8 +110,8 @@
     ],
     "tier_costs": [
       0,
-      6,
-      8
+      9,
+      12
     ],
     "required_town_tier": [
       0,
@@ -187,7 +188,8 @@
       "speed": 260.0,
       "max_stamina": 100.0,
       "special": "질주",
-      "unlock_cost": 0
+      "unlock_cost": 0,
+      "sprint_drain_per_sec": 12.0
     },
     "haetae": {
       "label": "해태",
@@ -197,7 +199,8 @@
       "special_damage": 2.0,
       "special_range": 200.0,
       "unlock_cost": 3,
-      "jade_cost": 3
+      "jade_cost": 3,
+      "sprint_drain_per_sec": 13.0
     },
     "cheongryong": {
       "label": "청룡",
@@ -208,7 +211,8 @@
       "special_range": 260.0,
       "unlock_cost": 4,
       "required_town_tier": 2,
-      "jade_cost": 4
+      "jade_cost": 4,
+      "sprint_drain_per_sec": 14.0
     }
   },
   "officer": {
@@ -268,7 +272,9 @@
       }
     ],
     "guide_radius": 160.0,
-    "coins": 0
+    "coins": 0,
+    "label": "행상인 봇짐",
+    "stand_label": "행상인"
   },
   "dice_board": {
     "x": 2760.0,
@@ -348,7 +354,15 @@
     "archer_attack_range": 220.0,
     "archer_attack_cooldown_sec": 1.1,
     "farmer_income": 1,
-    "farmer_interval_sec": 20.0
+    "farmer_interval_sec": 20.0,
+    "archer_coin_cap": 11,
+    "farmer_coin_cap": 14,
+    "builder_coin_cap": 6,
+    "officer_coin_cap": 11,
+    "deliver_radius": 150.0,
+    "deliver_interval_sec": 0.32,
+    "deliver_king_max_speed_tier": 0,
+    "deliver_coin_spit_speed": 90.0
   },
   "general": {
     "name": "궁장",
@@ -360,11 +374,11 @@
     "impulse_chase_sec": 4.0
   },
   "dokkaebi": {
-    "base_hp": 3,
-    "hp_per_day": 0.9,
+    "base_hp": 3.4,
+    "hp_per_day": 0.95,
     "speed_ratio_to_king": 0.6,
     "speed": 156.0,
-    "attack_damage": 6.5,
+    "attack_damage": 7.0,
     "attack_cooldown_sec": 1.1,
     "base_wave_count": 2,
     "wave_growth_per_day": 2,
@@ -378,7 +392,8 @@
         "cd_mult": 1.0,
         "wall_damage_mult": 1.0,
         "from_day": 1,
-        "weight": 40
+        "weight": 40,
+        "hit_drop_coins": 2
       },
       "swift": {
         "label": "잡귀",
@@ -388,7 +403,11 @@
         "cd_mult": 0.75,
         "wall_damage_mult": 1.0,
         "from_day": 2,
-        "weight": 22
+        "weight": 22,
+        "hit_drop_coins": 1,
+        "dash_windup_mult": 0.7,
+        "dash_speed_mult": 2.8,
+        "dash_cooldown_mult": 0.75
       },
       "flyer": {
         "label": "날도깨비",
@@ -405,7 +424,10 @@
         "counter_tower_tier": 2,
         "tower_damage_mult": 2.2,
         "fire_damage_mult": 0.6,
-        "archer_damage_mult": 0.0
+        "archer_damage_mult": 0.0,
+        "hit_drop_coins": 2,
+        "dash_windup_mult": 0.8,
+        "dash_speed_mult": 2.6
       },
       "brute": {
         "label": "거대 도깨비",
@@ -426,7 +448,11 @@
         "summon_variant": "swift",
         "summon_cap": 36,
         "fire_damage_mult": 1.75,
-        "stagger_sec": 0.7
+        "stagger_sec": 0.7,
+        "hit_drop_coins": 4,
+        "dash_windup_mult": 1.5,
+        "dash_speed_mult": 1.9,
+        "dash_cooldown_mult": 1.4
       },
       "thief": {
         "label": "어보도둑",
@@ -445,7 +471,8 @@
         "coin_steal": 2,
         "tower_damage_mult": 1.2,
         "bribe_immune": true,
-        "max_per_night": 1
+        "max_per_night": 1,
+        "hit_drop_coins": 0
       }
     },
     "spawn_variant_weights_order": [
@@ -455,7 +482,16 @@
       "brute",
       "thief"
     ],
-    "wall_damage_per_day": 0.08
+    "wall_damage_per_day": 0.08,
+    "dash": {
+      "trigger_range": 150.0,
+      "windup_sec": 0.5,
+      "speed_mult": 2.4,
+      "distance": 120.0,
+      "hit_radius": 28.0,
+      "unit_hit_radius": 26.0,
+      "cooldown_sec": 2.4
+    }
   },
   "blood_moon": {
     "every_days": 5,
@@ -654,10 +690,18 @@
     "bgm_master_gain": 0.62
   },
   "movement": {
-    "gallop_ramp_sec": 0.9,
-    "gallop_mult": 1.28,
+    "gallop_ramp_sec": 0.35,
+    "gallop_mult": 1.0,
     "signpost_radius": 90.0,
-    "signpost_return_cooldown_sec": 15.0
+    "signpost_return_cooldown_sec": 15.0,
+    "speed_tiers": {
+      "walk_mult": 0.5,
+      "run_mult": 1.0,
+      "sprint_mult": 1.5,
+      "drag_walk_max_px": 70.0,
+      "drag_run_max_px": 190.0,
+      "keyboard_walk_hold_sec": 0.35
+    }
   },
   "water": {
     "y_offset": 88.0,
@@ -1036,7 +1080,7 @@
       "id": "outpost_w",
       "label": "서쪽 전초기지",
       "x": -2070.0,
-      "cost": 6,
+      "cost": 10,
       "required_town_tier": 2,
       "range": 320.0,
       "damage": 1.4,
@@ -1046,7 +1090,7 @@
       "id": "outpost_e",
       "label": "동쪽 전초기지",
       "x": 3450.0,
-      "cost": 6,
+      "cost": 10,
       "required_town_tier": 2,
       "range": 320.0,
       "damage": 1.4,
@@ -1176,13 +1220,13 @@
       "x": -1380.0,
       "radius": 160.0,
       "sign_x": -1150.0,
-      "trees": 12,
+      "trees": 3,
       "warn_at": 2,
       "slow_mult": 0.85,
       "near_kind": "camp",
       "near_label": "서쪽 방랑자 캠프",
       "near_x": -1840.0,
-      "spread_ratio": 0.78
+      "spread_ratio": 0.55
     },
     {
       "id": "forest_e",
@@ -1190,13 +1234,13 @@
       "x": 2300.0,
       "radius": 160.0,
       "sign_x": 2530.0,
-      "trees": 12,
+      "trees": 3,
       "warn_at": 2,
       "slow_mult": 0.85,
       "near_kind": "peddler",
       "near_label": "보부상",
       "near_x": 2070.0,
-      "spread_ratio": 0.78
+      "spread_ratio": 0.55
     }
   ],
   "trees": {
@@ -1205,109 +1249,512 @@
     "min_poi_clearance": 100.0,
     "min_spacing": 100.0,
     "sway_speed": 2.4,
-    "sway_amp": 3.0
+    "sway_amp": 3.0,
+    "thick_ratio": 0.33,
+    "order_cost_thin": 1,
+    "order_cost_thick": 2,
+    "yield_thin": 1,
+    "yield_thick": 3,
+    "cut_time_per_tree": 2.0,
+    "max_cut_orders_per_tree": 1,
+    "cleared_farm_cost": 3,
+    "thick_radius_bonus": 8.0
   },
   "dispersed_trees": [
     {
-      "id": "dt_w_gwimun",
-      "x": -6220.0,
-      "zone": "서쪽 먼 유적",
-      "label": "서쪽 귀문 앞 소나무"
+      "id": "dt_01",
+      "x": -32045.0,
+      "zone": "서쪽 끝자락",
+      "label": "서쪽 들소나무",
+      "thick": false
     },
     {
-      "id": "dt_w_far1",
-      "x": -5515.0,
-      "zone": "서쪽 먼 유적",
-      "label": "서쪽 먼 유적 소나무"
+      "id": "dt_02",
+      "x": -30380.0,
+      "zone": "서쪽 끝자락",
+      "label": "서쪽 들굵은 소나무",
+      "thick": true
     },
     {
-      "id": "dt_w_quarry1",
-      "x": -4460.0,
-      "zone": "서쪽 먼 유적",
-      "label": "채석장 앞 소나무"
+      "id": "dt_03",
+      "x": -29167.0,
+      "zone": "서쪽 끝자락",
+      "label": "서쪽 들소나무",
+      "thick": false
     },
     {
-      "id": "dt_w_quarry2",
-      "x": -4160.0,
-      "zone": "서쪽 먼 유적",
-      "label": "채석장 앞 소나무"
+      "id": "dt_04",
+      "x": -29063.0,
+      "zone": "서쪽 끝자락",
+      "label": "서쪽 들소나무",
+      "thick": false
     },
     {
-      "id": "dt_w_outer",
-      "x": -3565.0,
-      "zone": "서쪽 외곽 숲",
-      "label": "서쪽 외곽 소나무"
+      "id": "dt_05",
+      "x": -27385.0,
+      "zone": "서쪽 끝자락",
+      "label": "서쪽 들굵은 소나무",
+      "thick": true
     },
     {
-      "id": "dt_w_inner1",
+      "id": "dt_06",
+      "x": -26077.0,
+      "zone": "서쪽 끝자락",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_07",
+      "x": -25973.0,
+      "zone": "서쪽 먼 변경",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_08",
+      "x": -24017.0,
+      "zone": "서쪽 먼 변경",
+      "label": "서쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_09",
+      "x": -23913.0,
+      "zone": "서쪽 먼 변경",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_10",
+      "x": -22710.0,
+      "zone": "서쪽 먼 변경",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_11",
+      "x": -20927.0,
+      "zone": "서쪽 먼 변경",
+      "label": "서쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_12",
+      "x": -20823.0,
+      "zone": "서쪽 먼 변경",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_13",
+      "x": -19565.0,
+      "zone": "서쪽 먼 변경",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_14",
+      "x": -17837.0,
+      "zone": "서쪽 황무지",
+      "label": "서쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_15",
+      "x": -17733.0,
+      "zone": "서쪽 황무지",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_16",
+      "x": -16070.0,
+      "zone": "서쪽 황무지",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_17",
+      "x": -14387.0,
+      "zone": "서쪽 황무지",
+      "label": "서쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_18",
+      "x": -14283.0,
+      "zone": "서쪽 황무지",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_19",
+      "x": -12595.0,
+      "zone": "서쪽 외곽",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_20",
+      "x": -11892.0,
+      "zone": "서쪽 외곽",
+      "label": "서쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_21",
+      "x": -11788.0,
+      "zone": "서쪽 외곽",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_22",
+      "x": -10817.0,
+      "zone": "서쪽 외곽",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_23",
+      "x": -10713.0,
+      "zone": "서쪽 외곽",
+      "label": "서쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_24",
+      "x": -9035.0,
+      "zone": "서쪽 외곽",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_25",
+      "x": -7487.0,
+      "zone": "서쪽 외곽",
+      "label": "서쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_26",
+      "x": -7383.0,
+      "zone": "서쪽 외곽",
+      "label": "서쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_27",
+      "x": -6205.0,
+      "zone": "서쪽 내곽",
+      "label": "서쪽 들판 소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_28",
+      "x": -4159.0,
+      "zone": "서쪽 내곽",
+      "label": "서쪽 들판 소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_29",
+      "x": -3012.0,
+      "zone": "서쪽 내곽",
+      "label": "서쪽 들판 굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_30",
+      "x": -2908.0,
+      "zone": "서쪽 내곽",
+      "label": "서쪽 들판 소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_31",
       "x": -2645.0,
       "zone": "서쪽 내곽",
-      "label": "서쪽 내곽 소나무"
+      "label": "서쪽 들판 소나무",
+      "thick": false
     },
     {
-      "id": "dt_w_inner2",
+      "id": "dt_32",
+      "x": -2185.0,
+      "zone": "서쪽 내곽",
+      "label": "서쪽 들판 굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_33",
       "x": -1955.0,
       "zone": "서쪽 내곽",
-      "label": "서쪽 들판 소나무"
+      "label": "서쪽 들판 소나무",
+      "thick": false
     },
     {
-      "id": "dt_w_wall",
-      "x": -1035.0,
-      "zone": "중심 마을",
-      "label": "서쪽 성벽 앞 소나무"
+      "id": "dt_34",
+      "x": -1725.0,
+      "zone": "서쪽 내곽",
+      "label": "서쪽 들판 소나무",
+      "thick": false
     },
     {
-      "id": "dt_e_wall",
-      "x": 1035.0,
-      "zone": "중심 마을",
-      "label": "동쪽 성벽 앞 소나무"
+      "id": "dt_35",
+      "x": 1265.0,
+      "zone": "동쪽 내곽",
+      "label": "동쪽 들판 굵은 소나무",
+      "thick": true
     },
     {
-      "id": "dt_e_village",
-      "x": 1955.0,
-      "zone": "중심 마을",
-      "label": "동쪽 논가 소나무"
+      "id": "dt_36",
+      "x": 2875.0,
+      "zone": "동쪽 내곽",
+      "label": "동쪽 들판 소나무",
+      "thick": false
     },
     {
-      "id": "dt_e_inner1",
+      "id": "dt_37",
+      "x": 3105.0,
+      "zone": "동쪽 내곽",
+      "label": "동쪽 들판 소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_38",
+      "x": 3335.0,
+      "zone": "동쪽 내곽",
+      "label": "동쪽 들판 굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_39",
       "x": 3565.0,
       "zone": "동쪽 내곽",
-      "label": "동쪽 내곽 소나무"
+      "label": "동쪽 들판 소나무",
+      "thick": false
     },
     {
-      "id": "dt_e_inner2",
-      "x": 4025.0,
+      "id": "dt_40",
+      "x": 3795.0,
       "zone": "동쪽 내곽",
-      "label": "동쪽 조선소 앞 소나무"
+      "label": "동쪽 들판 소나무",
+      "thick": false
     },
     {
-      "id": "dt_e_outer",
+      "id": "dt_41",
       "x": 4485.0,
-      "zone": "동쪽 외곽 숲",
-      "label": "동쪽 외곽 소나무"
+      "zone": "동쪽 내곽",
+      "label": "동쪽 들판 굵은 소나무",
+      "thick": true
     },
     {
-      "id": "dt_e_far1",
+      "id": "dt_42",
       "x": 5405.0,
-      "zone": "동쪽 먼 유적",
-      "label": "동쪽 먼 유적 소나무"
+      "zone": "동쪽 내곽",
+      "label": "동쪽 들판 소나무",
+      "thick": false
     },
     {
-      "id": "dt_e_far2",
-      "x": 5865.0,
-      "zone": "동쪽 먼 유적",
-      "label": "봉화대 앞 소나무"
+      "id": "dt_43",
+      "x": 6095.0,
+      "zone": "동쪽 내곽",
+      "label": "동쪽 들판 소나무",
+      "thick": false
     },
     {
-      "id": "dt_e_gwimun",
+      "id": "dt_44",
       "x": 6325.0,
-      "zone": "동쪽 먼 유적",
-      "label": "동쪽 귀문 앞 소나무"
+      "zone": "동쪽 내곽",
+      "label": "동쪽 들판 굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_45",
+      "x": 6595.0,
+      "zone": "동쪽 외곽",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_46",
+      "x": 7623.0,
+      "zone": "동쪽 외곽",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_47",
+      "x": 7727.0,
+      "zone": "동쪽 외곽",
+      "label": "동쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_48",
+      "x": 9060.0,
+      "zone": "동쪽 외곽",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_49",
+      "x": 10713.0,
+      "zone": "동쪽 외곽",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_50",
+      "x": 10817.0,
+      "zone": "동쪽 외곽",
+      "label": "동쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_51",
+      "x": 11888.0,
+      "zone": "동쪽 외곽",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_52",
+      "x": 11992.0,
+      "zone": "동쪽 외곽",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_53",
+      "x": 12815.0,
+      "zone": "동쪽 외곽",
+      "label": "동쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_54",
+      "x": 14523.0,
+      "zone": "동쪽 황무지",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_55",
+      "x": 14627.0,
+      "zone": "동쪽 황무지",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_56",
+      "x": 16290.0,
+      "zone": "동쪽 황무지",
+      "label": "동쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_57",
+      "x": 17973.0,
+      "zone": "동쪽 황무지",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_58",
+      "x": 18077.0,
+      "zone": "동쪽 황무지",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_59",
+      "x": 19885.0,
+      "zone": "동쪽 먼 변경",
+      "label": "동쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_60",
+      "x": 21063.0,
+      "zone": "동쪽 먼 변경",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_61",
+      "x": 21167.0,
+      "zone": "동쪽 먼 변경",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_62",
+      "x": 23030.0,
+      "zone": "동쪽 먼 변경",
+      "label": "동쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_63",
+      "x": 24273.0,
+      "zone": "동쪽 먼 변경",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_64",
+      "x": 24377.0,
+      "zone": "동쪽 먼 변경",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_65",
+      "x": 26333.0,
+      "zone": "동쪽 끝자락",
+      "label": "동쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_66",
+      "x": 26437.0,
+      "zone": "동쪽 끝자락",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_67",
+      "x": 28095.0,
+      "zone": "동쪽 끝자락",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_68",
+      "x": 29783.0,
+      "zone": "동쪽 끝자락",
+      "label": "동쪽 들굵은 소나무",
+      "thick": true
+    },
+    {
+      "id": "dt_69",
+      "x": 29887.0,
+      "zone": "동쪽 끝자락",
+      "label": "동쪽 들소나무",
+      "thick": false
+    },
+    {
+      "id": "dt_70",
+      "x": 31040.0,
+      "zone": "동쪽 끝자락",
+      "label": "동쪽 들소나무",
+      "thick": false
     }
   ],
   "builder_work": {
     "cut_time_per_tree": 2.0,
-    "outpost_build_sec": 5.0,
+    "outpost_build_sec": 8.0,
     "max_cut_orders": 2
   },
   "stamina": {
@@ -1360,7 +1807,13 @@
         "label": "들풀 쉼터 (동쪽 3)",
         "x": 27900.0
       }
-    ]
+    ],
+    "sprint_drain_per_sec": 12.0,
+    "regen_idle_per_sec": 6.0,
+    "regen_walk_per_sec": 3.0,
+    "regen_run_per_sec": 1.5,
+    "tired_recover_threshold": 0.3,
+    "tired_max_tier": "walk"
   },
   "night_exposure": {
     "spawn_interval_sec": 6.0,
@@ -1368,27 +1821,7 @@
     "outside_margin": 60.0,
     "banner": "⚠ 성벽 밖 노출! 어둠 속 도깨비가 세자를 노립니다"
   },
-  "costs_wood": {
-    "wall_tier_1": 1,
-    "wall_tier_2": 0,
-    "wall_tier_3": 0,
-    "tower_tier_1": 1,
-    "tower_tier_2": 0,
-    "fire_cart_tier_1": 3,
-    "fire_cart_tier_2": 4,
-    "town_tier_2": 4,
-    "town_tier_3": 6,
-    "farm_plot": 0,
-    "outpost": 4,
-    "hidden_shrine_cost": 0
-  },
   "resources": {
-    "wood": {
-      "name": "목재",
-      "start": 0,
-      "per_tree": 1,
-      "coin_refund_per_tree": 1
-    },
     "jade": {
       "name": "옥",
       "slots": 3
@@ -1561,9 +1994,8 @@
         "label": "자원 노드: 마른 장작 창고 (서쪽)",
         "x": -9220.0,
         "cost": 2,
-        "wood_base": 2,
-        "wood_per_band": 1,
-        "coins_base": 2
+        "coins_base": 4,
+        "coins_per_band": 1
       },
       {
         "id": "exp_w_04",
@@ -1576,7 +2008,7 @@
       {
         "id": "exp_w_05",
         "kind": "peddler_camp",
-        "label": "보부상 막사 (서쪽 변경)",
+        "label": "보부상이 남긴 짐 (서쪽 변경)",
         "x": -11280.0,
         "cost": 3,
         "coins_base": 7
@@ -1615,9 +2047,8 @@
         "label": "자원 노드: 오래된 숯가마 (서쪽)",
         "x": -16240.0,
         "cost": 2,
-        "wood_base": 2,
-        "wood_per_band": 1,
-        "coins_base": 2
+        "coins_base": 4,
+        "coins_per_band": 1
       },
       {
         "id": "exp_w_10",
@@ -1630,7 +2061,7 @@
       {
         "id": "exp_w_11",
         "kind": "peddler_camp",
-        "label": "보부상 막사 (서쪽 황무지)",
+        "label": "보부상이 남긴 짐 (서쪽 황무지)",
         "x": -18300.0,
         "cost": 3,
         "coins_base": 7
@@ -1669,9 +2100,8 @@
         "label": "자원 노드: 돌채석터 (서쪽 끝자락)",
         "x": -22420.0,
         "cost": 2,
-        "wood_base": 2,
-        "wood_per_band": 1,
-        "coins_base": 2
+        "coins_base": 4,
+        "coins_per_band": 1
       },
       {
         "id": "exp_w_16",
@@ -1684,7 +2114,7 @@
       {
         "id": "exp_w_17",
         "kind": "peddler_camp",
-        "label": "보부상 막사 (서쪽 끝자락)",
+        "label": "보부상이 남긴 짐 (서쪽 끝자락)",
         "x": -24480.0,
         "cost": 3,
         "coins_base": 7
@@ -1723,9 +2153,8 @@
         "label": "자원 노드: 돌채석터 (서쪽 끝자락)",
         "x": -28600.0,
         "cost": 2,
-        "wood_base": 2,
-        "wood_per_band": 1,
-        "coins_base": 2
+        "coins_base": 4,
+        "coins_per_band": 1
       },
       {
         "id": "exp_w_22",
@@ -1738,7 +2167,7 @@
       {
         "id": "exp_w_23",
         "kind": "peddler_camp",
-        "label": "보부상 막사 (서쪽 끝자락)",
+        "label": "보부상이 남긴 짐 (서쪽 끝자락)",
         "x": -30660.0,
         "cost": 3,
         "coins_base": 7
@@ -1777,9 +2206,8 @@
         "label": "자원 노드: 마른 장작 창고 (동쪽)",
         "x": 9220.0,
         "cost": 2,
-        "wood_base": 2,
-        "wood_per_band": 1,
-        "coins_base": 2
+        "coins_base": 4,
+        "coins_per_band": 1
       },
       {
         "id": "exp_e_04",
@@ -1792,7 +2220,7 @@
       {
         "id": "exp_e_05",
         "kind": "peddler_camp",
-        "label": "보부상 막사 (동쪽 변경)",
+        "label": "보부상이 남긴 짐 (동쪽 변경)",
         "x": 11280.0,
         "cost": 3,
         "coins_base": 7
@@ -1831,9 +2259,8 @@
         "label": "자원 노드: 오래된 숯가마 (동쪽)",
         "x": 16480.0,
         "cost": 2,
-        "wood_base": 2,
-        "wood_per_band": 1,
-        "coins_base": 2
+        "coins_base": 4,
+        "coins_per_band": 1
       },
       {
         "id": "exp_e_10",
@@ -1846,7 +2273,7 @@
       {
         "id": "exp_e_11",
         "kind": "peddler_camp",
-        "label": "보부상 막사 (동쪽 황무지)",
+        "label": "보부상이 남긴 짐 (동쪽 황무지)",
         "x": 18540.0,
         "cost": 3,
         "coins_base": 7
@@ -1885,9 +2312,8 @@
         "label": "자원 노드: 돌채석터 (동쪽 끝자락)",
         "x": 22660.0,
         "cost": 2,
-        "wood_base": 2,
-        "wood_per_band": 1,
-        "coins_base": 2
+        "coins_base": 4,
+        "coins_per_band": 1
       },
       {
         "id": "exp_e_16",
@@ -1900,7 +2326,7 @@
       {
         "id": "exp_e_17",
         "kind": "peddler_camp",
-        "label": "보부상 막사 (동쪽 끝자락)",
+        "label": "보부상이 남긴 짐 (동쪽 끝자락)",
         "x": 24840.0,
         "cost": 3,
         "coins_base": 7
@@ -1939,9 +2365,8 @@
         "label": "자원 노드: 돌채석터 (동쪽 끝자락)",
         "x": 29320.0,
         "cost": 2,
-        "wood_base": 2,
-        "wood_per_band": 1,
-        "coins_base": 2
+        "coins_base": 4,
+        "coins_per_band": 1
       },
       {
         "id": "exp_e_22",
@@ -1954,11 +2379,51 @@
       {
         "id": "exp_e_23",
         "kind": "peddler_camp",
-        "label": "보부상 막사 (동쪽 끝자락)",
+        "label": "보부상이 남긴 짐 (동쪽 끝자락)",
         "x": 31380.0,
         "cost": 3,
         "coins_base": 7
       }
     ]
+  },
+  "construction": {
+    "builder_factor": [
+      0.0,
+      1.0,
+      1.6,
+      2.1,
+      2.5
+    ],
+    "max_builders_per_site": 3,
+    "night_pause": true,
+    "times_sec": {
+      "wall_tier_1": 2.0,
+      "wall_tier_2": 4.0,
+      "wall_tier_3": 7.0,
+      "tower_tier_1": 3.5,
+      "tower_tier_2": 6.0,
+      "farm_plot": 2.5,
+      "cleared_farm": 2.5,
+      "fire_cart_tier_1": 5.0,
+      "fire_cart_tier_2": 8.0,
+      "town_tier_2": 10.0,
+      "town_tier_3": 16.0,
+      "outpost": 8.0
+    }
+  },
+  "merchant": {
+    "label": "보부상",
+    "home_x": 150.0,
+    "advance_cost": 1,
+    "return_coins": 8,
+    "trip_sec": 12.0,
+    "leave_walk_sec": 2.2,
+    "depart_distance": 560.0,
+    "return_walk_sec": 2.0,
+    "first_gift_coins": 8,
+    "first_gift_delay_sec": 6.0,
+    "arrive_radius": 110.0,
+    "interact_radius": 60.0,
+    "daily_limit": 0
   }
 }

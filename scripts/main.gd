@@ -447,10 +447,23 @@ var exposure_spawns := 0
 var exposure_warned := false
 var peddler_departed := false
 
-# --- Sprint 15: 자원 다원화(목재·옥·석재 기술) · 확장 맵 POI · 개발자 모드 ---
-var wood_stock := 0
-var wood_earned_total := 0
-var wood_spent_total := 0
+# --- Sprint 15: 자원 다원화(옥·석재 기술) · 확장 맵 POI · 개발자 모드 ---
+# --- Sprint 18 (원작 리워크): 엽전=체력 · 물리 엽전 수집 · 비용 슬롯 · 건축 시간 · 돌진 · 아날로그 이동/기력 · 나무 터 ---
+var coin_seq := 0
+var total_delivered_coins := 0
+var total_tree_coins := 0
+var total_slot_paid := 0
+var king_hit_count := 0
+var cleared_lots: Array[Dictionary] = []
+var merchant: Dictionary = {}
+var slot_fly_fx: Array[Dictionary] = []
+var slot_burst_fx: Array[Dictionary] = []
+var speed_tier := 0
+var speed_tier_override := -1
+var pointer_press_origin := Vector2.ZERO
+var pointer_drag_dist := 0.0
+var stamina_tired := false
+var cleared_wildlife_timer := 0.0
 var has_quarry_tech := false
 var quarry: Dictionary = {}
 var hermit: Dictionary = {}
@@ -467,6 +480,9 @@ var btn_dev: Button
 var jade_label: Label
 var resource_label: Label
 var debug_label: Label
+var speed_label: Label
+var stamina_bar: ProgressBar
+var pouch_text_label: Label
 
 
 func _ready() -> void:
@@ -492,6 +508,7 @@ func _apply_balance() -> void:
 	king_speed = float(balance.get_value("king", "speed", king_speed))
 	king_coins = int(balance.get_value("king", "start_coins", king_coins))
 	king_max_coins = int(balance.get_value("king", "max_coins", king_max_coins))
+	# Sprint 18: 피격 무적 시간 없음 (원작과 동일 — 같은 도깨비의 공격 쿨다운으로만 제한)
 	day_duration = float(balance.get_value("cycle", "day_duration_sec", day_duration))
 	dusk_warning_sec = float(balance.get_value("cycle", "dusk_warning_sec", dusk_warning_sec))
 	night_duration = float(balance.get_value("cycle", "night_duration_sec", night_duration))
@@ -692,34 +709,45 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 			"near_x": float(fc0.get("near_x", 0.0)), "cut_orders": 0, "cut_work": 0.0,
 			"warned": false, "gone": false,
 		})
-	# Sprint 16 (seq 88): 모든 벌목 가능 나무를 개별 트리 목록으로 관리 — 숲 군락(2×12) + 맵 전 구간 분산 나무
+	# Sprint 16 (seq 88): 모든 벌목 가능 나무를 개별 트리 목록으로 관리
+	# Sprint 18 (seq 107): 숲 군락은 작은 무리(3그루)로 줄이고, 나무를 맵 전 구간에 개별/작은 무리(2그루)로 흩어 배치
 	tree_cfg = balance.data.get("trees", {}) if balance.data.get("trees", {}) is Dictionary else {}
 	trees.clear()
+	cleared_lots.clear()
 	var tree_rad := float(tree_cfg.get("radius", 68.0))
 	var tree_slow := float(tree_cfg.get("slow_mult", 0.85))
+	var order_thin := int(tree_cfg.get("order_cost_thin", 1))
+	var order_thick := int(tree_cfg.get("order_cost_thick", 2))
+	var yield_thin := int(tree_cfg.get("yield_thin", 1))
+	var yield_thick := int(tree_cfg.get("yield_thick", 3))
+	var thick_bonus := float(tree_cfg.get("thick_radius_bonus", 8.0))
 	for f in forests:
-		var total_t := int(f.get("trees", 12))
-		var spread := float(f["radius"]) * float(f.get("spread_ratio", 0.78))
+		var total_t := int(f.get("trees", 3))
+		var spread := float(f["radius"]) * float(f.get("spread_ratio", 0.55))
 		for ti in range(total_t):
 			var frac := 0.0 if total_t <= 1 else (-1.0 + 2.0 * float(ti) / float(total_t - 1))
 			var tx := float(f["x"]) + frac * spread
+			var thick_g := (ti == 1)
 			trees.append({
-				"id": "%s_t%d" % [str(f["id"]), ti], "x": tx, "radius": tree_rad, "slow_mult": tree_slow,
-				"group": str(f["id"]), "zone": str(f.get("zone", "중심 마을")), "label": str(f["label"]),
-				"alive": true, "cut_orders": 0, "cut_work": 0.0,
+				"id": "%s_t%d" % [str(f["id"]), ti], "x": tx, "radius": tree_rad + (thick_bonus if thick_g else 0.0), "slow_mult": tree_slow,
+				"group": str(f["id"]), "zone": str(f.get("zone", "중심 마을")), "label": str(f["label"]) + (" 굵은 소나무" if thick_g else " 소나무"),
+				"alive": true, "cleared": false, "cut_orders": 0, "cut_work": 0.0, "order_coins": 0,
+				"thick": thick_g, "order_cost": order_thick if thick_g else order_thin, "yield_coins": yield_thick if thick_g else yield_thin,
 				"phase": float(ti) * 0.73 + float(f["x"]) * 0.01,
-				"height_mult": 0.90 + 0.20 * float((ti * 37 + absi(int(f["x"]))) % 7) / 6.0,
+				"height_mult": (1.06 if thick_g else 0.90) + 0.14 * float((ti * 37 + absi(int(f["x"]))) % 7) / 6.0,
 			})
 	for dc in (balance.data.get("dispersed_trees", []) as Array):
 		if not (dc is Dictionary):
 			continue
 		var dx := float(dc.get("x", 0.0))
+		var thick_d := bool(dc.get("thick", false))
 		trees.append({
-			"id": str(dc.get("id", "dt_%d" % trees.size())), "x": dx, "radius": tree_rad, "slow_mult": tree_slow,
+			"id": str(dc.get("id", "dt_%d" % trees.size())), "x": dx, "radius": tree_rad + (thick_bonus if thick_d else 0.0), "slow_mult": tree_slow,
 			"group": "", "zone": str(dc.get("zone", "")), "label": str(dc.get("label", "들소나무")),
-			"alive": true, "cut_orders": 0, "cut_work": 0.0,
+			"alive": true, "cleared": false, "cut_orders": 0, "cut_work": 0.0, "order_coins": 0,
+			"thick": thick_d, "order_cost": order_thick if thick_d else order_thin, "yield_coins": yield_thick if thick_d else yield_thin,
 			"phase": float(trees.size()) * 0.61,
-			"height_mult": 0.88 + 0.24 * float((absi(int(dx)) / 10) % 7) / 6.0,
+			"height_mult": (1.08 if thick_d else 0.88) + 0.20 * float((absi(int(dx)) / 10) % 7) / 6.0,
 		})
 	stamina_spots.clear()
 	var stam_cfg: Dictionary = balance.data.get("stamina", {})
@@ -734,10 +762,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	exposure_spawns = 0
 	exposure_warned = false
 	peddler_departed = false
-	# Sprint 15: 목재·옥·석재 기술·새 POI 상태 초기화
-	wood_stock = int(balance.get_value("resources", "wood", {}).get("start", 0)) if balance.get_value("resources", "wood", {}) is Dictionary else 0
-	wood_earned_total = 0
-	wood_spent_total = 0
+	# Sprint 15: 옥·석재 기술·새 POI 상태 초기화 (Sprint 18: 목재 자원 제거)
 	has_quarry_tech = false
 	hermit_unlocked = false
 	statue_guard = false
@@ -996,39 +1021,359 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	var cf_start := int(campfire_wildlife_cfg.get("start_count", 2))
 	for cf_i in range(cf_start):
 		_spawn_campfire_wildlife()
+	# Sprint 18: 보부상 상시 NPC · 비용 슬롯 · 이동/기력 · 터 상태 초기화
+	_init_merchant()
+	speed_tier = 0
+	speed_tier_override = -1
+	stamina_tired = false
+	pointer_press_origin = Vector2.ZERO
+	pointer_drag_dist = 0.0
+	slot_fly_fx.clear()
+	slot_burst_fx.clear()
+	coin_seq = 0
+	cleared_wildlife_timer = float(balance.get_value("trees", "cleared_wildlife_sec", 24.0)) if balance.get_value("trees", "cleared_wildlife_sec", 24.0) is float or balance.get_value("trees", "cleared_wildlife_sec", 24.0) is int else 24.0
+	king_hit_count = 0
+	total_delivered_coins = 0
+	total_tree_coins = 0
+	total_slot_paid = 0
 	_hide_overlays()
 
 
 # =========================================================
 # Sprint 15: 자원(목재·옥·석재 기술) · 개발자/유저 모드 · 레이아웃 점검 helpers
 # =========================================================
-func get_wood_cost(key: String) -> int:
-	var d: Variant = balance.data.get("costs_wood", {})
-	if d is Dictionary:
-		return int((d as Dictionary).get(key, 0))
-	return 0
+# =========================================================
+# Sprint 18: 엽전 단일 경제 · 물리 엽전 · 비용 슬롯 연출 · 건축 시간 · 보부상
+# =========================================================
+func _init_merchant() -> void:
+	var m: Variant = balance.data.get("merchant", {})
+	if not (m is Dictionary):
+		m = {}
+	merchant = {
+		"id": "merchant",
+		"x": float(m.get("home_x", 150.0)),
+		"home_x": float(m.get("home_x", 150.0)),
+		"mode": "home",
+		"timer": 0.0,
+		"first_gift_done": false,
+		"trip_count": 0,
+		"target_x": 0.0,
+		"label": str(m.get("label", "보부상")),
+	}
 
 
-func can_pay_wood(key: String) -> bool:
-	return wood_stock >= get_wood_cost(key)
+func _construction_sec(key: String) -> float:
+	var t: Variant = balance.get_value("construction", "times_sec", {})
+	if t is Dictionary:
+		return maxf(0.1, float((t as Dictionary).get(key, 3.0)))
+	return 3.0
 
 
-func pay_wood(key: String) -> bool:
-	var w := get_wood_cost(key)
-	if wood_stock < w:
+func _begin_construction(site: Dictionary, key: String, target_tier: int = 0) -> void:
+	site["constructing"] = true
+	site["build_work"] = 0.0
+	site["build_sec"] = _construction_sec(key)
+	site["build_key"] = key
+	site["build_target"] = target_tier
+	site["assigned_builders"] = 0
+
+
+func _builder_factor(cnt: int) -> float:
+	var arr: Array = balance.get_value("construction", "builder_factor", [0.0, 1.0, 1.6, 2.1, 2.5])
+	if cnt <= 0:
+		return 0.0
+	return float(arr[clampi(cnt, 0, arr.size() - 1)])
+
+
+func _get_construction_sites() -> Array[Dictionary]:
+	# 건축 중이거나 결제 후 목수 작업을 기다리는 사이트 전부 (outposts 포함)
+	var out: Array[Dictionary] = []
+	for w in walls:
+		if bool(w.get("constructing", false)):
+			out.append(w)
+	for t in towers:
+		if bool(t.get("constructing", false)):
+			out.append(t)
+	for fc in fire_carts:
+		if bool(fc.get("constructing", false)):
+			out.append(fc)
+	for fp in farm_plots:
+		if bool(fp.get("constructing", false)):
+			out.append(fp)
+	for op in outposts:
+		if bool(op.get("constructing", false)) or bool(op.get("site_ready", false)):
+			out.append(op)
+	for lot in cleared_lots:
+		if bool(lot.get("constructing", false)):
+			out.append(lot)
+	if bool(town_center.get("constructing", false)):
+		out.append(town_center)
+	return out
+
+
+func _complete_construction(site: Dictionary) -> void:
+	var key := str(site.get("build_key", ""))
+	site["constructing"] = false
+	site["build_work"] = 0.0
+	var sx := float(site.get("x", 0.0))
+	_spawn_particles("build", sx, 14)
+	play_sfx("build")
+	if key.begins_with("wall_tier_"):
+		var nt := int(site.get("build_target", int(site.get("tier", 0)) + 1))
+		site["tier"] = nt
+		var hp_arr: Array = balance.get_value("walls", "hp_by_tier", [0, 30, 70, 140])
+		site["max_hp"] = float(hp_arr[clampi(nt, 0, hp_arr.size() - 1)])
+		site["hp"] = float(site["max_hp"])
+		site["collapsed"] = false
+		add_banner("%s 완성! (HP %.0f)" % ["목책" if nt == 1 else "석벽 Lv.%d" % nt, float(site["max_hp"])], 2.2)
+		_autosave("build_wall_%s_t%d" % [str(site.get("id", "wall")), nt])
+	elif key.begins_with("tower_tier_"):
+		var nt2 := int(site.get("build_target", int(site.get("tier", 0)) + 1))
+		site["tier"] = nt2
+		site["attack_timer"] = 0.0
+		add_banner("%s 완성!" % ("목조 망루 Lv.1" if nt2 == 1 else "석탑 망루 Lv.2"), 2.5)
+		_autosave("build_tower_%s_t%d" % [str(site.get("id", "tower")), nt2])
+	elif key == "town_tier_2" or key == "town_tier_3":
+		var nt3 := int(site.get("build_target", int(site.get("tier", 1)) + 1))
+		site["tier"] = nt3
+		add_banner("본진 성장: %s! %s" % [_town_label(nt3), _town_unlock_text(nt3)], 3.0)
+		_autosave("build_town_t%d" % nt3)
+	elif key.begins_with("fire_cart_tier_"):
+		var nt4 := int(site.get("build_target", int(site.get("tier", 0)) + 1))
+		site["tier"] = nt4
+		site["attack_timer"] = 0.0
+		var tiers: Array = balance.get_value("fire_cart", "tiers", [])
+		var flbl := str(tiers[nt4].get("label", "화차")) if nt4 < tiers.size() else "화차"
+		add_banner("%s 설치 완료!" % flbl, 2.5)
+		_autosave("build_fire_cart_%s_t%d" % [str(site.get("id", "fc")), nt4])
+	elif key == "farm_plot" or key == "cleared_farm":
+		site["built"] = true
+		site["coins"] = 0
+		if key == "cleared_farm":
+			farm_plots.append({"x": sx, "side": -1 if sx < 0.0 else 1, "built": true, "coins": 0})
+			site["farm_index"] = farm_plots.size() - 1
+			add_banner("벌목 터에 논 완성! 농민이 수확하면 엽전을 물고 다니다가 세자 앞에서 뱉습니다", 2.8)
+		else:
+			add_banner("논 완성! 농민이 수확하면 엽전을 물고 다니다가 세자 앞에서 뱉습니다", 2.5)
+		_autosave("build_farm")
+	elif key == "outpost":
+		site["site_ready"] = false
+		site["built"] = true
+		add_banner("%s 건설 완료! 밤마다 들판을 사수합니다" % str(site.get("label", "전초기지")), 3.0)
+		_autosave("build_%s" % str(site.get("id", "outpost")))
+	else:
+		add_banner("공사 완료!", 2.0)
+
+
+func _spawn_single_coin(x: float, vx: float = 0.0, kind: String = "burst", h: float = 30.0) -> int:
+	# 물리 엽전 1닢 — vx(튕김 속도)와 h(공중 높이)로 굴러·튀어 떨어진다
+	coin_seq += 1
+	dropped_coins.append({
+		"x": clampf(x, world_min_x + 20.0, world_max_x - 20.0), "age": 0.0, "claimed": false,
+		"vx": vx, "h": h, "bait": kind == "bait", "from_hit": kind == "hit",
+		"cid": coin_seq, "kind": kind,
+	})
+	return coin_seq
+
+
+func _spawn_coin_burst(amount: int, x: float, spread_px: float = 120.0, kind: String = "burst") -> void:
+	# 수입·보상·피격 드랍을 전부 '바닥에 떨어지는 물리 엽전'으로 통일한다
+	if amount <= 0:
+		return
+	for i in range(amount):
+		var t := 0.0 if amount <= 1 else (float(i) / float(amount - 1)) * 2.0 - 1.0
+		var cx := x + t * spread_px * 0.5 + sin(float(i) * 2.3) * 12.0
+		var vx := t * spread_px * 1.1
+		var hh := 34.0 + absf(t) * 24.0
+		if kind == "hit":
+			# 피격 시 세자 앞에서 사방으로 튀어 오른다
+			vx = t * 190.0 + sin(float(i) * 1.7) * 55.0
+			hh = 48.0 + absf(t) * 34.0
+		_spawn_single_coin(cx, vx, kind, hh)
+
+
+func _spawn_slot_fly(from_x: float, to_x: float, count: int = 1) -> void:
+	# 지불된 엽전이 세자 → 대상 머리 위 비용 슬롯으로 날아가는 연출
+	for i in range(maxi(1, count)):
+		slot_fly_fx.append({"from_x": from_x, "to_x": to_x, "age": -0.05 * float(i), "life": 0.36})
+	if slot_fly_fx.size() > 48:
+		slot_fly_fx = slot_fly_fx.slice(slot_fly_fx.size() - 48)
+
+
+func _spawn_slot_burst(x: float, paid: int, total: int, life: float = 0.55) -> void:
+	# 버튼으로 내는 비용(무관 승진·화포장·주사위 등)의 슬롯 채우기 연출
+	slot_burst_fx.append({"x": x, "paid": paid, "total": total, "age": 0.0, "life": life})
+
+
+func _on_coin_paid(cx: float) -> void:
+	total_slot_paid += 1
+	_spawn_slot_fly(king_x, cx, 1)
+	play_sfx("coin")
+	_spawn_particles("coin", cx, 2)
+
+
+func _update_slot_fx(delta: float) -> void:
+	for i in range(slot_fly_fx.size() - 1, -1, -1):
+		slot_fly_fx[i]["age"] = float(slot_fly_fx[i]["age"]) + delta
+		if float(slot_fly_fx[i]["age"]) >= float(slot_fly_fx[i]["life"]):
+			slot_fly_fx.remove_at(i)
+	for i in range(slot_burst_fx.size() - 1, -1, -1):
+		slot_burst_fx[i]["age"] = float(slot_burst_fx[i]["age"]) + delta
+		if float(slot_burst_fx[i]["age"]) >= float(slot_burst_fx[i]["life"]):
+			slot_burst_fx.remove_at(i)
+
+
+func _update_merchant(delta: float) -> void:
+	# Sprint 18: 보부상 상시 NPC — 첫 방문 무료 8엽전, 1엽전을 주면 멀리 다녀와 8엽전을 왕 앞에 뿌린다
+	if merchant.is_empty():
+		return
+	var mcfg: Dictionary = balance.data.get("merchant", {}) if balance.data.get("merchant", {}) is Dictionary else {}
+	var mx := float(merchant.get("x", merchant.get("home_x", 150.0)))
+	var home := float(merchant.get("home_x", 150.0))
+	var mode := str(merchant.get("mode", "home"))
+	var arrive_r := float(mcfg.get("arrive_radius", 110.0))
+	if mode == "home":
+		merchant["x"] = move_toward(mx, home, 220.0 * delta)
+		merchant["timer"] = maxf(0.0, float(merchant.get("timer", 0.0)) - delta)
+		if not bool(merchant.get("first_gift_done", false)) and absf(king_x - float(merchant["x"])) <= arrive_r:
+			merchant["first_gift_done"] = true
+			var gift := int(mcfg.get("first_gift_coins", 8))
+			_spawn_coin_burst(gift, float(merchant["x"]), 90.0, "burst")
+			add_banner("보부상 첫 방문 — 엽전 %d닢을 뿌립니다! 1엽전을 주면 멀리 다녀와 8엽전으로 돌아옵니다" % gift, 3.4)
+			play_sfx("coin")
+			_autosave("merchant_first_gift")
+	elif mode == "away":
+		var target := float(merchant.get("target_x", home + float(mcfg.get("depart_distance", 560.0))))
+		merchant["x"] = move_toward(mx, target, 240.0 * delta)
+		merchant["timer"] = float(merchant.get("timer", 0.0)) - delta
+		if float(merchant["timer"]) <= 0.0:
+			merchant["mode"] = "return"
+			merchant["timer"] = 0.0
+	elif mode == "return":
+		var front := king_x + 46.0 * (1.0 if king_x <= home else -1.0)
+		merchant["x"] = move_toward(mx, front, 260.0 * delta)
+		merchant["timer"] = float(merchant.get("timer", 0.0)) + delta
+		if absf(float(merchant["x"]) - front) <= 24.0 or float(merchant["timer"]) > 8.0:
+			var ret := int(mcfg.get("return_coins", 8))
+			_spawn_coin_burst(ret, float(merchant["x"]), 80.0, "burst")
+			add_banner("보부상이 돌아와 엽전 %d닢을 뿌립니다!" % ret, 2.8)
+			play_sfx("coin")
+			merchant["trip_count"] = int(merchant.get("trip_count", 0)) + 1
+			merchant["mode"] = "home"
+			merchant["timer"] = 0.0
+			_autosave("merchant_return")
+
+
+func _merchant_offer_coin() -> bool:
+	if merchant.is_empty():
 		return false
-	wood_stock -= w
-	wood_spent_total += w
+	if str(merchant.get("mode", "home")) != "home":
+		king_coins = mini(king_max_coins, king_coins + 1)
+		add_banner("보부상이 멀리 다녀오는 중입니다 (남은 시간 %.0f초)" % maxf(0.0, float(merchant.get("timer", 0.0))), 2.0)
+		return false
+	var mcfg: Dictionary = balance.data.get("merchant", {}) if balance.data.get("merchant", {}) is Dictionary else {}
+	var home := float(merchant.get("home_x", 150.0))
+	var coin_cost := int(mcfg.get("advance_cost", 1))
+	merchant["coins"] = int(merchant.get("coins", 0)) + 1
+	if int(merchant["coins"]) < coin_cost:
+		return true
+	merchant["coins"] = 0
+	merchant["mode"] = "away"
+	merchant["timer"] = float(mcfg.get("trip_sec", 12.0))
+	var dir := 1.0 if king_x >= home else -1.0
+	merchant["target_x"] = clampf(home + dir * float(mcfg.get("depart_distance", 560.0)), world_min_x + 60.0, world_max_x - 60.0)
+	add_banner("보부상에게 엽전 %d닢 — 멀리 다녀와서 엽전 %d닢으로 돌아옵니다 (약 %.0f초)" % [coin_cost, int(mcfg.get("return_coins", 8)), float(mcfg.get("trip_sec", 12.0))], 3.0)
+	_autosave("merchant_trip")
 	return true
 
 
-func offer_wood(key: String) -> bool:
-	# 엽전을 받기 전에 목재 비축을 확인한다 (부족 시 엽전 환급 안내용)
-	var w := get_wood_cost(key)
-	if wood_stock < w:
-		king_coins = mini(king_max_coins, king_coins + 1)
-		add_banner("목재가 부족합니다 (필요 목재 %d · 비축 %d) — 숲 팻말에서 벌목을 지시하세요" % [w, wood_stock], 2.8)
+func _update_cleared_lots(delta: float) -> void:
+	# Sprint 18: 벌목 터 — 풀밭이 되어 시간이 지나면 사냥감이 찾아온다 (겨울 제외)
+	if cleared_lots.is_empty():
+		return
+	if phase != Phase.DAY and phase != Phase.DUSK_WARNING:
+		return
+	if is_winter():
+		return
+	cleared_wildlife_timer -= delta
+	if cleared_wildlife_timer > 0.0:
+		return
+	cleared_wildlife_timer = 24.0
+	for lot in cleared_lots:
+		var lx := float(lot.get("x", 0.0))
+		if absf(lx - king_x) > 2400.0:
+			continue
+		var has_w := false
+		for w in wildlife:
+			if absf(float(w["x"]) - lx) <= 110.0:
+				has_w = true
+				break
+		if has_w:
+			continue
+		_spawn_wildlife("rabbit", clampf(lx + 24.0, world_min_x + 120.0, world_max_x - 120.0))
+		lot["wildlife"] = true
+		break
+
+
+func _rebuild_cleared_lots_from_trees() -> void:
+	# 구 세이브 호환: 벌목된 나무 자리에 터(cleared lot)가 없으면 새로 만든다
+	for t in trees:
+		if bool(t.get("alive", true)):
+			continue
+		var tx := float(t["x"])
+		var found := false
+		for lot in cleared_lots:
+			if absf(float(lot.get("x", 0.0)) - tx) <= 12.0:
+				found = true
+				break
+		if not found:
+			cleared_lots.append({"x": tx, "tree_id": str(t.get("id", "")), "built": false, "constructing": false, "coins": 0, "build_work": 0.0, "build_sec": 0.0, "build_key": "", "build_target": 0, "assigned_builders": 0, "thick": bool(t.get("thick", false)), "wildlife": false})
+
+
+func _unit_coin_cap(job: int) -> int:
+	match job:
+		Job.ARCHER: return int(balance.get_value("units", "archer_coin_cap", 11))
+		Job.FARMER: return int(balance.get_value("units", "farmer_coin_cap", 14))
+		Job.BUILDER: return int(balance.get_value("units", "builder_coin_cap", 6))
+		Job.OFFICER: return int(balance.get_value("units", "officer_coin_cap", 11))
+	return 0
+
+
+func _give_unit_coins(u: Dictionary, n: int, x: float) -> void:
+	# 수입 엽전은 자동 입금되지 않는다 — 주민이 들고 다니다가 세자 앞에서 뱉는다
+	if n <= 0:
+		return
+	var cap := _unit_coin_cap(int(u["job"]))
+	var cur := int(u.get("carry_coins", 0))
+	var fit := maxi(0, mini(n, cap - cur))
+	u["carry_coins"] = cur + fit
+	if n - fit > 0:
+		_spawn_coin_burst(n - fit, x, 46.0, "burst")
+
+
+func _update_carried_delivery(u: Dictionary, delta: float) -> bool:
+	# 세자가 가까이에서 천천히 움직이거나 멈추면 보유 엽전을 하나씩 뱉어 바닥에 떨어뜨린다
+	if int(u.get("carry_coins", 0)) <= 0:
 		return false
+	if _unit_coin_cap(int(u["job"])) <= 0:
+		return false
+	var ux := float(u["x"])
+	var deliver_r := float(balance.get_value("units", "deliver_radius", 150.0))
+	if absf(ux - king_x) > deliver_r:
+		return false
+	# 전력질주 중에는 뱉지 않는다 (천천히 걷거나 멈출 때만)
+	if king_moving and speed_tier >= 2:
+		return false
+	u["deliver_timer"] = maxf(0.0, float(u.get("deliver_timer", 0.0)) - delta)
+	if float(u["deliver_timer"]) <= 0.0:
+		u["deliver_timer"] = float(balance.get_value("units", "deliver_interval_sec", 0.32))
+		u["carry_coins"] = int(u["carry_coins"]) - 1
+		total_delivered_coins += 1
+		var dir := signf(king_x - ux)
+		if dir == 0.0:
+			dir = 1.0
+		var drop_x := ux + dir * 14.0
+		_spawn_single_coin(drop_x, dir * float(balance.get_value("units", "deliver_coin_spit_speed", 90.0)) * 0.6, "burst", 20.0)
 	return true
 
 
@@ -1131,9 +1476,11 @@ func get_exploration_event_reward(ev: Dictionary) -> Dictionary:
 	var ex := float(ev.get("x", 0.0))
 	var band := get_exploration_band(absf(ex))
 	var mult := get_exploration_reward_mult(ex)
-	var coins := int(round(float(ev.get("coins_base", 0.0)) * mult))
+	# Sprint 18: 목재 보상 제거 — 목재 1은 엽전 1로 환산해 물리 엽전으로 지급
+	var coins_raw := float(ev.get("coins_base", 0.0)) + float(ev.get("coins_per_band", 0)) * float(band) + float(ev.get("wood_base", 0)) + float(ev.get("wood_per_band", 0)) * float(band)
+	var coins := int(round(coins_raw * mult))
 	var jades := int(ev.get("jades_base", 0)) + int(ev.get("jades_per_band", 0)) * band
-	var wood := int(ev.get("wood_base", 0)) + int(ev.get("wood_per_band", 0)) * band
+	var wood := 0
 	var talisman := 1 if int(ev.get("talisman_from_band", 99)) <= band else 0
 	return {"coins": coins, "jades": jades, "wood": wood, "talisman": talisman, "band": band}
 
@@ -1190,22 +1537,17 @@ func _complete_exploration_event(ev: Dictionary) -> void:
 	ev["completed"] = true
 	var rw: Dictionary = get_exploration_event_reward(ev)
 	var coins := int(rw.get("coins", 0))
+	# Sprint 18: 보상 엽전은 자동 입금하지 않고 이벤트 자리 바닥에 물리 엽전으로 떨어뜨린다
 	if coins > 0:
-		var added := add_yeopjeon(coins)
-		vault_coins += coins - added
+		_spawn_coin_burst(coins, float(ev.get("x", 0.0)), 110.0, "burst")
 	var jades := int(rw.get("jades", 0))
 	if jades > 0:
 		grant_jades(jades)
-	var wood := int(rw.get("wood", 0))
-	if wood > 0:
-		wood_stock += wood
-		wood_earned_total += wood
 	if int(rw.get("talisman", 0)) > 0:
 		has_protection_talisman = true
 	var hint := []
-	if coins > 0: hint.append("엽전 +%d" % coins)
+	if coins > 0: hint.append("엽전 +%d (바닥에 떨어짐 — 주워 담으세요)" % coins)
 	if jades > 0: hint.append("옥 +%d" % jades)
-	if wood > 0: hint.append("목재 +%d" % wood)
 	if int(rw.get("talisman", 0)) > 0: hint.append("보호 부적 +1")
 	add_banner("%s 완료! %s" % [str(ev.get("label", "탐험 지점")), " · ".join(PackedStringArray(hint))], 3.2)
 	_spawn_particles("spark", float(ev.get("x", 0.0)), 16)
@@ -1324,12 +1666,13 @@ func damage_small_gate(gate_idx: int, dmg: float) -> bool:
 	var rcfg: Dictionary = balance.data.get("small_gates", {})
 	var rw_coins := int(rcfg.get("reward_coins", 6))
 	var rw_jade := int(rcfg.get("reward_jade", 1))
-	king_coins = mini(king_max_coins, king_coins + rw_coins)
+	# Sprint 18: 보상 엽전은 바닥에 물리 엽전으로 떨어뜨린다
+	_spawn_coin_burst(rw_coins, float(g.get("x", 0.0)), 100.0, "burst")
 	if rw_jade > 0:
 		grant_jades(rw_jade)
 	_remove_small_gate_guards(side)
 	_spawn_particles("fire", float(g.get("x", 0.0)), 18)
-	add_banner("작은 귀문 파괴! %s 방향 압박 감소 — 보상 엽전 +%d · 옥 +%d" % ["서쪽" if side < 0 else "동쪽", rw_coins, rw_jade], 3.5)
+	add_banner("작은 귀문 파괴! %s 방향 압박 감소 — 보상 엽전 %d닢(바닥) · 옥 +%d" % ["서쪽" if side < 0 else "동쪽", rw_coins, rw_jade], 3.5)
 	play_sfx("win")
 	_autosave("small_gate_destroyed_%s" % str(g.get("id", "")))
 	return true
@@ -1376,7 +1719,7 @@ func _update_gate_guard(e: Dictionary, delta: float, base_spd: float) -> void:
 			e["x"] = move_toward(ex, chase_x, base_spd * float(e.get("speed_mult", 1.0)) * 0.72 * delta)
 		elif chase_x == king_x and absf(ex - king_x) <= 30.0 and float(e["attack_timer"]) <= 0.0:
 			e["attack_timer"] = cd
-			damage_king()
+			damage_king(str(e.get("variant", "normal")))
 	else:
 		e["x"] = move_toward(ex, home_x, base_spd * 0.6 * delta)
 
@@ -1794,6 +2137,51 @@ func _setup_camera_and_hud() -> void:
 	pouch_bar.show_percentage = false
 	coin_bg.add_child(pouch_bar)
 
+	# Sprint 18: 주머니가 차오르는 모습을 숫자로도 표시 (주머니 18/20)
+	pouch_text_label = Label.new()
+	pouch_text_label.position = Vector2(112, 14)
+	pouch_text_label.size = Vector2(84, 26)
+	pouch_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	pouch_text_label.add_theme_font_override("font", KOREAN_FONT)
+	pouch_text_label.add_theme_font_size_override("font_size", 13)
+	pouch_text_label.add_theme_color_override("font_color", Color(0.94, 0.86, 0.62))
+	pouch_text_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coin_bg.add_child(pouch_text_label)
+
+	# Sprint 18: 이동 속도 단계 · 탈것 지구력 HUD (화면 하단 중앙)
+	speed_label = Label.new()
+	speed_label.anchor_left = 0.5
+	speed_label.anchor_right = 0.5
+	speed_label.anchor_top = 1.0
+	speed_label.anchor_bottom = 1.0
+	speed_label.offset_left = -220.0
+	speed_label.offset_right = 220.0
+	speed_label.offset_top = -66.0
+	speed_label.offset_bottom = -34.0
+	speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	speed_label.add_theme_font_override("font", KOREAN_FONT)
+	speed_label.add_theme_font_size_override("font_size", 18)
+	speed_label.add_theme_color_override("font_color", Color(0.86, 0.94, 1.0))
+	speed_label.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.08, 0.92))
+	speed_label.add_theme_constant_override("outline_size", 4)
+	speed_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(speed_label)
+
+	stamina_bar = ProgressBar.new()
+	stamina_bar.anchor_left = 0.5
+	stamina_bar.anchor_right = 0.5
+	stamina_bar.anchor_top = 1.0
+	stamina_bar.anchor_bottom = 1.0
+	stamina_bar.offset_left = -130.0
+	stamina_bar.offset_right = 130.0
+	stamina_bar.offset_top = -30.0
+	stamina_bar.offset_bottom = -16.0
+	stamina_bar.min_value = 0
+	stamina_bar.max_value = 100
+	stamina_bar.show_percentage = false
+	stamina_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(stamina_bar)
+
 	# --- Sprint 15: 옥(보석)을 엽전과 따로 명확히 표시 ---
 	var jade_icon := TextureRect.new()
 	jade_icon.texture = _create_jade_icon_texture()
@@ -2194,6 +2582,8 @@ func _do_context_action() -> void:
 		return
 	match str(act.get("id", "")):
 		"peddler":
+			_spawn_slot_fly(king_x, float(peddler.get("x", 910.0)), int(peddler.get("cost", 3)))
+			_spawn_slot_burst(float(peddler.get("x", 910.0)), int(peddler.get("cost", 3)), int(peddler.get("cost", 3)))
 			var pres := open_peddler_bundle()
 			if bool(pres.get("ok", false)):
 				add_banner(last_peddler_result, 2.2)
@@ -2309,6 +2699,8 @@ func handle_world_pointer_press(screen_pos: Vector2, king_screen_x: float) -> bo
 	var dir := -1.0 if screen_pos.x < king_screen_x else 1.0
 	pointer_held = true
 	pointer_screen_pos = screen_pos
+	pointer_press_origin = screen_pos
+	pointer_drag_dist = 0.0
 	pointer_dir = dir
 	tap_nudge_dir = dir
 	tap_nudge_timer = 0.22
@@ -2357,6 +2749,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			handle_world_pointer_release()
 	elif event is InputEventMouseMotion and pointer_held:
 		pointer_screen_pos = event.position
+		pointer_drag_dist = absf(event.position.x - pointer_press_origin.x)
 		pointer_dir = -1.0 if event.position.x < _get_king_screen_x() else 1.0
 	elif event is InputEventScreenTouch:
 		if event.pressed:
@@ -2365,6 +2758,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			handle_world_pointer_release()
 	elif event is InputEventScreenDrag and pointer_held:
 		pointer_screen_pos = event.position
+		pointer_drag_dist = absf(event.position.x - pointer_press_origin.x)
 		pointer_dir = -1.0 if event.position.x < _get_king_screen_x() else 1.0
 
 
@@ -2384,6 +2778,43 @@ func _get_move_axis() -> float:
 		elif tap_nudge_timer > 0.0:
 			axis = tap_nudge_dir
 	return axis
+
+
+func _speed_tier_mult(tier: int) -> float:
+	var st: Dictionary = {}
+	var mv: Variant = balance.data.get("movement", {})
+	if mv is Dictionary and (mv as Dictionary).get("speed_tiers", {}) is Dictionary:
+		st = (mv as Dictionary).get("speed_tiers", {})
+	match tier:
+		2: return float(st.get("sprint_mult", 1.5))
+		1: return float(st.get("run_mult", 1.0))
+	return float(st.get("walk_mult", 0.5))
+
+
+func _desired_speed_tier() -> int:
+	# Sprint 18: 아날로그 드래그(드래그 거리) / 키보드(짧게=걷기, 계속=달리기, Shift=전력질주)
+	if speed_tier_override >= 0:
+		return speed_tier_override
+	if absf(move_input_override) > 0.01:
+		return 1
+	var st: Dictionary = {}
+	var mv: Variant = balance.data.get("movement", {})
+	if mv is Dictionary and (mv as Dictionary).get("speed_tiers", {}) is Dictionary:
+		st = (mv as Dictionary).get("speed_tiers", {})
+	if pointer_held:
+		var d := absf(pointer_screen_pos.x - pointer_press_origin.x)
+		if d >= float(st.get("drag_run_max_px", 190.0)):
+			return 2
+		if d >= float(st.get("drag_walk_max_px", 70.0)):
+			return 1
+		return 0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_RIGHT):
+		if Input.is_key_pressed(KEY_SHIFT):
+			return 2
+		if move_hold_time >= float(st.get("keyboard_walk_hold_sec", 0.35)):
+			return 1
+		return 0
+	return 0
 
 
 func step_simulation(delta: float) -> void:
@@ -2423,18 +2854,22 @@ func step_simulation(delta: float) -> void:
 		if float(drop_fx_list[i]["age"]) > 0.65:
 			drop_fx_list.remove_at(i)
 
-	# 1. King movement (Sprint 13: 지속 이동 시 갈기 질주 보너스)
+	# 1. King movement (Sprint 18: 아날로그 드래그 · 키보드 3단계 속도(걷기/달리기/전력질주) + 탈것 지구력)
 	var axis := _get_move_axis()
 	king_moving = absf(axis) > 0.01
+	var tier_mult := 1.0
 	if king_moving:
 		king_facing = signf(axis)
 		move_hold_time += delta
-		var gal_t := clampf(move_hold_time / maxf(0.05, gallop_ramp_sec), 0.0, 1.0)
-		var spd_mult := lerpf(1.0, gallop_mult, gal_t)
+		var want_tier := _desired_speed_tier()
+		if stamina_tired and want_tier >= 1:
+			want_tier = 0
+		speed_tier = want_tier
+		tier_mult = _speed_tier_mult(speed_tier)
 		var urange := get_unlocked_x_range()
 		var lo := maxf(world_min_x + 40.0, urange.x + 40.0)
 		var hi := minf(world_max_x - 40.0, urange.y - 40.0)
-		var nx := king_x + axis * king_speed * spd_mult * delta
+		var nx := king_x + axis * king_speed * tier_mult * delta
 		var nclamped := nx
 		if king_x >= lo and king_x <= hi:
 			nclamped = clampf(nx, lo, hi)
@@ -2446,15 +2881,39 @@ func step_simulation(delta: float) -> void:
 			if banner_override_timer <= 0.0:
 				add_banner("아직 이 너머로는 갈 수 없습니다 — 본진을 키워 구역을 여세요", 2.2)
 		king_x = nclamped
-		ride_cycle += delta * king_speed * spd_mult * 0.055
+		ride_cycle += delta * king_speed * tier_mult * 0.055
 	else:
 		move_hold_time = 0.0
+		speed_tier = 0
 		ride_cycle += delta * 2.0
+	# Sprint 18: 탈것 지구력 — 전력질주는 기력을 소모하고, 0이 되면 지쳐 걷기까지만 가능
+	var mcfg0: Dictionary = balance.data.get("mounts", {}) if balance.data.get("mounts", {}) is Dictionary else {}
+	var mount_cfg0: Dictionary = mcfg0.get(current_mount, {}) if mcfg0.get(current_mount, {}) is Dictionary else {}
+	var sprint_drain := float(mount_cfg0.get("sprint_drain_per_sec", balance.get_value("stamina", "sprint_drain_per_sec", 12.0)))
+	if king_moving and speed_tier == 2:
+		mount_stamina = maxf(0.0, mount_stamina - sprint_drain * delta)
+		if mount_stamina <= 0.0 and not stamina_tired:
+			stamina_tired = true
+			add_banner("탈것이 지쳐 헥헥거립니다! 천천히 달리거나 멈추면 회복됩니다", 2.6)
+			play_sfx("hit")
+	else:
+		var regen := float(balance.get_value("stamina", "regen_idle_per_sec", 6.0))
+		if king_moving:
+			regen = float(balance.get_value("stamina", "regen_walk_per_sec", 3.0)) if speed_tier == 0 else float(balance.get_value("stamina", "regen_run_per_sec", 1.5))
+		if _get_near_stamina_spot() != -1:
+			regen = maxf(regen, float(balance.get_value("stamina", "spot_regen_per_sec", 30.0)))
+		mount_stamina = minf(mount_max_stamina, mount_stamina + regen * delta)
+		if stamina_tired and mount_stamina >= mount_max_stamina * float(balance.get_value("stamina", "tired_recover_threshold", 0.3)):
+			stamina_tired = false
+			add_banner("탈것의 기력이 돌아왔습니다 — 다시 전력질주할 수 있습니다", 2.0)
 	_check_mount_discoveries()
 
 	if royal_seal_dropped and absf(king_x - royal_seal_x) < 42.0:
 		royal_seal_dropped = false
 		has_royal_seal = true
+		add_banner("떨어진 어보를 되찾았습니다!", 2.5)
+		play_sfx("win")
+		_autosave("royal_seal_recovered")
 
 	# 2. State machine
 	phase_timer -= delta
@@ -2551,11 +3010,10 @@ func step_simulation(delta: float) -> void:
 	if morale_timer > 0.0:
 		morale_timer = maxf(0.0, morale_timer - delta)
 
-	# 8c. Mount stamina regen (Sprint 14 seq 80: 기본 재생 느림 + 풀밭·약수터 회복 지점 가속) & weather/water
-	var stamina_regen := float(balance.get_value("stamina", "base_regen_per_sec", 2.5))
-	if _get_near_stamina_spot() != -1:
-		stamina_regen = float(balance.get_value("stamina", "spot_regen_per_sec", 30.0))
-	mount_stamina = minf(mount_max_stamina, mount_stamina + stamina_regen * delta)
+	# 8c. Sprint 18: 보부상 상시 NPC · 비용 슬롯 연출 · 벌목 터 · 날씨
+	_update_merchant(delta)
+	_update_slot_fx(delta)
+	_update_cleared_lots(delta)
 	update_weather_water(delta)
 
 	# 9. Camp vagrant respawn (사냥터 캠프가 건물로 막히면 모집원이 줄어듦)
@@ -2700,19 +3158,16 @@ func can_upgrade_town() -> bool:
 
 
 func upgrade_town_center() -> bool:
-	if not can_upgrade_town():
+	if not can_upgrade_town() or bool(town_center.get("constructing", false)):
 		return false
 	var next_t := get_town_tier() + 1
 	var cost := get_town_upgrade_cost(next_t)
 	if king_coins < cost:
 		return false
 	king_coins -= cost
-	town_center["tier"] = next_t
-	town_center["coins"] = 0
-	add_banner("본진 성장: %s! %s" % [_town_label(next_t), _town_unlock_text(next_t)], 3.0)
-	_spawn_particles("build", float(town_center["x"]), 14)
-	play_sfx("build")
-	_autosave("upgrade_town_t%d" % next_t)
+	_spawn_slot_fly(king_x, float(town_center.get("x", 0.0)), cost)
+	_begin_construction(town_center, "town_tier_%d" % next_t, next_t)
+	add_banner("본진 공사 시작 — 목수가 짓습니다 (%.1f초)" % float(town_center["build_sec"]), 3.0)
 	return true
 
 
@@ -3268,56 +3723,65 @@ func get_tree_guide_text(t: Dictionary) -> String:
 	if t.is_empty():
 		return ""
 	if not bool(t.get("alive", true)):
-		return "그루터기 — 벌목된 %s (감속 범위 없음)" % str(t.get("label", "소나무"))
-	return "%s — 자연 방벽: 이 나무 곁의 지상 도깨비 이동 x%.2f (%.0f%% 감속 · 날도깨비 제외)\n[엽전 떨어뜨리기]로 벌목 지시 (1닢 → 목재 +1, 베면 감속 범위 즉시 소멸)" % [
-		str(t.get("label", "들소나무")), float(t.get("slow_mult", 0.85)), (1.0 - float(t.get("slow_mult", 0.85))) * 100.0,
+		return "벌목 터 — 풀밭이 된 %s 자리 (감속 범위 없음 · 사냥감이 오거나 논을 지을 수 있음)" % str(t.get("label", "소나무"))
+	var thick_txt := "굵은 나무" if bool(t.get("thick", false)) else "얇은 나무"
+	return "%s (%s) — 자연 방벽: 이 나무 곁의 지상 도깨비 이동 x%.2f (%.0f%% 감속 · 날도깨비 제외)\n나무 위 빈 엽전 슬롯에 %d닢을 채우면 목수가 와서 벱니다 · 베면 엽전 %d닢을 목수가 물고 돌아와 뱉습니다" % [
+		str(t.get("label", "들소나무")), thick_txt, float(t.get("slow_mult", 0.85)), (1.0 - float(t.get("slow_mult", 0.85))) * 100.0,
+		int(t.get("order_cost", 1)), int(t.get("yield_coins", 1)),
 	]
 
 
-func _cut_next_tree_in_group(group_id: String) -> Dictionary:
-	# 숲 군락에서 다음 살아 있는 나무 1그루를 베어낸다 — 그 나무의 감속 범위가 즉시 사라진다
+func _make_cleared_lot(t: Dictionary) -> Dictionary:
+	var lot := {"x": float(t["x"]), "tree_id": str(t.get("id", "")), "built": false, "constructing": false, "coins": 0, "build_work": 0.0, "build_sec": 0.0, "build_key": "", "build_target": 0, "assigned_builders": 0, "thick": bool(t.get("thick", false)), "wildlife": false}
+	cleared_lots.append(lot)
+	return lot
+
+
+func _cut_next_tree_in_group(group_id: String, cutter_idx: int = -1) -> Dictionary:
+	# 숲 군락에서 다음 살아 있는 나무 1그루를 베어낸다 — 감속 범위 즉시 소멸, 엽전은 목수가 물고 세자에게 전달
 	for t in trees:
 		if str(t.get("group", "")) == group_id and bool(t.get("alive", true)):
 			t["alive"] = false
+			t["cleared"] = true
 			t["cut_orders"] = 0
 			t["cut_work"] = 0.0
+			var y_coins := int(t.get("yield_coins", balance.get_value("trees", "yield_thin", 1)))
+			total_tree_coins += y_coins
+			if cutter_idx >= 0 and cutter_idx < units.size():
+				_give_unit_coins(units[cutter_idx], y_coins, float(t["x"]))
+			else:
+				_spawn_coin_burst(y_coins, float(t["x"]), 44.0, "burst")
+			_make_cleared_lot(t)
+			_spawn_particles("build", float(t["x"]), 8)
+			play_sfx("build")
+			_autosave("tree_%s_cut" % str(t.get("id", "")))
 			return t
 	return {}
 
 
-func _cut_tree(t: Dictionary) -> void:
-	# 분산 나무 1그루 벌목 완료: 목재 +1, 주문 엽전 1닢 회수, 감속 범위 즉시 제거(그루터기 표시)
+func _cut_tree(t: Dictionary, cutter_idx: int = -1) -> void:
+	# Sprint 18: 나무 1그루 벌목 완료 — 목재 없음, 엽전(얇은 나무 1 · 굵은 나무 3)을 목수가 물고 전달, 감속 범위 즉시 제거, 자리는 풀밭 터가 된다
 	if not bool(t.get("alive", true)):
 		return
 	t["alive"] = false
+	t["cleared"] = true
 	t["cut_orders"] = 0
 	t["cut_work"] = 0.0
-	var wood_cfg: Dictionary = balance.get_value("resources", "wood", {}) if balance.get_value("resources", "wood", {}) is Dictionary else {}
-	var per_tree := int(wood_cfg.get("per_tree", 1))
-	wood_stock += per_tree
-	wood_earned_total += per_tree
-	var refund := int(wood_cfg.get("coin_refund_per_tree", 1))
-	if refund > 0:
-		var added_c := add_yeopjeon(refund)
-		if refund - added_c > 0:
-			vault_coins += refund - added_c
+	var y_coins := int(t.get("yield_coins", balance.get_value("trees", "yield_thin", 1)))
+	total_tree_coins += y_coins
+	if cutter_idx >= 0 and cutter_idx < units.size():
+		_give_unit_coins(units[cutter_idx], y_coins, float(t["x"]))
+	else:
+		_spawn_coin_burst(y_coins, float(t["x"]), 44.0, "burst")
+	_make_cleared_lot(t)
 	_spawn_particles("build", float(t["x"]), 8)
 	play_sfx("build")
-	add_banner("%s 벌목 완료 — 목재 +%d (비축 %d) · 그루터기만 남아 감속 범위가 사라졌습니다" % [str(t.get("label", "들소나무")), per_tree, wood_stock], 2.4)
+	add_banner("%s 벌목 완료 — 엽전 %d닢은 목수가 세자 앞에서 뱉습니다 · 이 자리는 풀밭 터(사냥감·논 건설 가능)가 되었습니다" % [str(t.get("label", "들소나무")), y_coins], 2.8)
 	_autosave("tree_%s_cut" % str(t.get("id", "")))
 
 
 func _on_forest_tree_cut(f: Dictionary) -> void:
-	# Sprint 15: 벌목하면 목재가 마을 비축으로 쌓이고, 주문 엽전 1닢이 돌아온다
-	var wood_cfg: Dictionary = balance.get_value("resources", "wood", {}) if balance.get_value("resources", "wood", {}) is Dictionary else {}
-	var per_tree := int(wood_cfg.get("per_tree", 1))
-	wood_stock += per_tree
-	wood_earned_total += per_tree
-	var refund := int(wood_cfg.get("coin_refund_per_tree", 1))
-	if refund > 0:
-		var added_c := add_yeopjeon(refund)
-		if refund - added_c > 0:
-			vault_coins += refund - added_c
+	# Sprint 18: 숲 군락 벌목 — 목재 없음. 벤 자리는 터가 되고, 모두 베면 완충 소멸 + 주변 캠프/행상인 떠남
 	var tl := int(f.get("trees_left", 0))
 	if tl <= 0:
 		f["gone"] = true
@@ -3333,7 +3797,7 @@ func _on_forest_tree_cut(f: Dictionary) -> void:
 		if str(f.get("near_kind", "")) == "peddler":
 			peddler_departed = true
 			peddler["departed"] = true
-			add_banner("보부상이 숲이 사라진 것을 보고 짐을 싸 떠났습니다! (보부상 이용 불가)", 4.0)
+			add_banner("행상인이 숲이 사라진 것을 보고 짐을 싸 떠났습니다! (행상인 봇짐 이용 불가 — 보부상은 본진에 상시 있음)", 4.0)
 		elif str(f.get("near_kind", "")) == "camp":
 			add_banner("서쪽 방랑자 캠프가 숲을 잃고 떠났습니다! (모집 중단)", 3.5)
 		_autosave("forest_%s_gone" % str(f.get("id", "")))
@@ -3343,7 +3807,7 @@ func _on_forest_tree_cut(f: Dictionary) -> void:
 		add_banner("⚠ %s가 거의 벌목되었습니다! 모두 베면 완충이 사라지고 %s도 떠납니다" % [str(f["label"]), str(f.get("near_label", ""))], 4.0)
 		play_sfx("alert")
 	else:
-		add_banner("벌목 완료 — 목재 +%d (비축 %d) · %s 소나무 %d그루 남음" % [per_tree, wood_stock, str(f["label"]), tl], 2.2)
+		add_banner("벌목 완료 — %s 소나무 %d그루 남음" % [str(f["label"]), tl], 2.2)
 
 
 func _get_near_stamina_spot() -> int:
@@ -3566,9 +4030,8 @@ func get_exploration_summary_text() -> String:
 				dt_alive += 1
 	if dt_total > 0:
 		line3 += "\n분산 나무 %d/%d그루 생존 (곁의 지상 도깨비 x%.2f)" % [dt_alive, dt_total, float(tree_cfg.get("slow_mult", 0.85))]
-	line3 += "\n목재 비축 %d (벌목 +%d · 사용 %d) · 석재 기술 %s · 보석 상자 %d/%d 개방" % [
-		wood_stock, wood_earned_total, wood_spent_total, "해금" if has_quarry_tech else "미해금",
-		_opened_chests_count(), jade_chests.size(),
+	line3 += "\n석재 기술 %s · 보석 상자 %d/%d 개방 · 벌목 터 %d곳" % [
+		"해금" if has_quarry_tech else "미해금", _opened_chests_count(), jade_chests.size(), cleared_lots.size(),
 	]
 	line3 += "\n" + get_gate_mission_text()
 	line3 += "\n탐험 이벤트 %d/%d 완료 · 모닥불 사냥감 %d/%d 마리" % [get_exploration_events_completed_count(), exploration_events.size(), get_campfire_wildlife_count(), get_campfire_max_alive()]
@@ -3696,9 +4159,8 @@ func _open_landmark(lm: Dictionary) -> void:
 	match reward:
 		"ruins":
 			has_protection_talisman = true
-			var added_s := add_yeopjeon(2)
-			vault_coins += 2 - added_s
-			add_banner("폐허에서 옛 봉수대 유물을 찾았습니다! 보호 부적 1장 + 엽전 2", 3.5)
+			_spawn_coin_burst(2, cx, 70.0, "burst")
+			add_banner("폐허에서 옛 봉수대 유물을 찾았습니다! 보호 부적 1장 + 엽전 2닢(바닥)", 3.5)
 		"stamina":
 			mount_stamina_bonus += 20
 			_apply_mount_stats(current_mount)
@@ -3709,10 +4171,9 @@ func _open_landmark(lm: Dictionary) -> void:
 			has_protection_talisman = true
 			add_banner("뱃길 등대를 밝혔습니다! 밤마다 뱃길이 빛나고 보호 부적 1장 획득", 3.5)
 		"treasure":
-			var added_t := add_yeopjeon(3)
-			vault_coins += 3 - added_t
+			_spawn_coin_burst(3, cx, 80.0, "burst")
 			has_protection_talisman = true
-			add_banner("숨겨진 보물 상자를 열었습니다! 엽전 +3 · 보호 부적 1장", 3.5)
+			add_banner("숨겨진 보물 상자를 열었습니다! 엽전 3닢(바닥) · 보호 부적 1장", 3.5)
 	_spawn_particles("spark", cx, 18)
 	play_sfx("build")
 	_autosave("landmark_%s" % str(lm.get("id", "")))
@@ -4547,10 +5008,9 @@ func apply_debug_action(action: String) -> bool:
 			if not stone_statues.is_empty():
 				king_x = float(stone_statues[0]["x"])
 			return true
-		"wood":
-			wood_stock += 5
-			king_coins = mini(king_max_coins, king_coins + 5)
-			add_banner("디버그: 목재 +5 · 엽전 +5", 1.5)
+		"coins":
+			_spawn_coin_burst(5, king_x + 40.0, 70.0, "burst")
+			add_banner("디버그: 엽전 5닢 드롭", 1.5)
 			return true
 		"wall":
 			if not walls.is_empty():
@@ -4981,9 +5441,15 @@ func drop_coin() -> bool:
 	drop_fx_list.append({"x": king_x, "age": 0.0})
 	_spawn_particles("spark", king_x, 3)
 	play_sfx("coin")
-	dropped_coins.append({"x": king_x, "age": 0.0, "claimed": false})
+	# Sprint 18: 엽전은 바닥에 물리적으로 떨어진다 — 비용 슬롯 지불 / 도깨비 미끼(뇌물)
+	_spawn_single_coin(king_x, 0.0, "bait", 0.0)
 	_resolve_coin_interaction(dropped_coins.size() - 1)
 	return true
+
+
+func _reject_coin_banner(text: String, dur: float = 2.0) -> void:
+	# 지불 거부: 엽전은 바닥에 그대로 남는다 (물가 손실 없음)
+	add_banner(text, dur)
 
 
 func _resolve_coin_interaction(idx: int) -> void:
@@ -4998,6 +5464,7 @@ func _resolve_coin_interaction(idx: int) -> void:
 	if not hidden_tree.get("opened", false) and absf(float(hidden_tree["x"]) - cx) <= 60.0:
 		hidden_tree["coins"] = int(hidden_tree["coins"]) + 1
 		coin["claimed"] = true
+		_on_coin_paid(cx)
 		if int(hidden_tree["coins"]) >= int(hidden_tree["cost"]):
 			hidden_tree["opened"] = true
 			has_protection_talisman = true
@@ -5008,8 +5475,7 @@ func _resolve_coin_interaction(idx: int) -> void:
 	if not hidden_shrine.is_empty() and not bool(hidden_shrine.get("opened", false)) and absf(float(hidden_shrine["x"]) - cx) <= 55.0:
 		hidden_shrine["coins"] = int(hidden_shrine["coins"]) + 1
 		coin["claimed"] = true
-		play_sfx("coin")
-		_spawn_particles("coin", cx, 3)
+		_on_coin_paid(cx)
 		if int(hidden_shrine["coins"]) >= int(hidden_shrine["cost"]):
 			hidden_shrine["opened"] = true
 			shrine_blessing = true
@@ -5019,24 +5485,20 @@ func _resolve_coin_interaction(idx: int) -> void:
 			_autosave("hidden_shrine_opened")
 		return
 
-	# Town center upgrade (본진: 모닥불 -> 궁궐 문 -> 궁궐)
+	# Town center upgrade (본진: 모닥불 -> 궁궐 문 -> 궁궐) — 결제 후 목수가 건축
 	if can_upgrade_town() and absf(float(town_center["x"]) - cx) <= 55.0:
+		if bool(town_center.get("constructing", false)):
+			_reject_coin_banner("본진 공사 중입니다 — 목수가 완성할 때까지 기다리세요")
+			return
 		var next_t := get_town_tier() + 1
 		var cost_t := get_town_upgrade_cost(next_t)
 		coin["claimed"] = true
-		if not offer_wood("town_tier_%d" % next_t):
-			return
+		_on_coin_paid(cx)
 		town_center["coins"] = int(town_center["coins"]) + 1
-		play_sfx("coin")
-		_spawn_particles("coin", cx, 3)
 		if int(town_center["coins"]) >= cost_t:
-			pay_wood("town_tier_%d" % next_t)
 			town_center["coins"] = 0
-			town_center["tier"] = next_t
-			add_banner("본진 성장: %s! %s" % [_town_label(next_t), _town_unlock_text(next_t)], 3.0)
-			_spawn_particles("build", cx, 16)
-			play_sfx("build")
-			_autosave("build_town_t%d" % next_t)
+			_begin_construction(town_center, "town_tier_%d" % next_t, next_t)
+			add_banner("본진 공사 시작 — 목수가 짓습니다 (%.1f초 · 목수가 많을수록 빠름)" % float(town_center["build_sec"]), 3.0)
 		return
 
 	# Fire cart site (화차 -> 신기전)
@@ -5046,26 +5508,20 @@ func _resolve_coin_interaction(idx: int) -> void:
 			var next_ft := ft + 1
 			var tiers: Array = balance.get_value("fire_cart", "tiers", [])
 			if next_ft < tiers.size() and is_fire_cart_unlocked(next_ft):
+				if bool(fc.get("constructing", false)):
+					_reject_coin_banner("화차 공사 중입니다 — 목수가 완성할 때까지 기다리세요")
+					return
 				var cost_f := get_fire_cart_cost(next_ft)
 				coin["claimed"] = true
-				if not offer_wood("fire_cart_tier_%d" % next_ft):
-					return
+				_on_coin_paid(cx)
 				fc["coins"] = int(fc["coins"]) + 1
-				play_sfx("coin")
-				_spawn_particles("coin", cx, 3)
 				if int(fc["coins"]) >= cost_f:
-					pay_wood("fire_cart_tier_%d" % next_ft)
 					fc["coins"] = 0
-					fc["tier"] = next_ft
-					fc["attack_timer"] = 0.0
-					var flbl := str(tiers[next_ft].get("label", "화차"))
-					add_banner("%s 설치 완료!" % flbl, 2.5)
-					_spawn_particles("build", cx, 12)
-					play_sfx("build")
-					_autosave("build_fire_cart_%s_t%d" % [fc["id"], next_ft])
-			return
+					_begin_construction(fc, "fire_cart_tier_%d" % next_ft, next_ft)
+					add_banner("화차 공사 시작 — 목수가 짓습니다 (%.1f초)" % float(fc["build_sec"]), 2.5)
+				return
 
-	# --- Sprint 13: 조선소 · 판옥선 수리 (단계별 엽전 투입: 4+4+4 = 12엽전) ---
+	# 조선소 · 판옥선 수리 (단계별 엽전 투입: 4+4+4 = 12엽전)
 	if not shipyard.is_empty() and absf(float(shipyard["x"]) - cx) <= 60.0:
 		var ship_stages: Array = shipyard.get("stages", [])
 		var s_stage := int(shipyard.get("stage", 0))
@@ -5073,8 +5529,7 @@ func _resolve_coin_interaction(idx: int) -> void:
 			var scost := int((ship_stages[s_stage] as Dictionary).get("cost", 4))
 			shipyard["coins"] = int(shipyard.get("coins", 0)) + 1
 			coin["claimed"] = true
-			play_sfx("coin")
-			_spawn_particles("coin", cx, 3)
+			_on_coin_paid(cx)
 			if int(shipyard["coins"]) >= scost:
 				shipyard["coins"] = 0
 				shipyard["stage"] = s_stage + 1
@@ -5088,7 +5543,7 @@ func _resolve_coin_interaction(idx: int) -> void:
 				_autosave("ship_repair_stage%d" % int(shipyard["stage"]))
 			return
 
-	# --- Sprint 15: 탈것 발견 지대 (해태 석상 제단 / 청룡 연못) — 해금 비용은 옥 ---
+	# 탈것 발견 지대 (해태 석상 제단 / 청룡 연못) — 해금 비용은 옥
 	for ms in _mount_sites_runtime:
 		if absf(float(ms["x"]) - cx) <= 70.0:
 			var mid := str(ms["id"])
@@ -5102,38 +5557,30 @@ func _resolve_coin_interaction(idx: int) -> void:
 				add_banner("%s — 봉헌에 옥 %d개가 필요합니다 (가진 옥 %d·금고 %d)" % [str(ms["label"]), int(ms["cost"]), king_jades, vault_jades], 2.5)
 			return
 
-	# --- Sprint 13: 탐험 랜드마크 (폐허 / 약수터 / 봉화대 / 뱃길 등대) ---
+	# 탐험 랜드마크 (폐허 / 약수터 / 봉화대 / 뱃길 등대)
 	for lm in landmarks:
 		if not lm.get("opened", false) and absf(float(lm["x"]) - cx) <= 60.0:
 			lm["coins"] = int(lm["coins"]) + 1
 			coin["claimed"] = true
-			play_sfx("coin")
-			_spawn_particles("coin", cx, 3)
+			_on_coin_paid(cx)
 			if int(lm["coins"]) >= int(lm["cost"]):
 				_open_landmark(lm)
 			return
 
-	# --- Sprint 14: 보부상 봇짐 — 엽전 떨어뜨리기로도 결제 ---
+	# Sprint 14: 행상인 봇짐 — 엽전 떨어뜨리기로도 결제 (기존 보부상 겜블 스탠드)
 	if not peddler.is_empty() and absf(float(peddler["x"]) - cx) <= 60.0:
 		if not get_peddler_active():
-			king_coins = mini(king_max_coins, king_coins + 1)
-			coin["claimed"] = true
-			add_banner("보부상은 숲이 사라진 뒤 짐을 싸서 떠났습니다", 2.2)
+			add_banner("행상인은 숲이 사라진 뒤 짐을 싸서 떠났습니다", 2.2)
 			return
 		if int(peddler.get("purchases_today", 0)) >= int(peddler.get("daily_limit", 3)):
-			king_coins = mini(king_max_coins, king_coins + 1)
-			coin["claimed"] = true
-			add_banner("보부상: 오늘은 장사를 마쳤습니다 (내일 다시)", 2.0)
+			add_banner("행상인: 오늘은 장사를 마쳤습니다 (내일 다시)", 2.0)
 			return
 		if float(peddler.get("cooldown_left", 0.0)) > 0.0:
-			king_coins = mini(king_max_coins, king_coins + 1)
-			coin["claimed"] = true
-			add_banner("보부상: 잠시 후 다시 오세요 (%.0f초)" % float(peddler["cooldown_left"]), 2.0)
+			add_banner("행상인: 잠시 후 다시 오세요 (%.0f초)" % float(peddler["cooldown_left"]), 2.0)
 			return
 		peddler["coins"] = int(peddler.get("coins", 0)) + 1
 		coin["claimed"] = true
-		play_sfx("coin")
-		_spawn_particles("coin", cx, 2)
+		_on_coin_paid(cx)
 		if int(peddler["coins"]) >= int(peddler.get("cost", 3)):
 			peddler["coins"] = 0
 			var res: Dictionary = open_peddler_bundle("", true)
@@ -5141,31 +5588,31 @@ func _resolve_coin_interaction(idx: int) -> void:
 				add_banner(last_peddler_result, 2.2)
 		return
 
-	# --- Sprint 14: 외곽 전초기지 건설 (자재 준비 -> 목수 작업 필요: 목수 병목) ---
+	# 외곽 전초기지 건설 (결제 → 목수 건축)
 	for op in outposts:
-		if not bool(op.get("built", false)) and not bool(op.get("site_ready", false)) and absf(float(op["x"]) - cx) <= 55.0:
-			coin["claimed"] = true
+		if absf(float(op["x"]) - cx) <= 55.0:
+			if bool(op.get("built", false)):
+				continue
+			if bool(op.get("site_ready", false)) or bool(op.get("constructing", false)):
+				_reject_coin_banner("%s 공사 중입니다 — 목수가 완성할 때까지 기다리세요" % str(op["label"]))
+				return
 			if not is_sector_unlocked_at(float(op["x"])) or get_town_tier() < int(op.get("required_town_tier", 2)):
-				king_coins = mini(king_max_coins, king_coins + 1)
-				add_banner("%s: 건설에는 본진 %d단계가 필요합니다" % [str(op["label"]), int(op.get("required_town_tier", 2))], 2.5)
+				_reject_coin_banner("%s: 건설에는 본진 %d단계가 필요합니다" % [str(op["label"]), int(op.get("required_town_tier", 2))], 2.5)
 				return
-			if not offer_wood("outpost"):
-				return
+			coin["claimed"] = true
+			_on_coin_paid(cx)
 			op["coins"] = int(op["coins"]) + 1
-			play_sfx("coin")
-			_spawn_particles("coin", cx, 3)
 			if int(op["coins"]) >= int(op["cost"]):
-				pay_wood("outpost")
 				op["coins"] = 0
 				op["site_ready"] = true
-				op["build_work"] = 0.0
-				add_banner("%s 자재 준비 완료 — 목수가 %.0f초 동안 지어야 완공됩니다 (목수 부족 시 지연)\n사냥터 수용 -1 · 캠프 덮치면 모집 중단 · 영토 확장 +%.0f%%" % [str(op["label"]), float(balance.get_value("builder_work", "outpost_build_sec", 5.0)), float(balance.get_value("wave_scaling", "expansion", {}).get("outpost", 0.06)) * 100.0], 4.2)
+				_begin_construction(op, "outpost", 0)
+				add_banner("%s 자재 준비 완료 — 목수가 %.0f초 동안 지어야 완공됩니다 (목수 많을수록 단축 · 밤에는 중단)" % [str(op["label"]), float(op["build_sec"])], 4.0)
 				_spawn_particles("build", cx, 8)
 				play_sfx("build")
 				_autosave("ready_%s" % str(op["id"]))
 			return
 
-	# --- Sprint 14: 삽살개 동반자 (경고견) ---
+	# 삽살개 동반자 (경고견)
 	if not companion_site.is_empty() and absf(float(companion_site["x"]) - cx) <= 60.0:
 		coin["claimed"] = true
 		if not companion_discovered:
@@ -5173,10 +5620,10 @@ func _resolve_coin_interaction(idx: int) -> void:
 			add_banner("%s 발견! 엽전 %d닢을 바치면 삽살개가 동반자가 됩니다" % [str(companion_site["label"]), int(companion_site["cost"])], 3.5)
 			_autosave("discover_sapsal")
 		if has_sapsal:
+			king_coins = mini(king_max_coins, king_coins + 1)
 			return
 		companion_site["coins"] = int(companion_site.get("coins", 0)) + 1
-		play_sfx("coin")
-		_spawn_particles("coin", cx, 3)
+		_on_coin_paid(cx)
 		if int(companion_site["coins"]) >= int(companion_site["cost"]):
 			companion_site["coins"] = 0
 			has_sapsal = true
@@ -5186,14 +5633,13 @@ func _resolve_coin_interaction(idx: int) -> void:
 			_autosave("unlock_sapsal")
 		return
 
-	# --- Sprint 15: 보석 상자(옥) — 먼 유적, 유한 획득 ---
+	# 보석 상자(옥) — 먼 유적, 유한 획득
 	for ch in jade_chests:
 		if not bool(ch.get("opened", false)) and absf(float(ch["x"]) - cx) <= 55.0:
 			var ccost := int(ch.get("cost", 2))
 			ch["coins"] = int(ch.get("coins", 0)) + 1
 			coin["claimed"] = true
-			play_sfx("coin")
-			_spawn_particles("coin", cx, 2)
+			_on_coin_paid(cx)
 			if int(ch["coins"]) >= ccost:
 				ch["coins"] = 0
 				ch["opened"] = true
@@ -5205,7 +5651,7 @@ func _resolve_coin_interaction(idx: int) -> void:
 				_autosave("open_%s" % str(ch.get("id", "")))
 			return
 
-	# --- Sprint 17: 확장 맵 탐험 이벤트 (거리 비례 보상) ---
+	# 확장 맵 탐험 이벤트 (거리 비례 보상 — 보상 엽전은 바닥에 물리 엽전으로)
 	for ev in exploration_events:
 		if bool(ev.get("completed", false)) or str(ev.get("kind", "")) == "ambush":
 			continue
@@ -5215,8 +5661,7 @@ func _resolve_coin_interaction(idx: int) -> void:
 				continue
 			ev["coins"] = int(ev.get("coins", 0)) + 1
 			coin["claimed"] = true
-			play_sfx("coin")
-			_spawn_particles("coin", cx, 2)
+			_on_coin_paid(cx)
 			if int(ev["coins"]) >= ecost:
 				ev["coins"] = 0
 				_complete_exploration_event(ev)
@@ -5224,12 +5669,11 @@ func _resolve_coin_interaction(idx: int) -> void:
 				add_banner("%s — %d/%d엽전" % [str(ev["label"]), int(ev["coins"]), ecost], 1.6)
 			return
 
-	# --- Sprint 15: 채석장 — 엽전으로 열면 석벽·석탑 기술 해금 ---
+	# 채석장 — 엽전으로 열면 석벽·석탑 기술 해금
 	if not quarry.is_empty() and not bool(quarry.get("opened", false)) and absf(float(quarry["x"]) - cx) <= 65.0:
 		quarry["coins"] = int(quarry.get("coins", 0)) + 1
 		coin["claimed"] = true
-		play_sfx("coin")
-		_spawn_particles("coin", cx, 2)
+		_on_coin_paid(cx)
 		if int(quarry["coins"]) >= int(quarry.get("cost", 10)):
 			quarry["coins"] = 0
 			quarry["opened"] = true
@@ -5245,7 +5689,9 @@ func _resolve_coin_interaction(idx: int) -> void:
 		if int(u["job"]) == Job.VAGRANT and absf(float(u["x"]) - cx) <= 70.0:
 			u["job"] = Job.PEASANT
 			u["home_x"] = 0.0
+			u["carry_coins"] = mini(1, int(u.get("carry_coins", 0)))
 			coin["claimed"] = true
+			_on_coin_paid(cx)
 			return
 
 	# Buy tool at shop
@@ -5253,122 +5699,140 @@ func _resolve_coin_interaction(idx: int) -> void:
 		if absf(float(shop["x"]) - cx) <= 50.0:
 			shop["stock"] = int(shop["stock"]) + 1
 			coin["claimed"] = true
+			_on_coin_paid(cx)
 			_assign_shop_tools()
 			return
 
-	# Upgrade wall (Sprint 15: 목재 + 석재 기술 해금)
+	# Upgrade wall — 결제 후 목수가 건축 (즉시 완성 아님)
 	for w in walls:
 		if absf(float(w["x"]) - cx) <= 55.0:
 			var tier := int(w["tier"])
 			if tier >= 3:
 				continue
-			coin["claimed"] = true
-			if not can_upgrade_wall_to(tier + 1):
-				king_coins = mini(king_max_coins, king_coins + 1)
-				if not has_quarry_tech and tier + 1 >= 2:
-					add_banner("석벽은 채석장 기술이 필요합니다 — 먼 서쪽 외곽의 채석장을 열어 석재 기술을 해금하세요")
-				else:
-					add_banner("석벽 Lv.%d는 본진 %d단계가 필요합니다" % [tier + 1, int(balance.get_value("town_center", "unlock_town_tier_for_wall_tier_3", 2))])
+			if bool(w.get("constructing", false)):
+				_reject_coin_banner("성벽 공사 중입니다 — 목수가 완성할 때까지 기다리세요")
 				return
-			var wkey := "wall_tier_%d" % (tier + 1)
-			if not offer_wood(wkey):
+			if not can_upgrade_wall_to(tier + 1):
+				if not has_quarry_tech and tier + 1 >= 2:
+					_reject_coin_banner("석벽은 채석장 기술이 필요합니다 — 먼 서쪽 외곽의 채석장을 열어 석재 기술을 해금하세요")
+				else:
+					_reject_coin_banner("석벽 Lv.%d는 본진 %d단계가 필요합니다" % [tier + 1, int(balance.get_value("town_center", "unlock_town_tier_for_wall_tier_3", 2))])
 				return
 			var next_cost := _get_wall_upgrade_cost(tier + 1)
+			coin["claimed"] = true
+			_on_coin_paid(cx)
 			w["coins"] = int(w["coins"]) + 1
-			play_sfx("coin")
-			_spawn_particles("coin", cx, 3)
 			if int(w["coins"]) >= next_cost:
-				pay_wood(wkey)
 				w["coins"] = 0
-				w["tier"] = tier + 1
-				var hp_arr: Array = balance.get_value("walls", "hp_by_tier", [0, 30, 70, 140])
-				w["max_hp"] = float(hp_arr[tier + 1])
-				w["hp"] = float(w["max_hp"])
-				_spawn_particles("build", cx, 10)
-				play_sfx("build")
-				add_banner("%s 완성! (HP %.0f)" % ["목책" if tier + 1 == 1 else "석벽 Lv.%d" % (tier + 1), float(w["max_hp"])], 2.2)
-				_autosave("build_wall_%s_t%d" % [w["id"], int(w["tier"])])
+				_begin_construction(w, "wall_tier_%d" % (tier + 1), tier + 1)
+				add_banner("성벽 공사 시작 — 목수가 짓습니다 (%.1f초 · 목수 많을수록 단축 · 밤에는 중단)" % float(w["build_sec"]), 2.5)
 			return
 
-	# Upgrade tower (목조 망루 Lv.1 3엽전+목재1 -> 석탑 Lv.2 4엽전, 본진 2단계+석재 기술)
+	# Upgrade tower — 결제 후 목수가 건축
 	for t in towers:
 		var ttier := int(t["tier"])
 		if absf(float(t["x"]) - cx) <= 50.0 and ttier < 2:
-			coin["claimed"] = true
+			if bool(t.get("constructing", false)):
+				_reject_coin_banner("망루 공사 중입니다 — 목수가 완성할 때까지 기다리세요")
+				return
 			if bool(t.get("field", false)) and not is_sector_unlocked_at(float(t["x"])):
-				king_coins = mini(king_max_coins, king_coins + 1)
-				add_banner("들판 망루: 본진 %d단계에 해금되는 구역입니다" % int(get_sector_at(float(t["x"])).get("unlock_town_tier", 2)), 2.5)
+				_reject_coin_banner("들판 망루: 본진 %d단계에 해금되는 구역입니다" % int(get_sector_at(float(t["x"])).get("unlock_town_tier", 2)), 2.5)
 				return
 			if not can_upgrade_tower_to(ttier + 1):
-				king_coins = mini(king_max_coins, king_coins + 1)
 				if ttier + 1 == 2 and not has_quarry_tech:
-					add_banner("석탑 망루(Lv.2)는 채석장 기술이 필요합니다 — 채석장을 열어 석재 기술을 해금하세요")
+					_reject_coin_banner("석탑 망루(Lv.2)는 채석장 기술이 필요합니다 — 채석장을 열어 석재 기술을 해금하세요")
 				else:
-					add_banner("석탑 망루(Lv.2)는 본진 2단계가 필요합니다")
-				return
-			var twkey := "tower_tier_%d" % (ttier + 1)
-			if not offer_wood(twkey):
+					_reject_coin_banner("석탑 망루(Lv.2)는 본진 2단계가 필요합니다")
 				return
 			var tcost := int(balance.get_value("costs", "tower_tier_2", 4)) if ttier == 1 else int(balance.get_value("costs", "tower_tier_1", 3))
+			coin["claimed"] = true
+			_on_coin_paid(cx)
 			t["coins"] = int(t["coins"]) + 1
-			play_sfx("coin")
-			_spawn_particles("coin", cx, 3)
 			if int(t["coins"]) >= tcost:
-				pay_wood(twkey)
 				t["coins"] = 0
-				t["tier"] = ttier + 1
-				t["attack_timer"] = 0.0
-				add_banner("%s 완성!" % ("목조 망루 Lv.1" if ttier + 1 == 1 else "석탑 망루 Lv.2"), 2.5)
-				_spawn_particles("build", cx, 10)
-				play_sfx("build")
-				_autosave("build_tower_%s_t%d" % [t["id"], ttier + 1])
+				_begin_construction(t, "tower_tier_%d" % (ttier + 1), ttier + 1)
+				add_banner("%s 공사 시작 — 목수가 짓습니다 (%.1f초)" % ["목조 망루 Lv.1" if ttier + 1 == 1 else "석탑 망루 Lv.2", float(t["build_sec"])], 2.5)
 			return
 
-	# Build farm plot (논: cost 3)
+	# Build farm plot (논: 결제 후 목수가 건축)
 	for fp in farm_plots:
 		if not fp.get("built", false) and absf(float(fp["x"]) - cx) <= 50.0:
+			if bool(fp.get("constructing", false)):
+				_reject_coin_banner("논 공사 중입니다 — 목수가 완성할 때까지 기다리세요")
+				return
 			fp["coins"] = int(fp["coins"]) + 1
 			coin["claimed"] = true
+			_on_coin_paid(cx)
 			if int(fp["coins"]) >= int(balance.get_value("costs", "farm_plot", 3)):
 				fp["coins"] = 0
-				fp["built"] = true
-				_autosave("build_farm")
+				_begin_construction(fp, "farm_plot", 0)
+				add_banner("논 공사 시작 — 목수가 짓습니다 (%.1f초)" % float(fp["build_sec"]), 2.5)
 			return
 
-	# --- Sprint 14 seq 80: 벌목 지시 — 엽전 1닢으로 소나무 1그루 벌목 주문 (목수가 작업) ---
+	# 숲 팻말 벌목 지시 — 엽전 1닢으로 소나무 1그루 주문 (목수가 작업)
 	for f in forests:
 		if not bool(f.get("gone", false)) and int(f.get("trees_left", 0)) > 0 and absf(float(f.get("sign_x", f["x"])) - cx) <= 55.0:
-			coin["claimed"] = true
 			var max_orders := int(balance.get_value("builder_work", "max_cut_orders", 2))
 			if int(f.get("cut_orders", 0)) >= max_orders:
-				king_coins = mini(king_max_coins, king_coins + 1)
-				add_banner("%s: 벌목 주문이 밀려 있습니다 — 목수를 더 확보하세요 (대기 %d)" % [str(f["label"]), int(f["cut_orders"])], 2.5)
+				_reject_coin_banner("%s: 벌목 주문이 밀려 있습니다 — 목수를 더 확보하세요 (대기 %d)" % [str(f["label"]), int(f["cut_orders"])], 2.5)
 				return
-			f["cut_orders"] = int(f.get("cut_orders", 0)) + 1
-			play_sfx("coin")
-			_spawn_particles("coin", cx, 2)
-			add_banner("%s 벌목 지시 — 목수가 나무를 벱니다 (남은 소나무 %d그루 · 대기 %d)\n모두 베면 완충 소멸 + %s 떠남!" % [str(f["label"]), int(f["trees_left"]), int(f["cut_orders"]), str(f.get("near_label", ""))], 3.0)
-			return
-
-	# --- Sprint 16 (seq 88): 분산 나무 벌목 지시 — 엽전 1닢 → 목재 +1, 베면 그 나무의 감속 범위 소멸 ---
-	for t in trees:
-		if str(t.get("group", "")) == "" and bool(t.get("alive", true)) and absf(float(t["x"]) - cx) <= 55.0:
 			coin["claimed"] = true
-			var max_orders_t := int(balance.get_value("builder_work", "max_cut_orders", 2))
-			if int(t.get("cut_orders", 0)) >= max_orders_t:
-				king_coins = mini(king_max_coins, king_coins + 1)
-				add_banner("나무: 벌목 주문이 밀려 있습니다 — 목수를 더 확보하세요 (대기 %d)" % int(t.get("cut_orders", 0)), 2.5)
-				return
-			t["cut_orders"] = int(t.get("cut_orders", 0)) + 1
-			play_sfx("coin")
-			_spawn_particles("coin", cx, 2)
-			add_banner("%s 벌목 지시 — 목수가 베러 갑니다 (목재 +1 · 베면 이 나무의 감속 범위 소멸)" % str(t.get("label", "들소나무")), 2.8)
+			f["cut_orders"] = int(f.get("cut_orders", 0)) + 1
+			_on_coin_paid(cx)
+			add_banner("%s 벌목 지시 — 목수가 나무를 벱니다 (남은 소나무 %d그루 · 대기 %d)\n베면 엽전을 물고 돌아와 세자 앞에서 뱉습니다 · 모두 베면 %s 떠남!" % [str(f["label"]), int(f["trees_left"]), int(f["cut_orders"]), str(f.get("near_label", ""))], 3.0)
 			return
 
-	# --- Sprint 14: 뇌물 — 건설/모집 지점이 아닌 빈 바닥에 던진 엽전 근처의 도깨비를 잠시 물러나게 한다 ---
+	# 뇌물/미끼 — 빈 바닥에 던진 엽전 근처에 도깨비가 있으면 나무·보부상 지불보다 우선해 미끼로 쓴다
 	if _try_bribe_with_coin(cx, coin):
 		return
 
+	# Sprint 18: 흩어진 나무 벌목 지정 — 비용 슬롯(얇은 나무 1 · 굵은 나무 2)을 채우면 목수가 베러 간다
+	for t in trees:
+		if str(t.get("group", "")) != "":
+			continue
+		if bool(t.get("alive", true)) and absf(float(t["x"]) - cx) <= 60.0:
+			if int(t.get("cut_orders", 0)) > 0:
+				_reject_coin_banner("벌목 대기 중인 나무입니다 — 목수가 곧 벱니다", 1.8)
+				return
+			var o_cost := int(t.get("order_cost", 1))
+			coin["claimed"] = true
+			_on_coin_paid(cx)
+			t["order_coins"] = int(t.get("order_coins", 0)) + 1
+			if int(t["order_coins"]) >= o_cost:
+				t["cut_orders"] = 1
+				add_banner("%s 벌목 지시 — 목수가 베러 갑니다 (%s · 베면 엽전 %d닢을 물고 돌아옴)" % [str(t.get("label", "들소나무")), "굵은 나무" if bool(t.get("thick", false)) else "얇은 나무", int(t.get("yield_coins", 1))], 2.8)
+			else:
+				add_banner("%s 벌목 비용 %d/%d엽전" % [str(t.get("label", "들소나무")), int(t["order_coins"]), o_cost], 1.8)
+			return
+
+	# Sprint 18: 벌목 터(빈 땅)에 논 건설 — 터에서 용도를 바꿔 짓는다
+	for lot in cleared_lots:
+		if bool(lot.get("built", false)) or bool(lot.get("constructing", false)):
+			continue
+		if absf(float(lot["x"]) - cx) <= 45.0:
+			var lot_cost := int(balance.get_value("costs", "farm_plot", 3))
+			coin["claimed"] = true
+			_on_coin_paid(cx)
+			lot["coins"] = int(lot.get("coins", 0)) + 1
+			if int(lot["coins"]) >= lot_cost:
+				lot["coins"] = 0
+				lot["constructing"] = true
+				lot["build_work"] = 0.0
+				lot["build_sec"] = _construction_sec("cleared_farm")
+				lot["build_key"] = "cleared_farm"
+				lot["build_target"] = 0
+				lot["assigned_builders"] = 0
+				add_banner("벌목 터에 논 공사 시작 — 목수가 짓습니다 (%.1f초)" % float(lot["build_sec"]), 2.5)
+			else:
+				add_banner("벌목 터 논 건설 %d/%d엽전" % [int(lot["coins"]), lot_cost], 1.6)
+			return
+
+	# Sprint 18: 보부상 상시 NPC — 1엽전을 주면 멀리 다녀와 8엽전을 왕 앞에 뿌린다
+	if not merchant.is_empty() and absf(float(merchant.get("x", 150.0)) - cx) <= float(balance.get_value("merchant", "interact_radius", 60.0)):
+		coin["claimed"] = true
+		_on_coin_paid(cx)
+		_merchant_offer_coin()
+		return
 
 func can_buy_peddler_bundle() -> bool:
 	if is_game_over or (is_victory and not post_victory_explore):
@@ -5434,13 +5898,13 @@ func open_peddler_bundle(forced_outcome_id: String = "", prepaid: bool = false) 
 				"from_peddler": true,
 			})
 		"small_coins":
-			king_coins = mini(king_max_coins, king_coins + 2)
+			_spawn_coin_burst(2, float(peddler["x"]) + 34.0, 60.0, "burst")
 		"big_coins":
-			king_coins = mini(king_max_coins, king_coins + 4)
+			_spawn_coin_burst(4, float(peddler["x"]) + 34.0, 70.0, "burst")
 		"talisman":
 			has_protection_talisman = true
 		"jackpot_coins":
-			king_coins = mini(king_max_coins, king_coins + 5)
+			_spawn_coin_burst(5, float(peddler["x"]) + 34.0, 80.0, "burst")
 
 	peddler["last_outcome"] = oid
 	last_peddler_result = "보부상 봇짐: %s" % str(chosen.get("label", oid))
@@ -5468,6 +5932,8 @@ func promote_officer() -> bool:
 	if archer_idx == -1:
 		return false
 	king_coins -= cost
+	_spawn_slot_fly(king_x, float(units[archer_idx]["x"]), cost)
+	_spawn_slot_burst(float(units[archer_idx]["x"]), cost, cost)
 	units[archer_idx]["job"] = Job.OFFICER
 	units[archer_idx]["attack_timer"] = 0.0
 	_autosave("promote_officer")
@@ -5612,7 +6078,10 @@ func can_recruit_fire_master() -> bool:
 func recruit_fire_master() -> bool:
 	if not can_recruit_fire_master():
 		return false
-	king_coins -= int(balance.get_value("fire_master", "cost", 8))
+	var fm_cost := int(balance.get_value("fire_master", "cost", 8))
+	king_coins -= fm_cost
+	_spawn_slot_fly(king_x, float(balance.get_value("fire_master", "post_x", -230.0)), fm_cost)
+	_spawn_slot_burst(float(balance.get_value("fire_master", "post_x", -230.0)), fm_cost, fm_cost)
 	fire_master["unlocked"] = true
 	fire_master["x"] = float(balance.get_value("fire_master", "post_x", -230.0))
 	fire_master["attack_timer"] = 0.0
@@ -5673,6 +6142,8 @@ func roll_dice(forced_outcome_id: String = "") -> Dictionary:
 		return {"ok": false, "reason": "limit_cooldown_or_insufficient_coins"}
 	var cost := int(dice_board.get("cost", 2))
 	king_coins -= cost
+	_spawn_slot_fly(king_x, float(dice_board.get("x", 680.0)), cost)
+	_spawn_slot_burst(float(dice_board.get("x", 680.0)), cost, cost)
 	dice_board["rolls_today"] = int(dice_board["rolls_today"]) + 1
 	dice_board["total_rolled"] = int(dice_board.get("total_rolled", 0)) + 1
 	dice_board["cooldown_left"] = float(dice_board.get("cooldown_sec", 8.0))
@@ -5697,9 +6168,9 @@ func roll_dice(forced_outcome_id: String = "") -> Dictionary:
 	if chosen.is_empty():
 		chosen = {"id": "dud", "label": "꽝", "coin_value": 0}
 	var payout := int(chosen.get("coin_value", 0))
-	var added := add_yeopjeon(payout)
-	if payout - added > 0:
-		vault_coins += payout - added
+	# Sprint 18: 주사위 상금도 바닥에 물리 엽전으로 떨어뜨린다
+	if payout > 0:
+		_spawn_coin_burst(payout, float(dice_board.get("x", 680.0)) + 30.0, 70.0, "burst")
 	dice_board["last_outcome"] = str(chosen.get("id", ""))
 	last_dice_result = "주사위: %s" % str(chosen.get("label", ""))
 	add_banner(last_dice_result, 2.0)
@@ -5807,14 +6278,24 @@ func _update_dropped_coins(delta: float) -> void:
 	for i in range(dropped_coins.size() - 1, -1, -1):
 		var c: Dictionary = dropped_coins[i]
 		c["age"] = float(c["age"]) + delta
-		if not c.get("claimed", false):
+		# Sprint 18: 물리 엽전 — 튕김 속도(vx) 감쇠로 굴러가고, 공중 높이(h)가 낙하한다
+		var vx := float(c.get("vx", 0.0))
+		if absf(vx) > 1.0:
+			c["x"] = clampf(float(c["x"]) + vx * delta, world_min_x + 20.0, world_max_x - 20.0)
+			c["vx"] = vx * maxf(0.0, 1.0 - delta * 4.2)
+		if float(c.get("h", 0.0)) > 0.0:
+			c["h"] = maxf(0.0, float(c["h"]) - delta * 90.0)
+		# Sprint 18: 비용 슬롯 지불·미끼는 세자가 직접 떨어뜨린 엽전(bait)만 쓴다.
+		# 주민이 뱉은 엽전·보상·피격 드랍(burst/hit)은 바닥에 떨어져 세자가 주워 담을 때만 주머니로 들어간다.
+		if str(c.get("kind", "bait")) == "bait" and not c.get("claimed", false):
 			_resolve_coin_interaction(i)
 		if c.get("claimed", false):
 			dropped_coins.remove_at(i)
 			continue
 		if float(c["age"]) > 1.5 and absf(float(c["x"]) - king_x) <= pickup_r:
-			# If pouch is full, leave yeopjeon on the ground!
+			# 주머니가 가득 차면 엽전은 바닥에 그대로 남는다 (물가 손실 없음 — 바닥 드롭)
 			if add_yeopjeon(1) > 0:
+				play_sfx("coin")
 				dropped_coins.remove_at(i)
 
 
@@ -6225,11 +6706,22 @@ func _update_units(delta: float) -> void:
 	var off_dmg := float(balance.get_value("officer", "attack_damage", 3.0))
 	var off_range := float(balance.get_value("officer", "attack_range", 180.0))
 	var off_cd := float(balance.get_value("officer", "attack_cooldown_sec", 0.9))
+	var cn_cfg: Dictionary = balance.data.get("construction", {}) if balance.data.get("construction", {}) is Dictionary else {}
+	var max_builders := int(cn_cfg.get("max_builders_per_site", 3))
+	var night_pause := bool(cn_cfg.get("night_pause", true))
+	var sites: Array[Dictionary] = _get_construction_sites()
+	for site in sites:
+		site["assigned_builders"] = 0
+		site["working_builders"] = 0
 
 	for i in range(units.size()):
 		var u: Dictionary = units[i]
 		var job := int(u["job"])
 		var ux := float(u["x"])
+
+		# Sprint 18: 세자가 가까이에서 천천히 움직이거나 멈추면 보유 엽전을 하나씩 뱉어 바닥에 떨어뜨린다
+		if _update_carried_delivery(u, delta):
+			continue
 
 		match job:
 			Job.PEASANT:
@@ -6259,7 +6751,8 @@ func _update_units(delta: float) -> void:
 									wildlife.remove_at(w_idx)
 									total_wildlife_hunted += 1
 									total_hunt_coins += reward
-									king_coins = mini(king_max_coins, king_coins + reward)
+									# Sprint 18: 사냥 엽전은 자동 입금되지 않는다 — 활잡이가 들고 있다가 세자 앞에서 뱉는다 (상한 11)
+									_give_unit_coins(u, reward, ux)
 						else:
 							u["x"] = move_toward(ux, wx, speed * 0.85 * delta)
 					else:
@@ -6271,8 +6764,7 @@ func _update_units(delta: float) -> void:
 					var def_x := 0.0 if count_units(Job.ARCHER) <= 1 else _wall_x_for_side(dside) - dside * 70.0
 					u["x"] = move_toward(ux, def_x, speed * delta)
 			Job.BUILDER:
-				# Sprint 14: 목수 우선순위 — ① 무너진 성벽 긴급 복구 → ② 전초기지 건설 → ③ 벌목 → ④ 성벽 수리
-				# (목수 수가 건설·확장·방어 준비 속도를 실제로 제한한다)
+				# Sprint 18 목수 우선순위 — ① 무너진 성벽 긴급 복구 → ② 건축 사이트(여러 목수 가속, 밤 중단) → ③ 벌목 → ④ 성벽 수리
 				var busy := false
 				var collapsed_idx := -1
 				for wi in range(walls.size()):
@@ -6298,23 +6790,24 @@ func _update_units(delta: float) -> void:
 							_spawn_particles("build", cwx, 12)
 							play_sfx("build")
 					busy = true
-				if not busy:
-					# ② 전초기지 건설
-					for op in outposts:
-						if bool(op.get("site_ready", false)) and not bool(op.get("built", false)):
-							var opx := float(op["x"])
-							u["x"] = move_toward(ux, opx, speed * delta)
-							if absf(float(u["x"]) - opx) < 35.0:
-								op["build_work"] = float(op.get("build_work", 0.0)) + delta
-								if float(op["build_work"]) >= float(balance.get_value("builder_work", "outpost_build_sec", 5.0)):
-									op["site_ready"] = false
-									op["built"] = true
-									add_banner("%s 건설 완료! 밤마다 들판을 사수합니다" % str(op["label"]), 3.0)
-									_spawn_particles("build", opx, 14)
-									play_sfx("build")
-									_autosave("build_%s" % str(op["id"]))
-							busy = true
-							break
+				if not busy and (not night_pause or (phase != Phase.NIGHT)):
+					# ② 건축 사이트 — 목수가 많을수록 같은 건물을 더 빨리 짓는다 (최대 3명)
+					for site in sites:
+						if not (bool(site.get("constructing", false)) or bool(site.get("site_ready", false))):
+							continue
+						if int(site.get("assigned_builders", 0)) >= max_builders:
+							continue
+						site["assigned_builders"] = int(site.get("assigned_builders", 0)) + 1
+						var cnt := int(site["assigned_builders"])
+						var sx := float(site.get("x", 0.0))
+						u["x"] = move_toward(ux, sx, speed * 1.1 * delta)
+						if absf(float(u["x"]) - sx) < 40.0:
+							# 실제 작업 중인 목수 수를 세어 두고, 유닛 루프가 끝난 뒤 한 번에 진행률을 올린다
+							# (목수 수 가속: 1명 x1.0 · 2명 x1.6 · 3명 x2.1 — build_sec는 목수 1명 기준)
+							site["working_builders"] = int(site.get("working_builders", 0)) + 1
+							u["attack_timer"] = 0.25
+						busy = true
+						break
 				if not busy:
 					# ③ 벌목 (숲 cut_orders만큼 나무 베기)
 					for f in forests:
@@ -6328,13 +6821,13 @@ func _update_units(delta: float) -> void:
 									f["cut_work"] = float(f["cut_work"]) - cut_time
 									f["trees_left"] = int(f["trees_left"]) - 1
 									f["cut_orders"] = int(f["cut_orders"]) - 1
-									var cut_t_obj := _cut_next_tree_in_group(str(f.get("id", "")))
+									var cut_t_obj := _cut_next_tree_in_group(str(f.get("id", "")), i)
 									_spawn_particles("build", float(cut_t_obj.get("x", fsx)), 6)
 									_on_forest_tree_cut(f)
 							busy = true
 							break
 				if not busy:
-					# ③-b Sprint 16: 분산 나무 벌목 (나무별 cut_orders)
+					# ③-b 흩어진 나무 벌목 (나무별 cut_orders — 비용 슬롯을 채우면 지정됨)
 					for t in trees:
 						if str(t.get("group", "")) == "" and int(t.get("cut_orders", 0)) > 0 and bool(t.get("alive", true)):
 							var trx := float(t["x"])
@@ -6345,7 +6838,7 @@ func _update_units(delta: float) -> void:
 								while float(t["cut_work"]) >= cut_time_t and int(t.get("cut_orders", 0)) > 0 and bool(t.get("alive", true)):
 									t["cut_work"] = float(t["cut_work"]) - cut_time_t
 									t["cut_orders"] = int(t["cut_orders"]) - 1
-									_cut_tree(t)
+									_cut_tree(t, i)
 							busy = true
 							break
 				if not busy:
@@ -6376,7 +6869,8 @@ func _update_units(delta: float) -> void:
 							u["work_timer"] = farm_interval
 							var f_gain := farm_income + (1 if statue_harvest else 0)
 							total_farm_coins += f_gain
-							king_coins = mini(king_max_coins, king_coins + f_gain)
+							# Sprint 18: 수확 엽전은 농민이 들고 있다가 세자 앞에서 뱉는다 (상한 14)
+							_give_unit_coins(u, f_gain, px)
 				else:
 					u["x"] = move_toward(ux, 0.0, speed * delta)
 			Job.OFFICER:
@@ -6385,9 +6879,8 @@ func _update_units(delta: float) -> void:
 					# Sprint 17: 1차 작은 귀문 공략 — 낮에만 공격, 밤에는 해제되고 수비로 복귀
 					var sg_idx := get_small_gate_index(squad_target_small_side)
 					if sg_idx == -1 or bool(small_gates[sg_idx].get("destroyed", false)) or phase != Phase.DAY:
-						if sg_idx == -1 or bool(small_gates[sg_idx].get("destroyed", false)) or phase != Phase.DAY:
-							squad_order_active = false
-							squad_target_small_side = 0
+						squad_order_active = false
+						squad_target_small_side = 0
 						u["x"] = move_toward(ux, 150.0, off_spd * delta)
 					else:
 						var sgx := float(small_gates[sg_idx]["x"])
@@ -6402,19 +6895,34 @@ func _update_units(delta: float) -> void:
 				elif squad_order_active and squad_target_portal_idx >= 0 and squad_target_portal_idx < portals.size():
 					var p: Dictionary = portals[squad_target_portal_idx]
 					if not p.get("destroyed", false):
-						var px := float(p["x"])
-						var dist_p := absf(px - ux)
+						var px2 := float(p["x"])
+						var dist_p := absf(px2 - ux)
 						if dist_p <= off_range:
 							if float(u["attack_timer"]) <= 0.0:
 								u["attack_timer"] = off_cd * get_unit_cooldown_mult()
 								damage_portal(squad_target_portal_idx, off_dmg * get_unit_damage_mult())
 								play_sfx("bow")
 						else:
-							u["x"] = move_toward(ux, px, off_spd * delta)
+							u["x"] = move_toward(ux, px2, off_spd * delta)
 					else:
 						squad_order_active = false
 				else:
 					u["x"] = move_toward(ux, 150.0, off_spd * delta)
+
+	# 건축 진행률: 이번 프레임에 실제로 작업한 목수 수(1~3명)에 따라 가속해 한 번에 반영
+	for site in sites:
+		var wb := int(site.get("working_builders", 0))
+		if wb <= 0 or not bool(site.get("constructing", false)):
+			continue
+		var bsec := float(site.get("build_sec", 0.0))
+		if bsec <= 0.0:
+			bsec = _construction_sec(str(site.get("build_key", "outpost")))
+			site["build_sec"] = bsec
+		if str(site.get("build_key", "")) == "":
+			site["build_key"] = "outpost"
+		site["build_work"] = float(site.get("build_work", 0.0)) + delta * _builder_factor(mini(wb, max_builders))
+		if float(site["build_work"]) >= bsec:
+			_complete_construction(site)
 
 
 func _find_weakest_wall_idx() -> int:
@@ -6546,11 +7054,15 @@ func _apply_dokkaebi_damage(idx: int, dmg: float, source: String = "unit") -> bo
 			# 옥을 빼앗아 달아나던 도깨비를 잡으면 옥을 떨어뜨린다 (되찾기 가능)
 			dropped_jades.append({"x": float(e["x"]), "age": 0.0, "claimed": false, "from_thief": true})
 			add_banner("도깨비가 빼앗아 간 옥을 떨어뜨렸습니다! 가까이 가면 되찾습니다", 2.2)
+		var stolen_back := int(e.get("stolen_coins", 0))
 		dokkaebis.remove_at(idx)
 		night_dokkaebi_defeated += 1
 		total_dokkaebi_defeated += 1
-		king_coins = mini(king_max_coins, king_coins + 1)
-		night_coins_earned += 1
+		# Sprint 18: 처치 보상과 훔쳐간 엽전은 바닥에 물리 엽전으로 떨어뜨려 되찾는다
+		_spawn_coin_burst(1 + stolen_back, float(e["x"]), 60.0, "burst")
+		night_coins_earned += 1 + stolen_back
+		if stolen_back > 0:
+			add_banner("도깨비가 훔쳐간 엽전 %d닢을 떨어뜨렸습니다 — 주워 담으세요!" % stolen_back, 2.2)
 		var amb_id := str(e.get("ambush_id", ""))
 		if amb_id != "":
 			_on_ambush_dokkaebi_killed(amb_id)
@@ -6632,20 +7144,63 @@ func _step_flyer(e: Dictionary, delta: float, spd: float) -> bool:
 		e["x"] = move_toward(float(e["x"]), king_x, spd * delta)
 		if absf(float(e["x"]) - king_x) < 28.0 and float(e["attack_timer"]) <= 0.0:
 			e["attack_timer"] = 1.1
-			damage_king()
+			damage_king("flyer")
 		return false
 	var ux := float(units[best_i]["x"])
 	e["x"] = move_toward(float(e["x"]), ux, spd * delta)
 	if absf(float(e["x"]) - ux) <= 24.0 and float(e["attack_timer"]) <= 0.0:
 		var old_job := int(units[best_i]["job"])
-		units[best_i]["job"] = Job.VAGRANT
-		units[best_i]["home_x"] = 0.0
+		_dokkaebi_hit_unit(best_i, e, true)
+		if old_job == Job.PEASANT:
+			# 날도깨비는 떨어진 엽전을 채가 날아간다
+			for di2 in range(dropped_coins.size() - 1, -1, -1):
+				if int(dropped_coins[di2].get("cid", -1)) == coin_seq:
+					dropped_coins.remove_at(di2)
+					break
+		return true
+	return false
+
+
+func _dokkaebi_hit_unit(ui: int, e: Dictionary, flying: bool = false) -> void:
+	# Sprint 18: 주민 피격 — ① 도구를 떨어뜨려 무장 해제(백성) ② 다시 맞으면 엽전을 떨어뜨리며 무직(방랑자)
+	if ui < 0 or ui >= units.size():
+		return
+	var u: Dictionary = units[ui]
+	var job := int(u["job"])
+	var ux := float(u["x"])
+	var retreat_sec := float(balance.get_value("bribe", "retreat_sec", 6.0))
+	if job in [Job.ARCHER, Job.BUILDER, Job.FARMER, Job.OFFICER]:
+		u["job"] = Job.PEASANT
+		u["attack_timer"] = 0.0
+		u["work_timer"] = 2.0
 		tools_stolen += 1
 		_spawn_particles("hit", ux, 8)
 		play_sfx("hit")
-		add_banner("날도깨비가 %s의 도구를 빼앗았습니다! 방랑자로 전락 — 다시 모집/전직하세요" % _job_label(old_job), 3.2)
-		return true
-	return false
+		add_banner("도깨비가 %s의 도구를 빼앗아 달아납니다! (백성으로 전락 — 다시 전직 필요)" % _job_label(job), 3.0)
+		if not flying:
+			e["bribed"] = true
+			e["bribe_state"] = "retreat"
+			e["bribe_cid"] = -1
+			e["bribe_satisfy"] = true
+			e["retreat_timer"] = retreat_sec
+			e["carried_tool"] = _job_label(job)
+			e["dash_state"] = ""
+	elif job == Job.PEASANT:
+		u["job"] = Job.VAGRANT
+		u["home_x"] = 0.0
+		u["carry_coins"] = 0
+		var cid2 := _spawn_single_coin(ux, 36.0 * float(e.get("dash_dir", 1.0)), "hit", 26.0)
+		_spawn_particles("hit", ux, 8)
+		play_sfx("hit")
+		add_banner("도깨비에게 맞은 백성이 엽전을 떨어뜨리며 무직(방랑자)이 되었습니다!", 2.6)
+		if not flying:
+			e["bribed"] = true
+			e["bribe_state"] = "to_coin"
+			e["bribe_x"] = ux
+			e["bribe_cid"] = cid2
+			e["bribe_satisfy"] = true
+			e["retreat_timer"] = retreat_sec
+			e["dash_state"] = ""
 
 
 func _job_label(job: int) -> String:
@@ -6712,15 +7267,40 @@ func _brute_summon(e: Dictionary, vcfg: Dictionary) -> void:
 
 
 func _update_bribed_dokkaebi(i: int, e: Dictionary, delta: float, base_spd: float) -> bool:
+	# Sprint 18: 떨어진 엽전을 주우러 가 주우면 만족하고 돌아간다 (미끼·피격 드랍·주민 드랍 모두 동일)
 	var spd := base_spd * float(e.get("speed_mult", 1.0)) * float(balance.get_value("bribe", "retreat_speed_mult", 1.15))
 	if str(e.get("bribe_state", "")) == "to_coin":
-		var tx := float(e.get("bribe_x", e["x"]))
-		e["x"] = move_toward(float(e["x"]), tx, spd * 1.1 * delta)
-		if absf(float(e["x"]) - tx) <= 12.0:
-			e["bribe_state"] = "retreat"
-			e["retreat_timer"] = float(balance.get_value("bribe", "retreat_sec", 6.0))
-			_spawn_particles("coin", float(e["x"]), 4)
-			play_sfx("coin")
+		var cid := int(e.get("bribe_cid", -1))
+		var coin_x := float(e.get("bribe_x", e["x"]))
+		var coin_idx := -1
+		if cid >= 0:
+			for ci in range(dropped_coins.size()):
+				if int(dropped_coins[ci].get("cid", -1)) == cid and not bool(dropped_coins[ci].get("claimed", false)):
+					coin_idx = ci
+					coin_x = float(dropped_coins[ci]["x"])
+					break
+			if coin_idx == -1:
+				# 엽전이 이미 사라졌다(세자가 줍거나 다른 도깨비가 채감) — 공격 복귀
+				e["bribed"] = false
+				e["bribe_state"] = ""
+				e["bribe_cid"] = -1
+				e["dash_cd_timer"] = 0.6
+				return false
+		e["x"] = move_toward(float(e["x"]), coin_x, spd * 1.1 * delta)
+		if absf(float(e["x"]) - coin_x) <= 14.0:
+			if coin_idx != -1:
+				dropped_coins.remove_at(coin_idx)
+				e["stolen_coins"] = int(e.get("stolen_coins", 0)) + 1
+				_spawn_particles("coin", float(e["x"]), 4)
+				play_sfx("coin")
+			if bool(e.get("bribe_satisfy", true)):
+				e["bribe_state"] = "retreat"
+				e["retreat_timer"] = float(balance.get_value("bribe", "retreat_sec", 6.0))
+			else:
+				e["bribed"] = false
+				e["bribe_state"] = ""
+				e["bribe_cid"] = -1
+				e["dash_cd_timer"] = 0.8
 		return false
 	e["retreat_timer"] = float(e.get("retreat_timer", 0.0)) - delta
 	var dir_out := -1.0 if float(e["x"]) < 0.0 else 1.0
@@ -6808,8 +7388,107 @@ func _update_dokkaebis(delta: float) -> void:
 					_on_wall_collapsed(blocked_wall)
 			continue
 
+		# Sprint 18: 떨어진 엽전 줍기 — 미끼·피격 드랍·주민 드랍 엽전을 보면 주우러 가고, 주우면 대개 만족하고 돌아간다
+		if not royal_seal_dropped and str(e.get("dash_state", "")) == "":
+			var loot_r := float(balance.get_value("dokkaebi", "loot_sniff_range", 150.0))
+			var best_c := -1
+			var best_cd := loot_r
+			for ci2 in range(dropped_coins.size()):
+				var cc: Dictionary = dropped_coins[ci2]
+				if cc.get("claimed", false):
+					continue
+				var dd2 := absf(float(cc["x"]) - float(e["x"]))
+				if dd2 <= best_cd:
+					best_cd = dd2
+					best_c = ci2
+			if best_c != -1:
+				var coin2: Dictionary = dropped_coins[best_c]
+				e["bribed"] = true
+				e["bribe_state"] = "to_coin"
+				e["bribe_x"] = float(coin2["x"])
+				e["bribe_cid"] = int(coin2.get("cid", -1))
+				e["bribe_satisfy"] = randf() < float(balance.get_value("dokkaebi", "bait_satisfy_chance", 0.75))
+				continue
+
+		# Sprint 18: 돌진 공격 — 가까이 오면 짧은 예비 동작 → 빠른 돌진 → 피격 시 엽전이 튀어 흩어진다
+		var dash_cfg: Dictionary = {}
+		var dcfg_v: Variant = balance.data.get("dokkaebi", {})
+		if dcfg_v is Dictionary and (dcfg_v as Dictionary).get("dash", {}) is Dictionary:
+			dash_cfg = (dcfg_v as Dictionary).get("dash", {})
+		var dash_trigger := float(dash_cfg.get("trigger_range", 150.0))
+		var dash_windup := float(dash_cfg.get("windup_sec", 0.5)) * float(vcfg.get("dash_windup_mult", 1.0))
+		var dash_speed_mult := float(vcfg.get("dash_speed_mult", dash_cfg.get("speed_mult", 2.4)))
+		var dash_cd := float(dash_cfg.get("cooldown_sec", 2.4)) * float(vcfg.get("dash_cooldown_mult", 1.0))
+		var dash_dist := float(dash_cfg.get("distance", 120.0))
+		var dash_hit_r := float(dash_cfg.get("hit_radius", 28.0))
+		var dash_unit_r := float(dash_cfg.get("unit_hit_radius", 26.0))
+		e["dash_cd_timer"] = maxf(0.0, float(e.get("dash_cd_timer", 0.0)) - delta)
+		var dstate := str(e.get("dash_state", ""))
+		if dstate == "windup":
+			e["dash_timer"] = float(e.get("dash_timer", 0.0)) - delta
+			if float(e["dash_timer"]) <= 0.0:
+				e["dash_state"] = "dash"
+				e["dash_timer"] = dash_dist
+				_spawn_particles("hit", float(e["x"]), 4)
+			continue
+		if dstate == "dash":
+			var step_d := spd * dash_speed_mult * delta
+			var dir_d := float(e.get("dash_dir", 1.0))
+			var nex := clampf(float(e["x"]) + dir_d * step_d, world_min_x + 40.0, world_max_x - 40.0)
+			e["x"] = nex
+			e["dash_timer"] = float(e["dash_timer"]) - step_d
+			if str(e.get("dash_target", "king")) == "king":
+				if not royal_seal_dropped and absf(nex - king_x) <= dash_hit_r:
+					e["dash_state"] = ""
+					e["dash_cd_timer"] = dash_cd
+					e["attack_timer"] = cd
+					damage_king(vid)
+					continue
+			else:
+				var dui := int(e.get("dash_unit_idx", -1))
+				if dui >= 0 and dui < units.size() and int(units[dui]["job"]) != Job.VAGRANT and absf(float(units[dui]["x"]) - nex) <= dash_unit_r:
+					e["dash_state"] = ""
+					e["dash_cd_timer"] = dash_cd
+					e["attack_timer"] = cd
+					_dokkaebi_hit_unit(dui, e)
+					continue
+			if float(e["dash_timer"]) <= 0.0:
+				e["dash_state"] = ""
+				e["dash_cd_timer"] = dash_cd
+			continue
+		if float(e.get("dash_cd_timer", 0.0)) <= 0.0 and not royal_seal_dropped:
+			var dtarget_kind := ""
+			var dtarget_unit := -1
+			var ddir := 0.0
+			var kd := absf(king_x - float(e["x"]))
+			if kd <= dash_trigger:
+				dtarget_kind = "king"
+				ddir = signf(king_x - float(e["x"])) if kd > 0.5 else 1.0
+			else:
+				var bu := -1
+				var bd := dash_trigger
+				for ui2 in range(units.size()):
+					if int(units[ui2]["job"]) == Job.VAGRANT:
+						continue
+					var ud2 := absf(float(units[ui2]["x"]) - float(e["x"]))
+					if ud2 <= bd:
+						bd = ud2
+						bu = ui2
+				if bu != -1:
+					dtarget_kind = "unit"
+					dtarget_unit = bu
+					ddir = signf(float(units[bu]["x"]) - float(e["x"])) if bd > 0.5 else 1.0
+			if dtarget_kind != "":
+				e["dash_state"] = "windup"
+				e["dash_timer"] = dash_windup
+				e["dash_dir"] = ddir
+				e["dash_target"] = dtarget_kind
+				e["dash_unit_idx"] = dtarget_unit
+				play_sfx("hit")
+				continue
+
 		var target_x := royal_seal_x if royal_seal_dropped else king_x
-		e["x"] = move_toward(ex, target_x, ground_spd * delta)
+		e["x"] = move_toward(float(e["x"]), target_x, ground_spd * delta)
 
 		if royal_seal_dropped and absf(float(e["x"]) - royal_seal_x) < 28.0:
 			_trigger_game_over("도깨비가 어보를 탈취했습니다.")
@@ -6817,20 +7496,21 @@ func _update_dokkaebis(delta: float) -> void:
 
 		if absf(float(e["x"]) - king_x) < 28.0 and float(e["attack_timer"]) <= 0.0:
 			e["attack_timer"] = cd
-			damage_king()
+			damage_king(vid)
 
 
-func damage_king() -> void:
-	if is_game_over or king_invuln > 0.0:
+func damage_king(variant_id: String = "") -> void:
+	# Sprint 18: 엽전 = 체력 — 피격 무적 시간 없음(원작 동일). 같은 도깨비의 공격 쿨다운(attack_cooldown_sec)으로만 제한
+	if is_game_over:
 		return
-	king_invuln = float(balance.get_value("king", "hit_invuln_sec", 1.0))
 	hit_flash_timer = 0.35
 	shake_timer = 0.32
 	play_sfx("hit")
+	king_hit_count += 1
 	if has_protection_talisman:
 		has_protection_talisman = false
 		return
-	# Sprint 15: 피격 시 옥을 떨어뜨린다 — 바닥에서 되찾거나 도깨비에게 빼앗길 수 있다
+	# 피격 시 옥을 떨어뜨린다 — 바닥에서 되찾거나 도깨비에게 빼앗길 수 있다
 	var drop_jades := int(balance.get_value("pouch", "hit_drop_jades", 1))
 	if king_jades > 0 and drop_jades > 0:
 		var jn := mini(king_jades, drop_jades)
@@ -6839,14 +7519,22 @@ func damage_king() -> void:
 			dropped_jades.append({"x": king_x + float(ji) * 14.0 - 7.0, "age": 0.0, "claimed": false})
 		_spawn_particles("spark", king_x, 5)
 	if king_coins > 0:
-		var drop_cnt := mini(king_coins, int(balance.get_value("pouch", "hit_drop_coins", 2)))
-		king_coins -= drop_cnt
-		for di in range(drop_cnt):
-			dropped_coins.append({"x": king_x + float(di) * 14.0 - 7.0, "age": 0.0, "claimed": false})
+		var vcfg: Dictionary = get_variant_cfg(variant_id) if variant_id != "" else {}
+		var drop_cnt := int(vcfg.get("hit_drop_coins", balance.get_value("king", "hit_drop_fallback", 2)))
+		drop_cnt = mini(king_coins, maxi(0, drop_cnt))
+		if drop_cnt > 0:
+			king_coins -= drop_cnt
+			# 엽전이 물리적으로 사방으로 튀어 떨어진다 (강한 개체일수록 더 많이)
+			_spawn_coin_burst(drop_cnt, king_x - king_facing * 8.0, 70.0, "hit")
+			_spawn_particles("hit", king_x, 8)
+			add_banner("피격! 엽전 %d닢이 튀어 흩어집니다 — 도깨비가 줍기 전에 되찾으세요!" % drop_cnt, 1.8)
 	elif has_royal_seal:
 		has_royal_seal = false
 		royal_seal_dropped = true
-		royal_seal_x = king_x - king_facing * 24.0
+		royal_seal_x = clampf(king_x - king_facing * 24.0, world_min_x + 40.0, world_max_x - 40.0)
+		add_banner("엽전이 없어 어보가 떨어졌습니다! 다시 주우세요 — 도깨비가 가져가면 패배!", 3.2)
+		play_sfx("alert")
+		_autosave("royal_seal_dropped")
 	else:
 		_trigger_game_over("어보를 잃은 상태에서 다시 피격당했습니다.")
 
@@ -6931,13 +7619,11 @@ func _enter_dawn_summary() -> void:
 	var extra_txt := ""
 	if is_blood_moon_night():
 		var bonus := int(balance.get_value("blood_moon", "next_day_bonus_coins", 3))
-		var added := add_yeopjeon(bonus)
-		vault_coins += bonus - added
-		extra_txt = " | 붉은 달 보상 +%d엽전" % bonus
+		_spawn_coin_burst(bonus, float(town_center.get("x", 0.0)) + 50.0, 70.0, "burst")
+		extra_txt = " | 붉은 달 보상 +%d엽전(바닥)" % bonus
 	if _is_landmark_opened("beacon"):
-		var b_added := add_yeopjeon(1)
-		vault_coins += 1 - b_added
-		extra_txt += " | 봉화대 세금 +1엽전"
+		_spawn_coin_burst(1, float(town_center.get("x", 0.0)) - 50.0, 30.0, "burst")
+		extra_txt += " | 봉화대 세금 +1엽전(바닥)"
 	last_dawn_summary = "%d일차 밤 정산: 처치 %d/%d, 획득 +%d엽전, 잔여 %d엽전%s" % [
 		day, night_dokkaebi_defeated, night_dokkaebi_spawned, night_coins_earned, king_coins, extra_txt
 	]
@@ -6984,9 +7670,11 @@ func _enter_day() -> void:
 
 func _serialize_state() -> Dictionary:
 	return {
-		"version": 7,
+		"version": 8,
 		"small_gates": small_gates,
 		"exploration_events": exploration_events,
+		"cleared_lots": cleared_lots,
+		"merchant": merchant,
 		"region_idx": region_idx,
 		"day": day,
 		"phase": int(phase),
@@ -7052,9 +7740,6 @@ func _serialize_state() -> Dictionary:
 		"forests": forests,
 		"trees_state": _serialize_trees_state(),
 		"peddler_departed": peddler_departed,
-		"wood_stock": wood_stock,
-		"wood_earned_total": wood_earned_total,
-		"wood_spent_total": wood_spent_total,
 		"has_quarry_tech": has_quarry_tech,
 		"quarry": quarry,
 		"hermit": hermit,
@@ -7070,7 +7755,7 @@ func _serialize_state() -> Dictionary:
 func _serialize_trees_state() -> Array:
 	var out: Array = []
 	for t in trees:
-		out.append({"id": str(t.get("id", "")), "alive": bool(t.get("alive", true)), "cut_orders": int(t.get("cut_orders", 0)), "cut_work": float(t.get("cut_work", 0.0))})
+		out.append({"id": str(t.get("id", "")), "alive": bool(t.get("alive", true)), "cleared": bool(t.get("cleared", false)), "cut_orders": int(t.get("cut_orders", 0)), "cut_work": float(t.get("cut_work", 0.0)), "order_coins": int(t.get("order_coins", 0))})
 	return out
 
 
@@ -7138,7 +7823,7 @@ func load_game() -> bool:
 	dusk_triggered_today = bool(d.get("dusk_triggered_today", false))
 	king_x = float(d.get("king_x", 0.0))
 	king_facing = float(d.get("king_facing", 1.0))
-	king_coins = int(d.get("king_coins", 8))
+	king_coins = int(d.get("king_coins", 10))
 	king_jades = int(d.get("king_jades", 0))
 	pouch_tier = int(d.get("pouch_tier", 0))
 	pouch_capacity = int(d.get("pouch_capacity", 20))
@@ -7168,6 +7853,11 @@ func load_game() -> bool:
 			walls[i]["coins"] = int(w.get("coins", 0))
 			walls[i]["collapsed"] = bool(w.get("collapsed", false))
 			walls[i]["emergency_work"] = float(w.get("emergency_work", 0.0))
+			walls[i]["constructing"] = bool(w.get("constructing", false))
+			walls[i]["build_work"] = float(w.get("build_work", 0.0))
+			walls[i]["build_sec"] = float(w.get("build_sec", 0.0))
+			walls[i]["build_key"] = str(w.get("build_key", ""))
+			walls[i]["build_target"] = int(w.get("build_target", 0))
 			if bool(walls[i]["collapsed"]):
 				emergency_wall_idx = i
 	# Sprint 14: towers — 4개(들판 망루 포함)로 늘어남. 구버전(2개)은 id로 매칭해 호환
@@ -7190,15 +7880,29 @@ func load_game() -> bool:
 				towers[target_ti]["coins"] = int(st.get("coins", 0))
 				towers[target_ti]["attack_timer"] = float(st.get("attack_timer", 0.0))
 				towers[target_ti]["disrupted_timer"] = float(st.get("disrupted_timer", 0.0))
+				towers[target_ti]["constructing"] = bool(st.get("constructing", false))
+				towers[target_ti]["build_work"] = float(st.get("build_work", 0.0))
+				towers[target_ti]["build_sec"] = float(st.get("build_sec", 0.0))
+				towers[target_ti]["build_key"] = str(st.get("build_key", ""))
+				towers[target_ti]["build_target"] = int(st.get("build_target", 0))
 	if d.get("shops", []) is Array and (d["shops"] as Array).size() == shops.size():
 		for i in range(shops.size()):
 			var s: Dictionary = d["shops"][i]
 			shops[i]["stock"] = int(s.get("stock", 0))
-	if d.get("farm_plots", []) is Array and (d["farm_plots"] as Array).size() == farm_plots.size():
-		for i in range(farm_plots.size()):
+	if d.get("farm_plots", []) is Array and (d["farm_plots"] as Array).size() >= farm_plots.size():
+		for i in range((d["farm_plots"] as Array).size()):
 			var fp: Dictionary = d["farm_plots"][i]
-			farm_plots[i]["built"] = bool(fp.get("built", false))
-			farm_plots[i]["coins"] = int(fp.get("coins", 0))
+			var fp_d := {"x": float(fp.get("x", 0.0)), "side": int(fp.get("side", -1 if float(fp.get("x", 0.0)) < 0.0 else 1)), "built": bool(fp.get("built", false)), "coins": int(fp.get("coins", 0)), "constructing": bool(fp.get("constructing", false)), "build_work": float(fp.get("build_work", 0.0)), "build_sec": float(fp.get("build_sec", 0.0)), "build_key": str(fp.get("build_key", "")), "build_target": int(fp.get("build_target", 0))}
+			if i < farm_plots.size():
+				farm_plots[i]["built"] = bool(fp_d["built"])
+				farm_plots[i]["coins"] = int(fp_d["coins"])
+				farm_plots[i]["constructing"] = bool(fp_d["constructing"])
+				farm_plots[i]["build_work"] = float(fp_d["build_work"])
+				farm_plots[i]["build_sec"] = float(fp_d["build_sec"])
+				farm_plots[i]["build_key"] = str(fp_d["build_key"])
+				farm_plots[i]["build_target"] = int(fp_d["build_target"])
+			else:
+				farm_plots.append(fp_d)
 	if d.get("hidden_tree", {}) is Dictionary:
 		var ht: Dictionary = d["hidden_tree"]
 		hidden_tree["coins"] = int(ht.get("coins", 0))
@@ -7213,6 +7917,11 @@ func load_game() -> bool:
 			fire_carts[i]["tier"] = int(fc.get("tier", 0))
 			fire_carts[i]["coins"] = int(fc.get("coins", 0))
 			fire_carts[i]["attack_timer"] = float(fc.get("attack_timer", 0.0))
+			fire_carts[i]["constructing"] = bool(fc.get("constructing", false))
+			fire_carts[i]["build_work"] = float(fc.get("build_work", 0.0))
+			fire_carts[i]["build_sec"] = float(fc.get("build_sec", 0.0))
+			fire_carts[i]["build_key"] = str(fc.get("build_key", ""))
+			fire_carts[i]["build_target"] = int(fc.get("build_target", 0))
 	# portals
 	var reg: Dictionary = _get_region()
 	var p_hp := float(reg.get("portal_hp", balance.get_value("portals", "hp", 60.0)))
@@ -7250,6 +7959,8 @@ func load_game() -> bool:
 				"home_x": float(u.get("home_x", 0.0)),
 				"work_timer": float(u.get("work_timer", 3.0)),
 				"attack_timer": float(u.get("attack_timer", 0.0)),
+				"carry_coins": int(u.get("carry_coins", 0)),
+				"deliver_timer": float(u.get("deliver_timer", 0.0)),
 			})
 	# mount
 	current_mount = str(d.get("current_mount", "horse"))
@@ -7294,6 +8005,10 @@ func load_game() -> bool:
 						op["built"] = bool(sop.get("built", false))
 						op["site_ready"] = bool(sop.get("site_ready", false))
 						op["build_work"] = float(sop.get("build_work", 0.0))
+						op["constructing"] = bool(sop.get("constructing", false)) or bool(sop.get("site_ready", false))
+						op["build_sec"] = float(sop.get("build_sec", 0.0))
+						op["build_key"] = str(sop.get("build_key", "outpost"))
+						op["build_target"] = int(sop.get("build_target", 0))
 	peddler_departed = bool(d.get("peddler_departed", false))
 	if not peddler.is_empty():
 		peddler["departed"] = peddler_departed
@@ -7317,13 +8032,30 @@ func load_game() -> bool:
 			for t in trees:
 				if str(t.get("id", "")) == tid_s:
 					t["alive"] = bool(st_t.get("alive", true))
+					t["cleared"] = bool(st_t.get("cleared", not bool(st_t.get("alive", true))))
 					t["cut_orders"] = int(st_t.get("cut_orders", 0))
 					t["cut_work"] = float(st_t.get("cut_work", 0.0))
+					t["order_coins"] = int(st_t.get("order_coins", 0))
 					break
-	# Sprint 15: 목재·옥·석재 기술·새 POI 복원 (구버전은 안전 기본값)
-	wood_stock = int(d.get("wood_stock", 0))
-	wood_earned_total = int(d.get("wood_earned_total", 0))
-	wood_spent_total = int(d.get("wood_spent_total", 0))
+	# Sprint 18: 벌목 터 복원 (구버전 v7 세이브는 벌목된 나무에서 터를 재구성)
+	cleared_lots.clear()
+	if d.get("cleared_lots", []) is Array:
+		for lot_s in (d.get("cleared_lots", []) as Array):
+			if lot_s is Dictionary:
+				var lot_d: Dictionary = lot_s
+				cleared_lots.append({"x": float(lot_d.get("x", 0.0)), "tree_id": str(lot_d.get("tree_id", "")), "built": bool(lot_d.get("built", false)), "constructing": bool(lot_d.get("constructing", false)), "coins": int(lot_d.get("coins", 0)), "build_work": float(lot_d.get("build_work", 0.0)), "build_sec": float(lot_d.get("build_sec", 0.0)), "build_key": str(lot_d.get("build_key", "")), "build_target": int(lot_d.get("build_target", 0)), "assigned_builders": 0, "thick": bool(lot_d.get("thick", false)), "wildlife": bool(lot_d.get("wildlife", false))})
+	_rebuild_cleared_lots_from_trees()
+	# Sprint 18: 보부상 상태 복원 (구버전은 기본값)
+	if d.get("merchant", {}) is Dictionary and not (d.get("merchant", {}) as Dictionary).is_empty():
+		_merge_saved_dict(merchant, d.get("merchant", {}))
+	merchant["assigned_builders"] = 0
+	# Sprint 18: 새 상태 초기화
+	speed_tier = 0
+	speed_tier_override = -1
+	stamina_tired = false
+	king_invuln = 0.0
+	slot_fly_fx.clear()
+	slot_burst_fx.clear()
 	has_quarry_tech = bool(d.get("has_quarry_tech", false))
 	if not quarry.is_empty() and d.get("quarry", {}) is Dictionary:
 		_merge_saved_dict(quarry, d.get("quarry", {}))
@@ -7405,6 +8137,8 @@ func _spawn_unit(job: Job, x_pos: float) -> void:
 		"home_x": x_pos,
 		"work_timer": 3.0,
 		"attack_timer": 0.0,
+		"carry_coins": 0,
+		"deliver_timer": 0.0,
 	})
 
 
@@ -7468,6 +8202,16 @@ func _spawn_dokkaebi(side: int, variant_id: String = "", from_gate: String = "")
 		"thief_windup": 0.0,
 		"fleeing": false,
 		"from_peddler": false,
+		"dash_state": "",
+		"dash_timer": 0.0,
+		"dash_dir": 1.0,
+		"dash_target": "",
+		"dash_unit_idx": -1,
+		"dash_cd_timer": 0.0,
+		"stolen_coins": 0,
+		"bribe_cid": -1,
+		"bribe_satisfy": true,
+		"carried_tool": "",
 	}
 	dokkaebis.append(e)
 	if vid == "brute" and not brute_warned_tonight:
@@ -7508,11 +8252,11 @@ func get_hud_summary_text() -> String:
 		eve_badge += "  |  ⚠ 성벽 밖 노출"
 	if not debug_mode:
 		# 유저 모드: 세계관 안의 요약만 (타이머·위협 배수·좌표·디버그 없음)
-		return "%s · %d일차 · %s · %s  |  엽전 %d · 옥 %d · 목재 %d%s" % [
-			region_name, day, get_season_name(), p_str, king_coins, king_jades, wood_stock, eve_badge
+		return "%s · %d일차 · %s · %s  |  엽전 %d/%d · 옥 %d%s" % [
+			region_name, day, get_season_name(), p_str, king_coins, pouch_capacity, king_jades, eve_badge
 		]
-	return "%s · %d일차 · %s · %s (%.0f초)  |  엽전: %d/%d · 옥: %d · 목재: %d  |  어보: %s  |  부적: %s  |  위협 x%.2f%s" % [
-		region_name, day, get_season_name(), p_str, maxf(0.0, phase_timer), king_coins, king_max_coins, king_jades, wood_stock, seal_str, tal_str, get_wave_scale_multiplier(), eve_badge
+	return "%s · %d일차 · %s · %s (%.0f초)  |  엽전(체력): %d/%d · 옥: %d  |  어보: %s  |  부적: %s  |  위협 x%.2f%s" % [
+		region_name, day, get_season_name(), p_str, maxf(0.0, phase_timer), king_coins, king_max_coins, king_jades, seal_str, tal_str, get_wave_scale_multiplier(), eve_badge
 	]
 
 
@@ -7576,12 +8320,12 @@ func _get_debug_status_text() -> String:
 	var fc_tiers: Array = []
 	for fc in fire_carts:
 		fc_tiers.append(str(int(fc["tier"])))
-	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 목재 %d · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · W 목재/엽전 · E 성벽 · B 전투 · Q/H/J 먼 구역" % [
+	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · E 성벽 · B 전투 · Q/H/J 먼 구역" % [
 		king_x, get_sector_name_at(king_x), rng.x, rng.y,
 		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(),
 		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),
 		wl, float(walls[0]["max_hp"]) if walls.size() >= 2 else 0.0, wlt, wr, float(walls[1]["max_hp"]) if walls.size() >= 2 else 0.0, wrt,
-		king_coins, king_max_coins, king_jades, vault_jades, wood_stock, "해금" if has_quarry_tech else "미해금",
+		king_coins, king_max_coins, king_jades, vault_jades, "해금" if has_quarry_tech else "미해금",
 		get_town_tier(), ",".join(PackedStringArray(tower_tiers)), ",".join(PackedStringArray(fc_tiers)),
 		_ready_outposts_count(), outposts.size(),
 		weather_today, mount_stamina, mount_max_stamina, _opened_chests_count(), jade_chests.size(),
@@ -7612,8 +8356,25 @@ func _update_hud() -> void:
 		coin_count_label.text = "x %d" % king_coins
 	if jade_label != null:
 		jade_label.text = "옥 x %d" % king_jades
+	if pouch_text_label != null:
+		pouch_text_label.text = "주머니 %d/%d" % [get_pouch_used(), pouch_capacity]
 	if resource_label != null:
-		resource_label.text = "목재 %d · 석재 %s" % [wood_stock, "해금" if has_quarry_tech else "미해금"]
+		resource_label.text = "석재 기술: %s" % ("해금" if has_quarry_tech else "미해금")
+	if speed_label != null:
+		var tier_name := "정지"
+		if king_moving:
+			match speed_tier:
+				2: tier_name = "전력질주"
+				1: tier_name = "달리기"
+				_: tier_name = "걷기"
+		if stamina_tired:
+			tier_name += " · 지침(헥헥)"
+		speed_label.text = "이동: %s  ·  기력 %d/%d" % [tier_name, int(mount_stamina), int(mount_max_stamina)]
+		speed_label.add_theme_color_override("font_color", Color(1.0, 0.62, 0.42) if stamina_tired else (Color(1.0, 0.86, 0.42) if speed_tier == 2 else Color(0.86, 0.94, 1.0)))
+	if stamina_bar != null:
+		stamina_bar.max_value = mount_max_stamina
+		stamina_bar.value = mount_stamina
+		stamina_bar.modulate = Color(1.0, 0.48, 0.36) if stamina_tired else (Color(0.56, 0.94, 0.86) if speed_tier == 2 else Color(0.58, 0.74, 0.94))
 	if debug_label != null:
 		debug_label.visible = debug_mode
 		if debug_mode:
@@ -7629,7 +8390,7 @@ func _update_hud() -> void:
 	elif is_victory:
 		status_label.text = "승리: %s 섬 클리어! 월드맵(M)에서 출항" % str(_get_region().get("name", ""))
 	else:
-		status_label.text = "방랑자 %d | 백성 %d | 활잡이 %d | 목수 %d | 농민 %d | 무관 %d | 도깨비 %d  |  본진 %d단계 · 군량 %d · 목재 %d · 옥 %d" % [
+		status_label.text = "방랑자 %d | 백성 %d | 활잡이 %d | 목수 %d | 농민 %d | 무관 %d | 도깨비 %d  |  본진 %d단계 · 군량 %d · 옥 %d" % [
 			count_units(Job.VAGRANT),
 			count_units(Job.PEASANT),
 			count_units(Job.ARCHER),
@@ -7639,7 +8400,6 @@ func _update_hud() -> void:
 			dokkaebis.size(),
 			get_town_tier(),
 			get_daily_upkeep(),
-			wood_stock,
 			king_jades,
 		]
 	if explore_label != null:
@@ -8508,14 +9268,14 @@ func _draw() -> void:
 		draw_rect(Rect2(ped_x + 8.0, ground_y - 34.0, 5.0, 18.0), Color(0.78, 0.60, 0.16))
 		draw_rect(Rect2(ped_x + 11.0, ground_y - 40.0, 10.0, 6.0), Color(0.86, 0.68, 0.20))
 		draw_rect(Rect2(ped_x - 8.0, ground_y - 30.0, 4.0, 22.0), Color(0.44, 0.24, 0.50))
-		_draw_nameplate(ped_x, ground_y - 56.0, "보부상(%d)" % int(peddler["cost"]), Color(1.0, 0.82, 1.0))
+		_draw_nameplate(ped_x, ground_y - 56.0, "행상인 봇짐(%d)" % int(peddler["cost"]), Color(1.0, 0.82, 1.0))
 		# Sprint 13: 보부상 근접 시 머리 위 말풍선 (무엇을·얼마에·어떻게)
 		if is_near_peddler():
 			_draw_peddler_bubble(ped_x)
 	else:
 		draw_rect(Rect2(ped_x - 18.0, ground_y - 6.0, 36.0, 5.0), Color(0.34, 0.28, 0.22))
 		draw_rect(Rect2(ped_x - 4.0, ground_y - 12.0, 8.0, 6.0), Color(0.40, 0.32, 0.24))
-		_draw_nameplate(ped_x, ground_y - 22.0, "보부상(떠남)", Color(0.68, 0.64, 0.68))
+		_draw_nameplate(ped_x, ground_y - 22.0, "행상인(떠남)", Color(0.68, 0.64, 0.68))
 
 	# 3l. Shrine (오래된 성황당, Sprint 12)
 	_draw_hidden_shrine()
@@ -8532,6 +9292,10 @@ func _draw() -> void:
 	_draw_sprint15_pois()
 	# 3m4. Sprint 17: 5배 확장 맵 탐험 이벤트 (화면 밖은 컬링)
 	_draw_exploration_events()
+	# 3m5. Sprint 18: 벌목 터 · 보부상 상시 NPC · 건축 진행률(목수 작업) · 비용 슬롯 채우기 연출
+	_draw_cleared_lots()
+	_draw_merchant()
+	_draw_construction_progress()
 
 	# 3n. Units with distinct pixel silhouettes + nameplates (Sprint 14: 직업별 디테일·작업/공격 프레임)
 	for ui in range(units.size()):
@@ -8544,9 +9308,36 @@ func _draw() -> void:
 	for e in dokkaebis:
 		_draw_dokkaebi(e)
 
-	# 3q. Dropped Yeopjeon
+	# 3q. Dropped Yeopjeon — Sprint 18: 물리 엽전(튀어 오른 높이 h만큼 위에 그린다)
 	for c in dropped_coins:
-		_draw_yeopjeon(Vector2(float(c["x"]), ground_y - 8.0), 8.0)
+		var c_h := float(c.get("h", 0.0))
+		var c_cx := float(c["x"])
+		var c_cy := ground_y - 8.0 - c_h
+		draw_rect(Rect2(c_cx - maxf(4.0, 7.0 - c_h * 0.05), ground_y - 2.0, maxf(6.0, 14.0 - c_h * 0.1), 2.0), Color(0.06, 0.05, 0.05, 0.25))
+		_draw_yeopjeon(Vector2(c_cx, c_cy), 8.0)
+		if bool(c.get("from_hit", false)) and float(c.get("age", 0.0)) < 0.9:
+			var hx_a := float(c.get("age", 0.0)) / 0.9
+			draw_arc(Vector2(c_cx, c_cy), 13.0 + hx_a * 22.0, 0.0, TAU, 14, Color(1.0, 0.88, 0.42, 0.85 * (1.0 - hx_a)), 2.2)
+	# 3q0. Sprint 18: 비용 슬롯 채우기 연출 — 세자 → 대상 머리 위 빈 슬롯으로 엽전이 호를 그리며 날아간다
+	for sf in slot_fly_fx:
+		var s_age := float(sf.get("age", 0.0))
+		if s_age < 0.0:
+			continue
+		var s_prog := clampf(s_age / maxf(0.05, float(sf.get("life", 0.36))), 0.0, 1.0)
+		var s_x := lerpf(float(sf["from_x"]), float(sf["to_x"]), s_prog)
+		var s_y := ground_y - 72.0 - sin(s_prog * PI) * 46.0
+		draw_circle(Vector2(s_x, s_y), 11.0, Color(1.0, 0.88, 0.42, 0.16))
+		_draw_yeopjeon(Vector2(s_x, s_y), 7.0)
+	for sb in slot_burst_fx:
+		var b_prog := clampf(float(sb.get("age", 0.0)) / maxf(0.05, float(sb.get("life", 0.55))), 0.0, 1.0)
+		var b_x := float(sb["x"])
+		var b_tot := maxi(1, int(sb.get("total", 1)))
+		var b_paid := clampi(int(sb.get("paid", b_tot)), 0, b_tot)
+		var b_start := b_x - float(b_tot - 1) * 7.0
+		for k in range(b_tot):
+			if k < b_paid:
+				_draw_yeopjeon(Vector2(b_start + float(k) * 14.0, ground_y - 84.0 - b_prog * 14.0), 5.5)
+		draw_arc(Vector2(b_x, ground_y - 88.0), 16.0 + b_prog * 28.0, 0.0, TAU, 18, Color(1.0, 0.88, 0.42, 1.0 - b_prog), 2.5)
 	# 3q2. Sprint 15: 떨어진 옥 (피격 드랍 · 회수/도깨비 탈취 대상)
 	for jd in dropped_jades:
 		var jdx := float(jd["x"])
@@ -8902,6 +9693,12 @@ func _draw_unit(u: Dictionary, ui: int) -> void:
 			var fl := sin(t * 4.0) * 2.5
 			draw_colored_polygon(PackedVector2Array([Vector2(spear_x + 2.0, y0 - 52.0), Vector2(spear_x + 18.0 + fl, y0 - 46.0), Vector2(spear_x + 2.0, y0 - 40.0)]), Color(0.88, 0.24, 0.20))
 			_draw_nameplate(ux, gy - 62.0, "무관", Color(1.0, 0.72, 0.72))
+	# Sprint 18: 들고 있는 수입 엽전 (세자 앞에서 뱉는다)
+	var carry18 := int(u.get("carry_coins", 0))
+	if carry18 > 0:
+		for ci in range(mini(carry18, 6)):
+			_draw_yeopjeon(Vector2(ux + 13.0 + float(ci % 2) * 8.0, gy - 56.0 - float(ci / 2) * 7.0), 4.5)
+		_draw_nameplate(ux, gy - 80.0, "엽전 %d" % carry18, Color(1.0, 0.90, 0.52))
 
 
 func _draw_dokkaebi(e: Dictionary) -> void:
@@ -8990,6 +9787,18 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 		return
 	elif bool(e.get("from_peddler", false)):
 		label = "도깨비(꽝)"
+	# Sprint 18: 돌진 공격 — 예비 동작(붉은 링 + 느낌표 텔레그래프) / 돌진(잔상)
+	var dash_state := str(e.get("dash_state", ""))
+	if dash_state == "windup":
+		var wp := 1.0 - clampf(float(e.get("dash_timer", 0.0)) / 0.5, 0.0, 1.0)
+		draw_circle(Vector2(ex, gy - h * 0.5), w * 1.5 + wp * 12.0, Color(1.0, 0.30, 0.16, 0.14 + 0.10 * wp))
+		draw_arc(Vector2(ex, gy - h * 0.5), w * 1.15 + wp * 14.0, -PI * 0.5, -PI * 0.5 + TAU * wp, 20, Color(1.0, 0.42, 0.20, 0.95), 3.0)
+		draw_rect(Rect2(ex - 3.0, gy - h - 40.0, 6.0, 16.0), Color(1.0, 0.36, 0.22))
+		draw_rect(Rect2(ex - 3.0, gy - h - 20.0, 6.0, 5.0), Color(1.0, 0.36, 0.22))
+	elif dash_state == "dash":
+		for di in range(1, 4):
+			var aix := ex - float(e.get("dash_dir", 1.0)) * float(di) * 15.0
+			draw_rect(Rect2(aix - w * 0.4, gy - h * 0.9, w * 0.8, h * 0.8), Color(tint.r, tint.g, tint.b, 0.30 - float(di) * 0.08))
 	if bribed:
 		tint = tint.lerp(Color(0.92, 0.72, 0.30), 0.45)
 	var stride := sin(t * speed_anim) * (3.0 if variant != "brute" else 1.5)
@@ -9287,6 +10096,46 @@ func _draw_crown_prince_and_mount() -> void:
 	var stack_n := mini(6, int(ceil(float(king_coins) / 3.0)))
 	for si in range(stack_n):
 		_draw_yeopjeon(Vector2(kx - 26.0, body_y - 14.0 - float(si) * 6.0), 4.5)
+	# Sprint 18: 속도 3단계 표시 (걷기·달리기·전력질주 핍 3칸) + 전력질주 속도선
+	var tier_now := speed_tier if moving else 0
+	var tier_cols: Array = [Color(0.64, 0.76, 0.86), Color(0.52, 0.88, 0.98), Color(1.0, 0.72, 0.30)]
+	for ti in range(3):
+		var pip_x := kx - 10.0 + float(ti) * 10.0
+		var pip_y := body_y - 84.0
+		if moving and ti <= tier_now:
+			draw_circle(Vector2(pip_x, pip_y), 3.6, tier_cols[ti])
+		else:
+			draw_arc(Vector2(pip_x, pip_y), 3.2, 0.0, TAU, 10, Color(0.60, 0.66, 0.74, 0.55), 1.2)
+	if moving and tier_now == 2:
+		for si in range(4):
+			var ly := gy - 26.0 - float(si) * 9.0
+			var lx := kx - facing * (46.0 + float(si % 2) * 10.0 + sin(anim_time * 18.0 + float(si)) * 4.0)
+			draw_line(Vector2(lx, ly), Vector2(lx - facing * 26.0, ly), Color(0.92, 0.96, 1.0, 0.55), 2.0)
+	# Sprint 18: 지침(헥헥) — 땀방울 + '헉… 헉…' 말풍선
+	if stamina_tired:
+		var pant := sin(anim_time * 9.0) * 2.0
+		_draw_nameplate(kx, body_y - 100.0, "헉… 헉…", Color(1.0, 0.62, 0.42))
+		for di in range(3):
+			var dlx := kx + facing * (18.0 + float(di) * 7.0) + sin(anim_time * 7.0 + float(di)) * 3.0
+			var dly := body_y - 40.0 - float(di) * 7.0 - fmod(anim_time * 30.0 + float(di) * 9.0, 14.0) + pant
+			draw_circle(Vector2(dlx, dly), 2.4, Color(0.62, 0.86, 1.0, 0.85))
+	# Sprint 18: 터치 드래그 임계 표시 — 누른 지점 기준 70px(걷기) / 190px(달리기) 눈금과 현재 끌기 위치
+	if pointer_held:
+		var vw18 := get_viewport_rect().size.x if get_viewport() != null else 1280.0
+		var cam_wx: float = cam.position.x if cam != null else king_x
+		var origin_wx := cam_wx + (pointer_press_origin.x - vw18 * 0.5)
+		var cur_wx := cam_wx + (pointer_screen_pos.x - vw18 * 0.5)
+		var gy_line := gy - 5.0
+		for thr_pair in [[70.0, Color(0.62, 0.86, 1.0, 0.40)], [190.0, Color(1.0, 0.74, 0.34, 0.40)]]:
+			var thr_d := float(thr_pair[0])
+			var thr_c: Color = thr_pair[1]
+			draw_line(Vector2(origin_wx, gy_line), Vector2(origin_wx + thr_d, gy_line), thr_c, 2.5)
+			draw_line(Vector2(origin_wx, gy_line), Vector2(origin_wx - thr_d, gy_line), thr_c, 2.5)
+			draw_line(Vector2(origin_wx + thr_d, gy_line - 6.0), Vector2(origin_wx + thr_d, gy_line + 6.0), thr_c, 2.5)
+			draw_line(Vector2(origin_wx - thr_d, gy_line - 6.0), Vector2(origin_wx - thr_d, gy_line + 6.0), thr_c, 2.5)
+		draw_circle(Vector2(origin_wx, gy_line), 5.0, Color(1.0, 1.0, 1.0, 0.55))
+		draw_line(Vector2(origin_wx, gy_line), Vector2(cur_wx, gy_line), Color(1.0, 0.92, 0.5, 0.85), 3.0)
+		_draw_nameplate(cur_wx, gy_line - 18.0, ["걷기", "달리기", "전력질주"][clampi(int(speed_tier), 0, 2)], Color(1.0, 0.94, 0.66))
 
 
 func _draw_hidden_shrine() -> void:
@@ -10081,7 +10930,10 @@ func _draw_outposts() -> void:
 				for k in range(4):
 					draw_rect(Rect2(ox - 26.0 + float(k) * 15.0, gy - 30.0 - float((k * 7) % 12), 5.0, 28.0 + float((k * 7) % 12)), Color(0.56, 0.42, 0.22))
 				draw_line(Vector2(ox - 28.0, gy - 30.0), Vector2(ox + 28.0, gy - 52.0), Color(0.62, 0.48, 0.26), 2.5)
-				var prog := clampf(float(op.get("build_work", 0.0)) / maxf(0.1, float(balance.get_value("builder_work", "outpost_build_sec", 5.0))), 0.0, 1.0)
+				var op_sec := float(op.get("build_sec", 0.0))
+				if op_sec <= 0.0:
+					op_sec = _construction_sec("outpost")
+				var prog := clampf(float(op.get("build_work", 0.0)) / maxf(0.1, op_sec), 0.0, 1.0)
 				draw_rect(Rect2(ox - 24.0, gy - 40.0, 48.0, 5.0), Color(0.12, 0.10, 0.10, 0.8))
 				draw_rect(Rect2(ox - 24.0, gy - 40.0, 48.0 * prog, 5.0), Color(0.80, 0.70, 0.40))
 				_draw_nameplate(ox, gy - 106.0, "공사 중 %d%% · 목수 필요" % int(prog * 100.0), Color(1.0, 0.86, 0.56))
@@ -10316,20 +11168,27 @@ func _draw_tree(t: Dictionary, gy: float) -> void:
 	var th := 84.0 * hm
 	# 감속 범위 표시(지면 옅은 초록선) — 살아 있는 나무만
 	draw_rect(Rect2(tx - rad, gy + 3.0, rad * 2.0, 2.0), Color(0.56, 0.86, 0.52, 0.20 + 0.06 * sin(anim_time * 2.0 + ph)))
+	# Sprint 18: 굵은 나무 — 더 굵은 줄기·높은 수관·짙은 색
+	var thick18 := bool(t.get("thick", false))
+	var tw18 := 1.24 if thick18 else 1.0
+	var trunk_col := Color(0.30, 0.20, 0.11) if thick18 else Color(0.34, 0.24, 0.14)
+	var leaf_a := Color(0.15, 0.37, 0.21) if thick18 else Color(0.18, 0.42, 0.24)
+	var leaf_b := Color(0.19, 0.45, 0.25) if thick18 else Color(0.22, 0.50, 0.28)
+	var leaf_c := Color(0.25, 0.54, 0.29) if thick18 else Color(0.28, 0.58, 0.32)
 	# 줄기
-	draw_rect(Rect2(tx - 4.0, gy - 34.0, 8.0, 34.0), Color(0.34, 0.24, 0.14))
-	draw_rect(Rect2(tx - 4.0, gy - 34.0, 3.0, 34.0), Color(0.24, 0.16, 0.09))
+	draw_rect(Rect2(tx - 4.0 * tw18, gy - 34.0, 8.0 * tw18, 34.0), trunk_col)
+	draw_rect(Rect2(tx - 4.0 * tw18, gy - 34.0, 3.0 * tw18, 34.0), trunk_col.darkened(0.28))
 	# 수관 3단 — 윗단일수록 흔들림이 크다
-	draw_colored_polygon(PackedVector2Array([Vector2(tx - 30.0 + sway * 0.35, gy - 28.0), Vector2(tx + sway * 0.5, gy - th), Vector2(tx + 30.0 + sway * 0.35, gy - 28.0)]), Color(0.18, 0.42, 0.24))
-	draw_colored_polygon(PackedVector2Array([Vector2(tx - 23.0 + sway * 0.75, gy - 46.0), Vector2(tx + sway, gy - th - 12.0), Vector2(tx + 23.0 + sway * 0.75, gy - 46.0)]), Color(0.22, 0.50, 0.28))
-	draw_colored_polygon(PackedVector2Array([Vector2(tx - 15.0 + sway2, gy - 62.0), Vector2(tx + sway2 * 1.15, gy - th - 22.0), Vector2(tx + 15.0 + sway2, gy - 62.0)]), Color(0.28, 0.58, 0.32))
-	draw_rect(Rect2(tx - 8.0, gy - 36.0, 16.0, 3.0), Color(0.30, 0.20, 0.12))
+	draw_colored_polygon(PackedVector2Array([Vector2(tx - 30.0 * tw18 + sway * 0.35, gy - 28.0), Vector2(tx + sway * 0.5, gy - th), Vector2(tx + 30.0 * tw18 + sway * 0.35, gy - 28.0)]), leaf_a)
+	draw_colored_polygon(PackedVector2Array([Vector2(tx - 23.0 * tw18 + sway * 0.75, gy - 46.0), Vector2(tx + sway, gy - th - 12.0), Vector2(tx + 23.0 * tw18 + sway * 0.75, gy - 46.0)]), leaf_b)
+	draw_colored_polygon(PackedVector2Array([Vector2(tx - 15.0 * tw18 + sway2, gy - 62.0), Vector2(tx + sway2 * 1.15, gy - th - 22.0), Vector2(tx + 15.0 * tw18 + sway2, gy - 62.0)]), leaf_c)
+	draw_rect(Rect2(tx - 8.0 * tw18, gy - 36.0, 16.0 * tw18, 3.0), Color(0.30, 0.20, 0.12))
 	if rustle > 0.0:
 		# 통과 중 흔들림 표시: 잎이 튀는 작은 점
 		var flick := fmod(anim_time * 3.0 + ph, 1.0)
 		draw_circle(Vector2(tx - 12.0 + sway2, gy - th - 26.0 - flick * 6.0), 2.0, Color(0.72, 0.96, 0.52, 0.85 * (1.0 - flick * 0.6)))
 		draw_circle(Vector2(tx + 14.0 + sway, gy - th - 16.0 - (1.0 - flick) * 6.0), 2.0, Color(0.72, 0.96, 0.52, 0.85 * (0.4 + flick * 0.5)))
-	# 분산 나무: 벌목 주문 진행 바 + 가까이 있을 때 이름표
+	# 분산 나무: 비용 슬롯(주문 엽전) · 벌목 주문 진행 바 + 가까이 있을 때 이름표
 	var grp := str(t.get("group", ""))
 	if grp == "":
 		if int(t.get("cut_orders", 0)) > 0:
@@ -10339,8 +11198,127 @@ func _draw_tree(t: Dictionary, gy: float) -> void:
 			draw_rect(Rect2(tx - bw2 * 0.5, gy - th - 44.0, bw2, 5.0), Color(0.10, 0.08, 0.08, 0.8))
 			draw_rect(Rect2(tx - bw2 * 0.5, gy - th - 44.0, bw2 * prog2, 5.0), Color(0.86, 0.64, 0.32))
 			_draw_nameplate(tx, gy - th - 52.0, "벌목 대기 %d · 목수 작업" % int(t.get("cut_orders", 0)), Color(1.0, 0.86, 0.58))
-		elif absf(king_x - tx) <= rad:
-			_draw_nameplate(tx, gy - th - 30.0, "%s · 감속 x%.2f" % [str(t.get("label", "들소나무")), float(t.get("slow_mult", 0.85))], Color(0.82, 1.0, 0.78))
+		else:
+			var o_cost := int(t.get("order_cost", 1))
+			var o_paid := clampi(int(t.get("order_coins", 0)), 0, o_cost)
+			if absf(king_x - tx) <= 160.0 or o_paid > 0:
+				_draw_cost_pips(tx, gy - th - 22.0, o_paid, o_cost)
+			if absf(king_x - tx) <= rad:
+				_draw_nameplate(tx, gy - th - 38.0, "%s · 감속 x%.2f · %d닢→%d닢" % [str(t.get("label", "들소나무")), float(t.get("slow_mult", 0.85)), o_cost, int(t.get("yield_coins", 1))], Color(1.0, 0.92, 0.62) if thick18 else Color(0.82, 1.0, 0.78))
+
+
+func _draw_cleared_lots() -> void:
+	# Sprint 18: 벌목 터 — 풀밭이 된 빈 땅. 논 건설 비용 슬롯(3엽전) 또는 공사 진행률 표시
+	for lot in cleared_lots:
+		var lx := float(lot.get("x", 0.0))
+		if not _is_in_draw_view(lx, 140.0):
+			continue
+		var gy := ground_y
+		draw_rect(Rect2(lx - 34.0, gy - 3.0, 68.0, 5.0), Color(0.42, 0.58, 0.28, 0.88))
+		for gi in range(6):
+			var gx := lx - 28.0 + float(gi) * 11.0 + sin(anim_time * 2.0 + float(gi)) * 1.5
+			draw_line(Vector2(gx, gy - 1.0), Vector2(gx + sin(anim_time * 3.0 + float(gi) * 2.0) * 3.0, gy - 11.0), Color(0.42, 0.74, 0.34), 2.0)
+		if bool(lot.get("built", false)):
+			continue
+		var lot_cost := int(balance.get_value("costs", "farm_plot", 3))
+		if bool(lot.get("constructing", false)):
+			var bsec := float(lot.get("build_sec", 2.5))
+			var prog := clampf(float(lot.get("build_work", 0.0)) / maxf(0.1, bsec), 0.0, 1.0)
+			draw_rect(Rect2(lx - 28.0, gy - 42.0, 56.0, 7.0), Color(0.08, 0.07, 0.07, 0.85))
+			draw_rect(Rect2(lx - 28.0, gy - 42.0, 56.0 * prog, 7.0), Color(0.96, 0.80, 0.34))
+			_draw_nameplate(lx, gy - 56.0, "논 공사 %d%% · 목수 %d명" % [int(prog * 100.0), int(lot.get("working_builders", 0))], Color(1.0, 0.92, 0.62))
+		else:
+			var paid := int(lot.get("coins", 0))
+			if absf(king_x - lx) <= 200.0 or paid > 0:
+				_draw_cost_pips(lx, gy - 30.0, paid, lot_cost)
+			if absf(king_x - lx) <= 110.0:
+				_draw_nameplate(lx, gy - 48.0, "벌목 터 · 엽전 %d닢 → 논" % lot_cost, Color(0.86, 0.96, 0.72))
+
+
+func _draw_merchant() -> void:
+	# Sprint 18: 보부상 상시 NPC — 첫 방문 무료 8엽전, 1엽전을 주면 멀리 다녀와 8엽전을 왕 앞에 뿌린다
+	if merchant.is_empty():
+		return
+	var mx := float(merchant.get("x", 150.0))
+	if not _is_in_draw_view(mx, 200.0):
+		return
+	var gy := ground_y
+	var t := anim_time + mx * 0.01
+	var bob := sin(t * 3.0) * 1.5
+	var mode := str(merchant.get("mode", "home"))
+	draw_rect(Rect2(mx - 14.0, gy - 3.0, 28.0, 3.0), Color(0.06, 0.05, 0.05, 0.30))
+	# 큰 지게·봇짐 (등 뒤)
+	draw_rect(Rect2(mx - 22.0, gy - 46.0 + bob, 16.0, 26.0), Color(0.62, 0.44, 0.24))
+	draw_rect(Rect2(mx - 22.0, gy - 46.0 + bob, 16.0, 4.0), Color(0.78, 0.58, 0.32))
+	draw_rect(Rect2(mx - 15.0, gy - 58.0 + bob, 4.0, 14.0), Color(0.46, 0.32, 0.18))
+	# 몸통 (쪽빛 두루마기) + 행수 띠
+	draw_rect(Rect2(mx - 8.0, gy - 32.0 + bob, 18.0, 32.0), Color(0.20, 0.34, 0.56))
+	draw_rect(Rect2(mx - 8.0, gy - 32.0 + bob, 6.0, 32.0), Color(0.14, 0.24, 0.42))
+	draw_rect(Rect2(mx - 2.0, gy - 22.0 + bob, 12.0, 3.0), Color(0.86, 0.72, 0.34))
+	# 얼굴 + 붉은 머리띠 + 수염
+	draw_rect(Rect2(mx - 4.0, gy - 42.0 + bob, 11.0, 10.0), Color(0.94, 0.80, 0.66))
+	draw_rect(Rect2(mx - 5.0, gy - 44.0 + bob, 13.0, 3.0), Color(0.86, 0.30, 0.24))
+	draw_rect(Rect2(mx - 1.0, gy - 34.0 + bob, 6.0, 3.0), Color(0.30, 0.26, 0.24))
+	draw_rect(Rect2(mx - 6.0, gy - 4.0, 5.0, 4.0), Color(0.24, 0.20, 0.16))
+	draw_rect(Rect2(mx + 2.0, gy - 4.0, 5.0, 4.0), Color(0.24, 0.20, 0.16))
+	for k in range(2):
+		_draw_yeopjeon(Vector2(mx + 11.0 + float(k) * 7.0, gy - 12.0 - float(k) * 5.0), 4.5)
+	if mode == "home":
+		var gift_done := bool(merchant.get("first_gift_done", false))
+		var o_cost := int(balance.get_value("merchant", "advance_cost", 1))
+		var o_paid := clampi(int(merchant.get("coins", 0)), 0, o_cost)
+		_draw_cost_pips(mx, gy - 68.0, o_paid, o_cost)
+		var lbl := "보부상 · 1엽전 → %d엽전" % int(balance.get_value("merchant", "return_coins", 8))
+		if not gift_done:
+			lbl = "보부상 · 첫 방문 무료 %d엽전" % int(balance.get_value("merchant", "first_gift_coins", 8))
+		_draw_nameplate(mx, gy - 86.0, lbl, Color(1.0, 0.94, 0.66))
+	elif mode == "away":
+		_draw_nameplate(mx, gy - 66.0, "보부상 · 장에 다녀오는 중 %d초" % int(ceil(maxf(0.0, float(merchant.get("timer", 0.0))))), Color(0.86, 0.86, 0.74))
+	else:
+		_draw_nameplate(mx, gy - 66.0, "보부상 · 돌아오는 중…", Color(1.0, 0.94, 0.66))
+
+
+func _draw_construction_progress() -> void:
+	# Sprint 18: 목수 건축 진행률 바 + 작업 중인 목수 수 표시 (밤 중단 상태 포함)
+	for site in _get_construction_sites():
+		var key := str(site.get("build_key", ""))
+		if key == "cleared_farm":
+			continue
+		var sx := float(site.get("x", 0.0))
+		if not _is_in_draw_view(sx, 160.0):
+			continue
+		var top := ground_y - 150.0
+		if key.begins_with("wall"):
+			top = ground_y - 120.0
+		elif key.begins_with("tower"):
+			top = ground_y - 200.0
+		elif key == "farm_plot":
+			top = ground_y - 84.0
+		elif key.begins_with("fire_cart"):
+			top = ground_y - 140.0
+		elif key.begins_with("town"):
+			top = ground_y - 190.0
+		elif key == "outpost":
+			top = ground_y - 128.0
+		var bsec := float(site.get("build_sec", 0.0))
+		if bsec <= 0.0:
+			bsec = _construction_sec(key)
+		var prog := clampf(float(site.get("build_work", 0.0)) / maxf(0.1, bsec), 0.0, 1.0)
+		var wb := int(site.get("working_builders", 0))
+		draw_rect(Rect2(sx - 34.0, top, 68.0, 8.0), Color(0.08, 0.07, 0.07, 0.85))
+		draw_rect(Rect2(sx - 34.0, top, 68.0 * prog, 8.0), Color(0.96, 0.80, 0.34))
+		draw_rect(Rect2(sx - 34.0, top, 68.0, 2.0), Color(0.46, 0.36, 0.16, 0.8))
+		for bi in range(maxi(wb, 1)):
+			var bx := sx - 16.0 + float(bi) * 16.0 + sin(anim_time * 12.0 + float(bi)) * 3.0
+			draw_rect(Rect2(bx - 3.0, top - 10.0 + sin(anim_time * 14.0 + float(bi)) * 2.0, 6.0, 6.0), Color(0.74, 0.60, 0.40))
+		var status := ""
+		if wb > 0:
+			status = "공사 중 %d%% · 목수 %d명" % [int(prog * 100.0), wb]
+		elif phase == Phase.NIGHT:
+			status = "밤 공사 중단 %d%%" % int(prog * 100.0)
+		else:
+			status = "목수 대기 %d%%" % int(prog * 100.0)
+		_draw_nameplate(sx, top - 20.0, status, Color(1.0, 0.92, 0.62))
 
 
 func _draw_stamina_spots() -> void:

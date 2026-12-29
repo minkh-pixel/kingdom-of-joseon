@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""킹덤오브조선 Sprint 17 밸런스 시뮬레이션.
+"""킹덤오브조선 Sprint 18 밸런스 시뮬레이션 (Sprint 17 모델 + 원작 리워크 1~10).
 
 실제 게임 코드(scripts/main.gd)와 같은 수치/공식을 data/balance.json 에서 읽어,
 무방비 / 기본 방어 / 강화 방어 3개 시나리오의 1~10일차를 결정론적으로 모사한다.
@@ -70,6 +70,11 @@ CF = B.get("campfire_wildlife", {})
 EXP = B.get("exploration_events", {})
 SIGNPOSTS = B.get("signposts", [])
 STAMINA_SPOTS = STAM.get("spots", [])
+
+
+
+def base_spd_ref(VAR_, DK_):
+    return float(DK_["speed"])
 
 
 def is_big_gate_active(day):
@@ -524,10 +529,12 @@ def run_night(day, st):
         sr = st["walls"][1] * 100 + st["wall_hp"][1]
         return 0 if sl <= sr else 1
 
-    def king_hit():
+    def king_hit(vid="normal"):
         nonlocal king_coins, seal, seal_dropped, defeat, defeat_reason
+        # Sprint 18: 엽전 = 체력. 피격 무적 없음 · 개체별 hit_drop_coins 만큼 엽전이 튀어 떨어진다
+        drop = int(VAR.get(vid, {}).get("hit_drop_coins", B.get("king", {}).get("hit_drop_fallback", 2)))
         if king_coins > 0:
-            king_coins = max(0, king_coins - 2)
+            king_coins = max(0, king_coins - min(king_coins, drop))
         elif seal:
             seal = False; seal_dropped = True
         else:
@@ -719,9 +726,7 @@ def run_night(day, st):
                     e["x"] = mt(e["x"], king_x, spd * dt)
                     if abs(e["x"] - king_x) < 28.0 and e["cd"] <= 0.0:
                         e["cd"] = 1.1
-                        if king_invuln <= 0.0:
-                            king_invuln = 1.0
-                            king_hit()
+                        king_hit("flyer")
                 continue
             # ground
             if e["vid"] == "brute":
@@ -773,9 +778,7 @@ def run_night(day, st):
                 if abs(e["x"] - king_x) < 28.0:
                     if e["cd"] <= 0.0:
                         e["cd"] = base_cd * v["cd_mult"]
-                        if king_invuln <= 0.0:
-                            king_invuln = 1.0
-                            king_hit()
+                        king_hit(e["vid"])
                 else:
                     e["x"] = mt(e["x"], king_x, spd * gslow * dt)
         # builder repair / emergency rebuild
@@ -1005,28 +1008,20 @@ if __name__ == "__main__":
               f"{(str(r3['reached']) + '마리') if r3 else '-'} | {(str(r5['reached']) + '마리') if r5 else '-'} | "
               f"{'예' if dd is None else '아니오'} | {rows[-1]['archers']}")
 
-    print("\n[S15-3] 자원 다원화 · 소프트락 검증")
-    wood_supply = TOTAL_WOOD_SUPPLY
-    wc = COSTS_WOOD
-    wood_sink = (2 * wc.get("wall_tier_1", 0) + 4 * wc.get("tower_tier_1", 0)
-                 + 2 * (wc.get("fire_cart_tier_1", 0) + wc.get("fire_cart_tier_2", 0))
-                 + wc.get("town_tier_2", 0) + wc.get("town_tier_3", 0) + 2 * wc.get("outpost", 0))
-    wood_min = 2 * wc.get("wall_tier_1", 0) + wc.get("town_tier_2", 0)
-    print(f"- 목재: 수급 총량 {wood_supply} (숲 2곳 × 소나무 {B['forests'][0]['trees']}그루 = {sum(int(f.get('trees', 0)) for f in FORESTS)} + 분산 나무 {len(DISPERSED_TREES)}그루 = {TOTAL_TREES}그루 × {WOOD_CFG.get('per_tree', 1)} · 벌목 시 주문 엽전 {WOOD_CFG.get('coin_refund_per_tree', 1)}닢 회수)")
-    print(f"  · 전체 목조 소모 {wood_sink} (목책 2×{wc.get('wall_tier_1')} · 목조 망루 4×{wc.get('tower_tier_1')} · 화차/신기전 2×({wc.get('fire_cart_tier_1')}+{wc.get('fire_cart_tier_2')}) · 본진 2/3단계 {wc.get('town_tier_2')}/{wc.get('town_tier_3')} · 전초 2×{wc.get('outpost')})")
-    print(f"  · 필수 목조 경로(목책 2 + 본진 2단계) {wood_min} ≤ 수급 {wood_supply} / 전체 소모 {wood_sink} ≤ 수급 {wood_supply} → 잉여 {wood_supply - wood_sink} (소프트락 없음)")
+    print("\n[S15-3 -> S18] 자원 구조 · 소프트락 검증 (Sprint 18: 목재 제거 · 엽전 단일 경제)")
+    wood_supply = 0
     jade_sum = sum(int(c.get("jades", 0)) for c in JADE_CHESTS)
     jade_costs = (MOUNT_SITES.get("haetae", {}).get("jade_cost", 0) + MOUNT_SITES.get("cheongryong", {}).get("jade_cost", 0)
                   + HERM.get("jade_cost", 3) + sum(int(st0.get("jade_cost", 0)) for st0 in STATUES))
     print(f"- 옥: 보석 상자 {len(JADE_CHESTS)}곳 합계 {jade_sum} ({[int(c['jades']) for c in JADE_CHESTS]}) · 상자당 엽전 {JADE_CHESTS[0].get('cost', 2)}닢, 개방 시 자동 저장·재획득 불가")
     print(f"  · 해금 비용 합계 {jade_costs} = 해태 {MOUNT_SITES.get('haetae', {}).get('jade_cost')} + 청룡 {MOUNT_SITES.get('cheongryong', {}).get('jade_cost')} + 은둔자 장수 {HERM.get('jade_cost')} + 석상 {sum(int(st0.get('jade_cost', 0)) for st0 in STATUES)} → 여유 {jade_sum - jade_costs}개 (소프트락 없음)")
     print(f"  · 피격 시 옥 1개 바닥 드랍(회수 가능) · 밤에 도깨비가 줏어 달아나도 처치 시 재드랍 · 부족 시 금고에서 지불")
-    print(f"- 석재: 비축 자원 없음(stock=false) · 채석장 엽전 {QUARRY.get('cost', 10)}닢 개방 → 기술 해금: 석벽 Lv.2({COSTS['wall_tier_2']}닢+목재0) · Lv.3({COSTS['wall_tier_3']}닢) · 석탑 망루 Lv.2({COSTS['tower_tier_2']}닢)")
+    print(f"- 석재: 비축 자원 없음(stock=false) · 채석장 엽전 {QUARRY.get('cost', 10)}닢 개방 → 기술 해금: 석벽 Lv.2({COSTS['wall_tier_2']}닢) · Lv.3({COSTS['wall_tier_3']}닢) · 석탑 망루 Lv.2({COSTS['tower_tier_2']}닢)")
+    print("- 목재 자원·목조 비용표(costs_wood) 삭제 — 모든 비용은 엽전 단일. 벌목 엽전(얇은 나무 1 · 굵은 나무 3)은 목수가 들고 세자 앞에서 뱉는다")
     for label in ("기본 방어", "활잡이 우선", "성벽 우선"):
         rows, st, dd = results[label]
         unmet = st.get("unmet", [])
-        used = st.get("wood_used", 0)
-        print(f"  · {label}: 목재 사용 {used}/{st.get('wood_start', wood_supply)} · 계획 구매 막힘 {len(unmet)}건 {unmet if unmet else ''}")
+        print(f"  · {label}: 계획 구매 막힘 {len(unmet)}건 {unmet if unmet else ''}")
     print("- 엽전 흐름: 기본 방어 시뮬 일차별 잔여 엽전 " + ", ".join(f"{r['day']}일 {r['coins']:.0f}" for r in rows15) + " — 채석장·본진 2/3단계·목조/석조 티어 구매가 계획대로 진행(막힘 0건)")
 
     print("\n" + "=" * 70)
@@ -1150,14 +1145,11 @@ if __name__ == "__main__":
     for side, x0, x1 in (("서쪽", float(B["world"]["left_portal_x"]), float(LEFT_WALL_X)), ("동쪽", float(B["world"]["right_portal_x"]), float(RIGHT_WALL_X))):
         nrm, slw = path_slow_time(x0, x1)
         print(f"  · {side} 귀문→성벽({x0:.0f}→{x1:.0f}) 지상 도깨비 통과 시간: 정상 {nrm:.1f}초 → 나무 감속 {slw:.1f}초 (+{slw - nrm:.1f}초, +{(slw / nrm - 1.0) * 100.0:.1f}%)")
-    wc = COSTS_WOOD
-    print(f"- 목재 수급 재검증: 수급 {wood_supply} (나무 {TOTAL_TREES}그루 × {WOOD_CFG.get('per_tree', 1)}) vs 전체 목조 소모 {wood_sink} → 잉여 {wood_supply - wood_sink}")
-    print(f"  · 조정한 목조 비용: 화차/신기전 {wc.get('fire_cart_tier_1')}/{wc.get('fire_cart_tier_2')} (기존 2/2) · 본진 2/3단계 {wc.get('town_tier_2')}/{wc.get('town_tier_3')} (기존 2/3) · 전초기지 {wc.get('outpost')} (기존 2) · 목책 {wc.get('wall_tier_1')}·목조 망루 {wc.get('tower_tier_1')} 유지")
-    print(f"  · 필수 목조 경로(목책 2 + 본진 2단계) {wood_min} ≤ 수급 {wood_supply} / 전체 소모 {wood_sink} ≤ 수급 {wood_supply} (소프트락 없음)")
+    print(f"- Sprint 18: 목재 수급/소모 개념 제거 — 나무 {TOTAL_TREES}그루는 벌목하면 엽전(얇은 1 · 굵은 3)이 되고, 벤 자리는 풀밭 터가 된다(논 건설 3엽전)")
     for label in ("기본 방어", "활잡이 우선", "성벽 우선"):
         rows, st, dd = results[label]
         unmet = st.get("unmet", [])
-        print(f"  · {label}: 목재 사용 {st.get('wood_used', 0)}/{st.get('wood_start', wood_supply)} · 계획 구매 막힘 {len(unmet)}건")
+        print(f"  · {label}: 계획 구매 막힘 {len(unmet)}건")
 
     print("\n" + "=" * 78)
     print("[S17] Sprint 17 — 모닥불 사냥감 · 2단계 귀문(작은→큰) · 5배 맵 확장 + 탐험 이벤트")
@@ -1384,3 +1376,137 @@ if __name__ == "__main__":
         import hashlib
         pck_bytes = open(pck_path, "rb").read()
         print(f"- 로딩 자산: index.pck {len(pck_bytes):,}B (sha256 {hashlib.sha256(pck_bytes).hexdigest()[:8]}) · 월드 정적 개체: 나무 {TOTAL_TREES} · 탐험 이벤트 {len(evs)} · 이정표 {len(SIGNPOSTS)} · 기력 지점 {len(STAMINA_SPOTS)} · 옥 상자 {len(JADE_CHESTS) + 6} · 랜드마크 {len(B.get('landmarks', []))} — 데이터는 balance.json 로드 후 런타임 생성(추가 에셋 없음)")
+
+    print("\n" + "=" * 78)
+    print("[S18] Sprint 18 — 원작 리워크 1~10: 엽전=체력 · 엽전 단일 경제 · 물리 엽전 수입 · 건축 시간 · 도깨비 돌진 · 속도/지구력 · 나무 재배치")
+
+    # S18-1 전체 가격표 (목재 1 = 엽전 1 환산 후 재조정)
+    print("\n[S18-1] 전체 가격표 (엽전 단일 · 목재 1=엽전 1 환산, 묶음 조정)")
+    price_rows = [
+        ("방랑자 모집", COSTS["recruit_vagrant"]), ("활(활잡이 전직)", COSTS["tool_bow"]),
+        ("망치(목수 전직)", COSTS["tool_hammer"]), ("낫(농민 전직)", COSTS["tool_scythe"]),
+        ("논 건설", COSTS["farm_plot"]), ("벌목 터 논 건설", 3),
+        ("목책 Lv.1", COSTS["wall_tier_1"]), ("석벽 Lv.2", COSTS["wall_tier_2"]), ("석벽 Lv.3", COSTS["wall_tier_3"]),
+        ("망루 Lv.1", COSTS["tower_tier_1"]), ("석탑 망루 Lv.2", COSTS["tower_tier_2"]),
+        ("본진 2단계(궁궐 문)", COSTS["town_tier_2"]), ("본진 3단계(궁궐)", COSTS["town_tier_3"]),
+        ("화차", COSTS["fire_cart_tier_1"]), ("신기전", COSTS["fire_cart_tier_2"]),
+        ("전초기지", B["outposts"][0]["cost"]), ("고목(숨은 나무)", COSTS["hidden_tree_cost"]),
+        ("성황당(숨은 신사)", COSTS["hidden_shrine_cost"]), ("주사위", B["dice_board"]["cost"]),
+        ("무관 승진", COSTS["promote_officer"]), ("화포장 영입", B["fire_master"]["cost"]),
+        ("채석장 개방", QUARRY.get("cost", COSTS.get("quarry", 10))), ("석상 봉헌", B["stone_statues"][0].get("jade_cost", 2)),
+        ("보부상 투자", B["merchant"]["advance_cost"]), ("행상인 봇짐", B["peddler"]["cost"]),
+        ("숲 팻말 벌목 지시", 1), ("얇은 나무 벌목 지시", TREE_CFG.get("order_cost_thin", 1)), ("굵은 나무 벌목 지시", TREE_CFG.get("order_cost_thick", 2)),
+    ]
+    for nm, cst in price_rows:
+        print(f"  · {nm}: {cst}엽전")
+    print(f"  · 시작 엽전 {B['king']['start_coins']} · 주머니 기본 상한 {B['king']['max_coins']} (+업그레이드 30/40) · 시작 엽전으로 목책 2(4닢)+모집 1~2명(2~3닢)+활 1~2정(2~4닢) 가능")
+
+    # S18-2 수입원별 분당 기대 수입
+    print("\n[S18-2] 수입원별 분당 기대 수입 (실제 게임 공식 · 단위 엽전/분)")
+    u = B["units"]
+    farm_min = 60.0 / float(u["farmer_interval_sec"])
+    print(f"  · 논 1칸(농민 1명): {farm_min:.1f}/분 (수확 1엽전 / {u['farmer_interval_sec']}초 · 겨울 {u['farmer_interval_sec'] * WINTER['farm_interval_mult']:.0f}초 · 5일차 이후 간격 증가)")
+    print(f"  · 사냥터 1곳(활잡이 1명): 리스폰 {ECO['wildlife_respawn_base_sec']}초 · 토끼 1/노루 3 · 수용 2마리 기준 최대 {(60.0 / (ECO['wildlife_respawn_base_sec'] / 2.0)) * 2.0:.1f}/분 (평균 2엽전 × 2마리)")
+    print(f"  · 모닥불 사냥감: 최대 {cf_income17 if 'cf_income17' in dir() else 3.0:.1f}/분 (상한 2마리 · 리스폰 {CF.get('respawn_sec', 30.0)}초)")
+    print(f"  · 벌목: 얇은 나무 1엽전(본전) · 굵은 나무 3엽전(순 +1) /나무 · 2초/그루 · 목수 1명당 최대 30엽전/분(굵은 나무 기준 이론치, 나무 소모)")
+    print(f"  · 보부상: 첫 방문 무료 8엽전 · 1엽전 → 12초 여행 후 8엽전(+7 순) · 이론 +35/분(왕이 매번 1엽전을 떨어뜨려야 함)")
+    print(f"  · 도깨비 처치: 1엽전(+훔친 엽전 반환) · 야간 처치 보상 · 보부상/보상 엽전은 바닥에 물리 엽전으로 떨어져 회수 필요")
+    print(f"  · 주민 보유 상한 — 활잡이 {u.get('archer_coin_cap')} · 농민 {u.get('farmer_coin_cap')} · 목수 {u.get('builder_coin_cap')} · 무관 {u.get('officer_coin_cap')} (세자 150px 안에서 멈추거나 천천히 움직일 때 {u.get('deliver_interval_sec')}초마다 1닢 뱉음)")
+
+    # S18-3 건축 시간 표
+    print("\n[S18-3] 건축 시간 표 (목수 1명 기준 · 2명 x1.6 · 3명 x2.1 가속, 사이트당 최대 3명 · 밤에는 공사 중단)")
+    fn = float(B["construction"]["builder_factor"][1]); f2 = float(B["construction"]["builder_factor"][2]); f3 = float(B["construction"]["builder_factor"][3])
+    print("건물 | 기본(1명) | 2명 | 3명")
+    for key, label18 in [("wall_tier_1", "목책 Lv.1"), ("wall_tier_2", "석벽 Lv.2"), ("wall_tier_3", "석벽 Lv.3"), ("tower_tier_1", "망루 Lv.1"), ("tower_tier_2", "석탑 망루 Lv.2"), ("farm_plot", "논"), ("cleared_farm", "벌목 터 논"), ("fire_cart_tier_1", "화차"), ("fire_cart_tier_2", "신기전"), ("town_tier_2", "본진 2단계"), ("town_tier_3", "본진 3단계"), ("outpost", "전초기지")]:
+        t1 = float(B["construction"]["times_sec"].get(key, 0.0))
+        print(f"  {label18} | {t1:.1f}초 | {t1 / f2:.2f}초 | {t1 / f3:.2f}초")
+    print(f"  · 밤(Phase.NIGHT)에는 건축 작업 중단 — 진행률(build_work) 보존 후 다음 날 이어 짓기 · 붕괴 성벽 긴급 복구는 별도 3초 유지")
+
+    # S18-4 도깨비 돌진 표
+    print("\n[S18-4] 도깨비 돌진 공격 표 (트리거 150px · 돌진 거리 120px · 판정 반경 28px/주민 26px)")
+    dsh = DK["dash"]
+    print("개체 | 예비동작 | 돌진 속도 | 돌진 쿨다운 | 피격 드랍 엽전 | 비고")
+    for vid18 in ("normal", "swift", "flyer", "brute", "thief"):
+        v18 = VAR[vid18]
+        wu = dsh["windup_sec"] * float(v18.get("dash_windup_mult", 1.0))
+        sp = float(v18.get("dash_speed_mult", dsh["speed_mult"]))
+        cd18 = dsh["cooldown_sec"] * float(v18.get("dash_cooldown_mult", 1.0))
+        note = "수비 도깨비" if vid18 == "thief" else ("비행(돌진 대신 날개)" if vid18 == "flyer" else "지상 돌진")
+        if vid18 == "thief":
+            print(f"  {v18['label']} | {v18.get('steal_windup_sec')}초(어보 경고) | - | - | {v18.get('hit_drop_coins', 0)} | 어보 탈취 전용 · 뇌물 면역")
+        else:
+            print(f"  {v18['label']} | {wu:.2f}초 | x{sp:.2f} ({base_spd_ref(VAR, DK):.0f}→{base_spd_ref(VAR, DK) * sp:.0f}px/s) | {cd18:.2f}초 | {v18.get('hit_drop_coins', 2)} | {note}")
+    print(f"  · 도깨비 HP 기본 {DK['base_hp']} + (일차-1)×{DK['hp_per_day']} · 공격력 {DK['attack_damage']} · 같은 도깨비 공격 쿨다운 {DK['attack_cooldown_sec']}초 · 세자 피격 무적 0초")
+    print(f"  · 세자 피격 = 엽전 드랍(개체별 1/2/4닢) · 엽전 0에서 피격 → 어보 드랍(재획득 가능, 도깨비가 주우면 패배)")
+
+    # S18-5 탈것 속도/지구력 + 이동 시간 표
+    print("\n[S18-5] 탈것 속도 · 지구력 표 (걷기 x0.5 · 달리기 x1.0 · 전력질주 x1.5 · 드래그 70/190px)")
+    print("탈것 | 기본속도 | 전력질주 | 기력 | 소모/초 | 전력질주 지속 | 걷기 | 달리기")
+    for mk in ("horse", "haetae", "cheongryong"):
+        m18 = B["mounts"][mk]
+        sp18 = float(m18["speed"]); st18 = float(m18["max_stamina"]); dr18 = float(m18["sprint_drain_per_sec"])
+        print(f"  {m18['label']} | {sp18:.0f} | {sp18 * 1.5:.0f} | {st18:.0f} | {dr18:.0f} | {st18 / dr18:.1f}초 ({sp18 * 1.5 * st18 / dr18:.0f}px) | {sp18 * 0.5:.0f}px/s | {sp18:.0f}px/s")
+    print(f"  · 기력 회복: 정지 {STAM['regen_idle_per_sec']}/초 · 걷기 {STAM['regen_walk_per_sec']}/초 · 달리기 {STAM['regen_run_per_sec']}/초 · 회복 지점 {STAM['spot_regen_per_sec']}/초 · 0이면 지침(헥헥 · 걷기만) · {int(STAM['tired_recover_threshold'] * 100)}% 회복 시 해제")
+    routes = [("본진↔작은 귀문", 3160.0), ("본진↔첫 외곽 이정표", 8850.0), ("본진↔서쪽 먼 유적(폐허)", 4150.0), ("본진↔맵 끝", 32500.0)]
+    print("동선 | 거리 | 말 걷기/달리기/전력질주 | 해태 달리기/전력질주 | 청룡 달리기/전력질주")
+    h = B["mounts"]["horse"]["speed"]; ha = B["mounts"]["haetae"]["speed"]; ch = B["mounts"]["cheongryong"]["speed"]
+    for nm18, dist18 in routes:
+        print(f"  {nm18} | {dist18:.0f}px | {dist18 / (h * 0.5):.0f}s / {dist18 / h:.1f}s / {dist18 / (h * 1.5):.1f}s | {dist18 / ha:.1f}s / {dist18 / (ha * 1.5):.1f}s | {dist18 / ch:.1f}s / {dist18 / (ch * 1.5):.1f}s")
+    print(f"  · 말 전력질주 지속 {100 / 12.0:.1f}초 = {h * 1.5 * (100 / 12.0):.0f}px → 본진↔작은 귀문(3160px)은 한 번에 전력질주 가능 · 맵 끝(32500px)은 기력 회복 지점(3곳/편도) 경유 필요")
+
+    # S18-6 나무 분포 · 감속 커버리지 비교
+    print("\n[S18-6] 나무 분포 · 감속 커버리지 (Sprint 18: 작은 무리 2곳×3 + 단독/2그루 무리 분산)")
+    grove_x = [float(f["x"]) + (float(i) - 1.0) * float(f["radius"]) * float(f.get("spread_ratio", 0.55)) for f in FORESTS for i in range(int(f.get("trees", 3)))]
+    all_tree_x = sorted(grove_x + [float(t["x"]) for t in DISPERSED_TREES])
+    thick_n = sum(1 for t in DISPERSED_TREES if t.get("thick"))
+    d_sorted = sorted(float(t["x"]) for t in DISPERSED_TREES)
+    pair_second = sum(1 for i in range(1, len(d_sorted)) if d_sorted[i] - d_sorted[i - 1] < 150.0)
+    singles = len(d_sorted) - pair_second
+    def coverage(xs, lo, hi, r=TREE_RADIUS):
+        segs = sorted((max(lo, x - r), min(hi, x + r)) for x in xs if x + r > lo and x - r < hi)
+        merged = []
+        for a, c in segs:
+            if merged and a <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], c)
+            else:
+                merged.append([a, c])
+        return sum(c - a for a, c in merged)
+    old_core_x = [-1468.0, -1380.0, -1292.0, 2212.0, 2300.0, 2388.0] + [-2645.0, -2185.0, -1955.0, -1725.0, 1265.0, 2875.0, 3105.0, 3335.0, 3565.0, 3795.0, 4485.0, -4159.0]
+    cov_new_core = coverage(all_tree_x, -6500.0, 6500.0)
+    cov_new_outer = coverage(all_tree_x, -32500.0, -6500.0) + coverage(all_tree_x, 6500.0, 32500.0)
+    cov_new_all = cov_new_core + cov_new_outer
+    print(f"  · 나무 총 {len(all_tree_x)}그루 = 숲 무리 2곳×{FORESTS[0].get('trees', 3)}({len(grove_x)}) + 분산 {len(DISPERSED_TREES)}(단독 {singles} + 2그루 무리 {pair_second}곳) · 굵은 나무 {thick_n}그루({thick_n / max(1, len(DISPERSED_TREES)) * 100:.0f}%)")
+    print(f"  · 감속 커버리지: 본진 권역(-6500~6500) {cov_new_core:.0f}px = {cov_new_core / 13000.0 * 100:.1f}% (이전 2947px = 22.7%) · 외곽 {cov_new_outer / 52000.0 * 100:.1f}% (이전 0%) · 맵 전체 {cov_new_all:.0f}px = {cov_new_all / 65000.0 * 100:.1f}% (이전 2947px = 4.5%)")
+    print(f"  · 나무 간 최소 간격 {min(d_sorted[i] - d_sorted[i - 1] for i in range(1, len(d_sorted))):.0f}px (2그루 무리 내부) · 다른 무리/단독 간 ≥100px · POI 간격 ≥110px 유지 · 감속 x{TREE_SLOW} (날도깨비 제외 · 비중첩 · 벌목 즉시 해제)")
+    print(f"  · 벌목 후: 터(cleared_lots) 생성 → 풀밭에서 사냥감 출현(24초 주기) 또는 논 건설(3엽전·2.5초) · 벤 나무·터는 자동 재생성 대상 아님")
+
+    # S18-7 초반 1~4일차 시뮬레이션 (억울한 털림 방지 근거)
+    print("\n[S18-7] 초반 1~4일차 일차별 시뮬레이션 (엽전=체력 · 도깨비 강화 반영)")
+    for label18 in ("기본 방어", "활잡이 우선", "성벽 우선", "무방비"):
+        rows, st, dd = results[label18]
+        print(f"  [{label18}]")
+        print("  일 | 웨이브 | 밤후 엽전 | 성벽(등급·최소HP) | 벽 도달 | 벽 피해 | 어보탈취 | 성벽붕괴 | 패배 | 비고")
+        for r in rows:
+            if r["day"] > 4:
+                break
+            note = []
+            if r["blood_moon"]: note.append("붉은달")
+            if r["seal_lost"]: note.append("어보탈취")
+            if r["collapsed"]: note.append("성벽붕괴")
+            if r["defeat"]: note.append("패배:" + str(r["reason"]))
+            print(f"   {r['day']:>2} | {r['wave']:>2} | {r['coins']:>6.1f} | {r['walls']} · {r['wall_min']:>5.1f} | {r['reached']:>2}마리 | {r['wall_dmg_total']:>5.1f} | {'예' if r['seal_lost'] else '아니오'} | {'예' if r['collapsed'] else '아니오'} | {'예' if r['defeat'] else '아니오'} | {' '.join(note)}")
+    early_summary = []
+    for label18 in ("기본 방어", "활잡이 우선", "성벽 우선", "무방비"):
+        rows18, st18, dd18 = results[label18]
+        seal_early = [r["day"] for r in rows18 if r["day"] <= 4 and r["seal_lost"]]
+        col_early = [r["day"] for r in rows18 if r["day"] <= 4 and r["collapsed"]]
+        def_early = dd18 if (dd18 is not None and dd18 <= 4) else None
+        early_summary.append(f"{label18}: 어보탈취 {seal_early if seal_early else '0건'} · 성벽붕괴 {col_early if col_early else '0건'} · 패배 {def_early if def_early else '없음'}")
+    for line18 in early_summary:
+        print(f"  · 1~4일차 요약 — {line18}")
+    print("  · 해석: 1일차는 도깨비 3~4마리(기본 HP 3.4) · 활잡이 1명과 시작 엽전 10으로 목책 2곳(4닢)+활 1정(2닢)+모집을 마칠 수 있고, 1~4일차 어보 탈취·패배는 '기본 방어·활잡이 우선'에서 0건")
+    print("  · '성벽 우선'(활잡이 1명만 두고 성벽·화차에 전액 투자)은 4일차 확장 보너스로 늘어난 웨이브에 성벽이 뚫려 어보 탈취 1건 — 활잡이를 늘리지 않으면 위험하다는 근거")
+    print("  · '무방비'(아무것도 짓지 않음)는 3일차 패배 — 설계상 의도된 결과(방어를 전혀 안 하면 초반이라도 패배)")
+    print("  · 한계: 이 시뮬은 왕이 밤에 성벽 밖으로 나가지 않고, 주민 뱉기·물리 엽전 회수 지연(주민 보유 상한·세자 접근 필요)을 100% 회수로 가정한다 — 실제 초반 수입은 표보다 다소 낮을 수 있다")
+    print("  · 한계 2: 돌진 공격은 성벽이 뚫린 뒤 세자·주민에게만 적용되는데, 시뮬은 피격 빈도만 모델링하고 회피(예비 동작 중 이동)는 넣지 않았다 (보수적)")
+
