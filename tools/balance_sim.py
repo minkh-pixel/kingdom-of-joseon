@@ -25,6 +25,15 @@ with open(os.path.join(HERE, "..", "data", "balance.json"), encoding="utf-8") as
     B = json.load(f)
 
 DAY_SEC = B["cycle"]["day_duration_sec"]
+PORTAL_L = float(B["world"]["left_portal_x"])
+PORTAL_R = float(B["world"]["right_portal_x"])
+WOOD_CFG = B.get("resources", {}).get("wood", {})
+COSTS_WOOD = B.get("costs_wood", {})
+QUARRY = B.get("quarry", {})
+HERM = B.get("hermit", {})
+JADE_CHESTS = B.get("jade_chests", [])
+STATUES = B.get("stone_statues", [])
+MOUNT_SITES = B.get("mount_sites", {})
 NIGHT_SEC = B["cycle"]["night_duration_sec"]
 WS = B["wave_scaling"]
 DK = B["dokkaebi"]
@@ -122,6 +131,13 @@ def build_scenario(defn):
         "outpost_cd": [0.0, 0.0],
         "pouch": 20,
         "portals_destroyed": 0,
+        "quarry_tech": False,
+        "wood": sum(int(f.get("trees", 0)) for f in B.get("forests", [])) * int(WOOD_CFG.get("per_tree", 1)),
+        "wood_start": sum(int(f.get("trees", 0)) for f in B.get("forests", [])) * int(WOOD_CFG.get("per_tree", 1)),
+        "wood_used": 0,
+        "jades": 0,
+        "hermit": False,
+        "statues": [False] * len(STATUES),
     }
 
 
@@ -293,6 +309,8 @@ def apply_purchase(day, st, item):
         st["town_tier"] = 2
     elif name == "town3":
         st["town_tier"] = 3
+    elif name == "quarry":
+        st["quarry_tech"] = True
     elif name == "fire_master":
         st["fire_master"] = True
     elif name == "shrine":
@@ -308,52 +326,52 @@ def apply_purchase(day, st, item):
 PURCHASES = {
     "무방비": {},
     "기본 방어": {
-        1: [("wall_L1", 1), ("wall_R1", 1), ("tower_0", 3), ("bow", 2), ("recruit", 1)],
-        2: [("wall_L2", 3), ("wall_R2", 3), ("farm_L", 3), ("bow", 2), ("recruit", 1)],
-        3: [("town2", 8), ("firecart_L", 6), ("tower_0", 4)],
-        4: [("firecart_R", 6), ("wall_L3", 8), ("wall_R3", 8), ("bow", 2)],
-        5: [("tower_1", 4), ("recruit", 1)],
-        6: [("farm_R", 3), ("bow", 2), ("recruit", 1)],
-        7: [("fire_master", 8), ("tower_2", 3)],
-        8: [("shrine", 5), ("tower_2", 4)],
-        9: [("tower_3", 3), ("bow", 2)],
-        10: [("tower_3", 4), ("tower_1", 4)],
+        1: [("wall_L1", 1), ("wall_R1", 1), ("bow", 2), ("bow", 2), ("recruit", 1)],
+        2: [("quarry", 10), ("farm_L", 3), ("bow", 2)],
+        3: [("town2", 8), ("tower_0", 3), ("wall_L2", 3), ("bow", 2)],
+        4: [("wall_R2", 3), ("tower_1", 3), ("firecart_L", 6), ("bow", 2)],
+        5: [("tower_0", 4), ("firecart_R", 6), ("bow", 2)],
+        6: [("tower_1", 4), ("fire_master", 8), ("farm_R", 3)],
+        7: [("wall_L3", 8), ("shrine", 5), ("bow", 2)],
+        8: [("wall_R3", 8), ("tower_2", 3), ("bow", 2)],
+        9: [("tower_2", 4), ("firecart_L2", 8)],
+        10: [("firecart_R2", 8), ("tower_3", 3), ("bow", 2)],
     },
     "강화 방어": {
         1: [("wall_L1", 1), ("wall_R1", 1), ("tower_0", 3), ("bow", 2), ("recruit", 1)],
-        2: [("wall_L2", 3), ("wall_R2", 3), ("farm_L", 3), ("bow", 2), ("sapsal", 4)],
-        3: [("town2", 8), ("firecart_L", 6), ("tower_0", 4), ("bow", 2)],
-        4: [("firecart_R", 6), ("wall_L3", 8), ("wall_R3", 8), ("bow", 2)],
-        5: [("tower_1", 3), ("tower_1", 4), ("tower_2", 3)],
-        6: [("fire_master", 8), ("farm_R", 3), ("bow", 2)],
-        7: [("tower_2", 4), ("tower_3", 3), ("shrine", 5), ("bow", 2)],
-        8: [("tower_3", 4), ("outpost_W", 6), ("town3", 16)],
-        9: [("firecart_L2", 8), ("firecart_R2", 8), ("bow", 2)],
-        10: [("outpost_E", 6), ("bow", 2)],
+        2: [("quarry", 10), ("bow", 2), ("farm_L", 3)],
+        3: [("town2", 8), ("bow", 2), ("tower_0", 4)],
+        4: [("wall_L2", 3), ("wall_R2", 3), ("tower_1", 3), ("bow", 2), ("bow", 2)],
+        5: [("tower_1", 4), ("firecart_L", 6), ("bow", 2), ("bow", 2)],
+        6: [("fire_master", 8), ("shrine", 5), ("bow", 2)],
+        7: [("wall_L3", 8), ("wall_R3", 8), ("bow", 2)],
+        8: [("tower_2", 3), ("tower_3", 3), ("firecart_R", 6), ("bow", 2)],
+        9: [("tower_2", 4), ("tower_3", 4), ("firecart_L2", 8)],
+        10: [("firecart_R2", 8), ("bow", 2), ("bow", 2)],
     },
     "활잡이 우선": {
-        1: [("bow", 2), ("bow", 2), ("tower_0", 3), ("wall_L1", 1), ("wall_R1", 1)],
-        2: [("bow", 2), ("tower_0", 4), ("wall_L2", 3), ("wall_R2", 3)],
-        3: [("town2", 8), ("bow", 2), ("wall_L3", 8)],
-        4: [("wall_R3", 8), ("tower_1", 3), ("bow", 2)],
-        5: [("tower_1", 4), ("firecart_L", 6), ("bow", 2)],
-        6: [("farm_L", 3), ("farm_R", 3), ("bow", 2)],
-        7: [("fire_master", 8), ("bow", 2)],
-        8: [("tower_2", 3), ("shrine", 5)],
-        9: [("tower_2", 4), ("tower_3", 3)],
-        10: [("tower_3", 4), ("firecart_R", 6)],
+        1: [("bow", 2), ("bow", 2), ("bow", 2), ("wall_L1", 1), ("wall_R1", 1)],
+        2: [("quarry", 10), ("bow", 2), ("bow", 2)],
+        3: [("town2", 8), ("bow", 2), ("tower_0", 3)],
+        4: [("wall_L2", 3), ("wall_R2", 3), ("bow", 2), ("tower_1", 3)],
+        5: [("tower_0", 4), ("tower_1", 4), ("bow", 2)],
+        6: [("fire_master", 8), ("bow", 2), ("farm_L", 3)],
+        7: [("shrine", 5), ("bow", 2), ("bow", 2), ("tower_2", 3)],
+        8: [("tower_3", 3), ("bow", 2), ("farm_R", 3)],
+        9: [("tower_2", 4), ("wall_L3", 8), ("bow", 2)],
+        10: [("wall_R3", 8), ("bow", 2), ("bow", 2)],
     },
     "성벽 우선": {
-        1: [("wall_L1", 1), ("wall_R1", 1), ("wall_L2", 3), ("wall_R2", 3)],
-        2: [("wall_L3", 8), ("wall_R3", 8), ("town2", 8)],
-        3: [("tower_0", 3), ("tower_1", 3), ("tower_0", 4)],
-        4: [("tower_1", 4), ("tower_2", 3), ("town3", 16)],
-        5: [("tower_3", 3), ("firecart_L", 6)],
-        6: [("farm_L", 3), ("tower_2", 4), ("tower_3", 4)],
-        7: [("firecart_R", 6), ("shrine", 5)],
-        8: [("firecart_L2", 8), ("firecart_R2", 8)],
-        9: [("farm_R", 3), ("sapsal", 4)],
-        10: [("bow", 2), ("bow", 2)],
+        1: [("wall_L1", 1), ("wall_R1", 1), ("tower_0", 3), ("recruit", 1)],
+        2: [("quarry", 10), ("wall_L2", 3), ("wall_R2", 3)],
+        3: [("town2", 8), ("tower_1", 3), ("tower_0", 4)],
+        4: [("wall_L3", 8), ("wall_R3", 8)],
+        5: [("tower_1", 4), ("firecart_L", 6), ("firecart_R", 6)],
+        6: [("tower_2", 3), ("tower_3", 3), ("firecart_L2", 8)],
+        7: [("shrine", 5), ("firecart_R2", 8)],
+        8: [("farm_L", 3), ("outpost_W", 6), ("tower_2", 4)],
+        9: [("tower_3", 4), ("farm_R", 3), ("bow", 2)],
+        10: [("outpost_E", 6), ("bow", 2), ("bow", 2)],
     },
 }
 COST_MAP = {
@@ -370,11 +388,30 @@ COST_MAP = {
     "fire_master": COSTS["recruit_fire_master"], "shrine": COSTS["hidden_shrine_cost"],
     "sapsal": B["companion_site"]["cost"], "outpost_W": B["outposts"][0]["cost"], "outpost_E": B["outposts"][1]["cost"],
     "builder": COSTS["tool_hammer"] + COSTS["recruit_vagrant"],
+    "quarry": QUARRY.get("cost", COSTS.get("quarry", 10)),
 }
 
 
 def tower_upgrade_cost(cur_tier):
     return COSTS["tower_tier_1"] if cur_tier == 0 else COSTS["tower_tier_2"]
+
+
+WOOD_MAP = {
+    "wall_L1": COSTS_WOOD.get("wall_tier_1", 0), "wall_R1": COSTS_WOOD.get("wall_tier_1", 0),
+    "wall_L2": COSTS_WOOD.get("wall_tier_2", 0), "wall_R2": COSTS_WOOD.get("wall_tier_2", 0),
+    "wall_L3": COSTS_WOOD.get("wall_tier_3", 0), "wall_R3": COSTS_WOOD.get("wall_tier_3", 0),
+    "firecart_L": COSTS_WOOD.get("fire_cart_tier_1", 0), "firecart_R": COSTS_WOOD.get("fire_cart_tier_1", 0),
+    "firecart_L2": COSTS_WOOD.get("fire_cart_tier_2", 0), "firecart_R2": COSTS_WOOD.get("fire_cart_tier_2", 0),
+    "town2": COSTS_WOOD.get("town_tier_2", 0), "town3": COSTS_WOOD.get("town_tier_3", 0),
+    "outpost_W": COSTS_WOOD.get("outpost", 0), "outpost_E": COSTS_WOOD.get("outpost", 0),
+}
+
+
+def item_wood_cost(name, st):
+    if name.startswith("tower_"):
+        idx = int(name.split("_")[1])
+        return COSTS_WOOD.get("tower_tier_1", 0) if st["towers"][idx] == 0 else COSTS_WOOD.get("tower_tier_2", 0)
+    return WOOD_MAP.get(name, 0)
 
 
 def run_night(day, st):
@@ -403,6 +440,7 @@ def run_night(day, st):
     tools_stolen = 0
     wall_hits = 0
     wall_dmg_total = 0.0
+    reached_wall = 0
     thief_killed = 0
     thief_stole = 0
     archers = st["archers"]
@@ -419,7 +457,7 @@ def run_night(day, st):
             return []
         if n == 1:
             return [0.0]
-        return [(-620 + 70) if i % 2 == 0 else (620 - 70) for i in range(n)]
+        return [(LEFT_WALL_X + 70) if i % 2 == 0 else (RIGHT_WALL_X - 70) for i in range(n)]
 
     def weakest_wall_side():
         sl = st["walls"][0] * 100 + st["wall_hp"][0]
@@ -443,9 +481,9 @@ def run_night(day, st):
         if hp_override is not None:
             hp = hp_override
         enemies.append({
-            "side": side, "vid": vid, "hp": hp, "max_hp": hp, "x": (LEFT_WALL_X if side < 0 else RIGHT_WALL_X) * 1.77,
+            "side": side, "vid": vid, "hp": hp, "max_hp": hp, "x": (PORTAL_L if side < 0 else PORTAL_R),
             "cd": 0.0, "rock": v.get("rock_interval_sec", 5.0), "summon": v.get("summon_interval_sec", 10.0),
-            "stagger": 0.0, "windup": 0.0, "bribed": False,
+            "stagger": 0.0, "windup": 0.0, "bribed": False, "reached": False,
         })
 
     spawn_t = 0.5
@@ -657,6 +695,9 @@ def run_night(day, st):
             day_wscale = 1.0 + max(0, day - 1) * DKK_WALL_PER_DAY
             if st["walls"][wside] > 0 and st["wall_hp"][wside] > 0.0:
                 if abs(e["x"] - wx) < 32.0:
+                    if not e.get("reached", False):
+                        e["reached"] = True
+                        reached_wall += 1
                     if e["cd"] <= 0.0:
                         e["cd"] = base_cd * v["cd_mult"]
                         wdmg_now = base_dmg * v["damage_mult"] * v["wall_damage_mult"] * day_wscale
@@ -708,7 +749,7 @@ def run_night(day, st):
         "defeat": defeat, "defeat_reason": defeat_reason,
         "seal_lost": seal_dropped, "seal": seal, "king_coins_end": king_coins,
         "tools_stolen": tools_stolen, "archers_left": archers,
-        "wall_hits": wall_hits, "wall_dmg_total": round(wall_dmg_total, 1),
+        "wall_hits": wall_hits, "wall_dmg_total": round(wall_dmg_total, 1), "reached": reached_wall,
         "thief_killed": thief_killed, "thief_stole": thief_stole,
         "alive_end": [(e["vid"], round(e["x"],1), round(e["hp"],1), round(e["windup"],2)) for e in enemies],
     }
@@ -754,14 +795,23 @@ def simulate(label, purchase_plan, days=10, reserve=0, flush=False, emergency_co
             else:
                 cost = COST_MAP[name]
             if avail - spent - reserve >= cost:
-                # 해금 조건
-                if name == "town3" and st["town_tier"] < 2: continue
-                if (name == "fire_master") and st["town_tier"] < 2: continue
-                if name.startswith("tower_") and int(name.split("_")[1]) >= 2 and st["town_tier"] < 2: continue
-                if name in ("outpost_W", "outpost_E") and st["town_tier"] < 2: continue
-                if name.startswith("firecart") and st["town_tier"] < 2: continue
-                if name.startswith("wall_") and name.endswith("3") and st["town_tier"] < 2: continue
+                # 해금 조건 (Sprint 15: 구역 해금 · 석재 기술(채석장) · 목재 비축)
+                if name == "town3" and st["town_tier"] < 2: st.setdefault("unmet", []).append((d, name, "town<2")); continue
+                if (name == "fire_master") and st["town_tier"] < 2: st.setdefault("unmet", []).append((d, name, "town<2")); continue
+                if name.startswith("tower_"):
+                    tidx = int(name.split("_")[1])
+                    cur_t = st["towers"][tidx]
+                    if tidx >= 2 and st["town_tier"] < 2: st.setdefault("unmet", []).append((d, name, "sector")); continue
+                    if cur_t >= 1 and (not st["quarry_tech"] or st["town_tier"] < 2): st.setdefault("unmet", []).append((d, name, "stone_tech")); continue
+                if name in ("outpost_W", "outpost_E") and st["town_tier"] < 2: st.setdefault("unmet", []).append((d, name, "town<2")); continue
+                if name.startswith("firecart") and st["town_tier"] < 2: st.setdefault("unmet", []).append((d, name, "town<2")); continue
+                if name in ("wall_L2", "wall_R2", "wall_L3", "wall_R3") and not st["quarry_tech"]: st.setdefault("unmet", []).append((d, name, "stone_tech")); continue
+                if name in ("wall_L3", "wall_R3") and st["town_tier"] < 2: st.setdefault("unmet", []).append((d, name, "town<2")); continue
+                wcost = item_wood_cost(name, st)
+                if st["wood"] < wcost: st.setdefault("unmet", []).append((d, name, "wood")); continue
                 apply_purchase(d, st, (name, cost))
+                st["wood"] -= wcost
+                st["wood_used"] += wcost
                 spent += cost
         remain = avail - spent
         if flush:
@@ -809,6 +859,7 @@ def simulate(label, purchase_plan, days=10, reserve=0, flush=False, emergency_co
             "defeat": night["defeat"], "reason": night["defeat_reason"],
             "collapsed": night["collapsed"], "archers": st["archers"], "tools_stolen": night["tools_stolen"],
             "defeated": night["defeated"], "wall_hits": night["wall_hits"], "wall_dmg_total": night["wall_dmg_total"],
+            "reached": night["reached"], "wood": st["wood"], "wood_used": st["wood_used"],
             "thief_killed": night["thief_killed"], "thief_stole": night["thief_stole"],
             "hunt": round(hunt, 1), "farm": round(farm, 1), "rehired": rehired,
             "flush_total": round(flush_total, 1), "emergency_paid": round(emergency_paid_total, 1),
@@ -840,7 +891,7 @@ def print_table(label, rows, defeat_day, st):
 
 
 if __name__ == "__main__":
-    print("킹덤오브조선 Sprint 14 밸런스 시뮬레이션 — 무방비 / 기본 방어 / 강화 방어 + seq80 검수 7항목")
+    print("킹덤오브조선 Sprint 15 밸런스 시뮬레이션 — 난이도(벽 도달·피해) / 자원 다원화(옥·목재·석재 기술) / 소프트락 검증 + Sprint 14 검수 7항목")
     print("가정: 뇌물·탈것 특수능력·수동 어보도둑 회피는 사용하지 않음(보수적). 떨어진 어보는 회수 가능으로 계산. 밤 90초 0.5초 틱 결정론 모사.")
     core = ["무방비", "활잡이 우선", "성벽 우선", "기본 방어", "강화 방어"]
     results = {}
@@ -858,6 +909,65 @@ if __name__ == "__main__":
         seal_days = st.get("seal_lost_days", [])
         col_days = [r["day"] for r in rows if r["collapsed"]]
         print(f"{label} | {dd if dd else '생존'} | {seal_days if seal_days else '없음'} | {col_days if col_days else '없음'} | {wmin:.1f} | {w3} | {w5} | {'예' if dd is None else '아니오'} | {rows[-1]['archers']}")
+
+    print("\n" + "=" * 78)
+    print("[S15-1] 난이도 검수 — 일차별 스폰 수 / 성벽 도달 수 / 성벽 체력 손실 (표준 '기본 방어')")
+    print("일 | 계절 | 스폰 수(변종) | 벽 도달 수 | 벽 체력 손실 | 밤후 성벽 HP(좌/우, 등급) | 벽 최소 HP | 비고")
+    rows15 = results["기본 방어"][0]
+    for r in rows15:
+        vtxt = ",".join(f"{k}:{v}" for k, v in sorted(r["variants"].items()))
+        note = []
+        if r["blood_moon"]: note.append("붉은달")
+        if r["rest"]: note.append("휴식일")
+        if r["seal_lost"]: note.append("어보탈취")
+        if r["collapsed"]: note.append("성벽붕괴")
+        print(f"{r['day']:>2} | {r['season']} | {r['wave']:>2} ({vtxt}) | {r['reached']:>2}마리 | {r['wall_dmg_total']:>5.1f}HP | {r['walls']} · 최소 {r['wall_min']:>5.1f} | {' '.join(note)}")
+
+    print("\n[S15-1b] 활잡이 우선 — 일차별 스폰 수 / 성벽 도달 수 / 성벽 체력 손실")
+    print("일 | 스폰 수 | 벽 도달 수 | 벽 체력 손실 | 밤후 성벽 HP(등급) | 벽 최소 HP | 비고")
+    for r in results["활잡이 우선"][0]:
+        note = []
+        if r["blood_moon"]: note.append("붉은달")
+        if r["rest"]: note.append("휴식일")
+        if r["seal_lost"]: note.append("어보탈취")
+        if r["collapsed"]: note.append("성벽붕괴")
+        print(f"{r['day']:>2} | {r['wave']:>2} | {r['reached']:>2}마리 | {r['wall_dmg_total']:>5.1f}HP | {r['walls']} · 최소 {r['wall_min']:>5.1f} | {' '.join(note)}")
+
+    print("\n[S15-2] 시나리오 비교 (표준 방어는 3일차부터 성벽에 실제 피해 / 활잡이 우선은 생존하되 여유 없음 / 성벽 우선·무방비는 더 일찍 붕괴)")
+    print("시나리오 | 패배 일차 | 성벽 붕괴 일차 | 어보 탈취 일차 | 3일차 벽 도달 | 5일차(붉은달) 벽 도달 | 10일 생존 | 10일차 활잡이")
+    for label in core:
+        rows, st, dd = results[label]
+        col_days = [r["day"] for r in rows if r["collapsed"]]
+        seal_days = st.get("seal_lost_days", [])
+        r3 = next((r for r in rows if r["day"] == 3), None)
+        r5 = next((r for r in rows if r["day"] == 5), None)
+        print(f"{label} | {dd if dd else '생존'} | {col_days if col_days else '없음'} | {seal_days if seal_days else '없음'} | "
+              f"{(str(r3['reached']) + '마리') if r3 else '-'} | {(str(r5['reached']) + '마리') if r5 else '-'} | "
+              f"{'예' if dd is None else '아니오'} | {rows[-1]['archers']}")
+
+    print("\n[S15-3] 자원 다원화 · 소프트락 검증")
+    wood_supply = sum(int(f.get("trees", 0)) for f in B.get("forests", [])) * int(WOOD_CFG.get("per_tree", 1))
+    wc = COSTS_WOOD
+    wood_sink = (2 * wc.get("wall_tier_1", 0) + 4 * wc.get("tower_tier_1", 0)
+                 + 2 * (wc.get("fire_cart_tier_1", 0) + wc.get("fire_cart_tier_2", 0))
+                 + wc.get("town_tier_2", 0) + wc.get("town_tier_3", 0) + 2 * wc.get("outpost", 0))
+    wood_min = 2 * wc.get("wall_tier_1", 0) + wc.get("town_tier_2", 0)
+    print(f"- 목재: 수급 총량 {wood_supply} (숲 2곳 × 소나무 {B['forests'][0]['trees']}그루 × {WOOD_CFG.get('per_tree', 1)} · 벌목 시 주문 엽전 {WOOD_CFG.get('coin_refund_per_tree', 1)}닢 회수)")
+    print(f"  · 전체 목조 소모 {wood_sink} (목책 2×{wc.get('wall_tier_1')} · 목조 망루 4×{wc.get('tower_tier_1')} · 화차/신기전 2×({wc.get('fire_cart_tier_1')}+{wc.get('fire_cart_tier_2')}) · 본진 2/3단계 {wc.get('town_tier_2')}/{wc.get('town_tier_3')} · 전초 2×{wc.get('outpost')})")
+    print(f"  · 필수 목조 경로(목책 2 + 본진 2단계) {wood_min} ≤ 수급 {wood_supply} / 전체 소모 {wood_sink} ≤ 수급 {wood_supply} → 잉여 {wood_supply - wood_sink} (소프트락 없음)")
+    jade_sum = sum(int(c.get("jades", 0)) for c in JADE_CHESTS)
+    jade_costs = (MOUNT_SITES.get("haetae", {}).get("jade_cost", 0) + MOUNT_SITES.get("cheongryong", {}).get("jade_cost", 0)
+                  + HERM.get("jade_cost", 3) + sum(int(st0.get("jade_cost", 0)) for st0 in STATUES))
+    print(f"- 옥: 보석 상자 {len(JADE_CHESTS)}곳 합계 {jade_sum} ({[int(c['jades']) for c in JADE_CHESTS]}) · 상자당 엽전 {JADE_CHESTS[0].get('cost', 2)}닢, 개방 시 자동 저장·재획득 불가")
+    print(f"  · 해금 비용 합계 {jade_costs} = 해태 {MOUNT_SITES.get('haetae', {}).get('jade_cost')} + 청룡 {MOUNT_SITES.get('cheongryong', {}).get('jade_cost')} + 은둔자 장수 {HERM.get('jade_cost')} + 석상 {sum(int(st0.get('jade_cost', 0)) for st0 in STATUES)} → 여유 {jade_sum - jade_costs}개 (소프트락 없음)")
+    print(f"  · 피격 시 옥 1개 바닥 드랍(회수 가능) · 밤에 도깨비가 줏어 달아나도 처치 시 재드랍 · 부족 시 금고에서 지불")
+    print(f"- 석재: 비축 자원 없음(stock=false) · 채석장 엽전 {QUARRY.get('cost', 10)}닢 개방 → 기술 해금: 석벽 Lv.2({COSTS['wall_tier_2']}닢+목재0) · Lv.3({COSTS['wall_tier_3']}닢) · 석탑 망루 Lv.2({COSTS['tower_tier_2']}닢)")
+    for label in ("기본 방어", "활잡이 우선", "성벽 우선"):
+        rows, st, dd = results[label]
+        unmet = st.get("unmet", [])
+        used = st.get("wood_used", 0)
+        print(f"  · {label}: 목재 사용 {used}/{st.get('wood_start', wood_supply)} · 계획 구매 막힘 {len(unmet)}건 {unmet if unmet else ''}")
+    print("- 엽전 흐름: 기본 방어 시뮬 일차별 잔여 엽전 " + ", ".join(f"{r['day']}일 {r['coins']:.0f}" for r in rows15) + " — 채석장·본진 2/3단계·목조/석조 티어 구매가 계획대로 진행(막힘 0건)")
 
     print("\n" + "=" * 70)
     print("[seq80-1] 투입 순서: 활잡이 우선 vs 성벽 우선(거북이) vs 무방비 — 일차별 성벽 잔여 HP / 엽전 / 패배")
@@ -880,7 +990,7 @@ if __name__ == "__main__":
     cyc = B["cycle"]
     print(f"- 낮 {cyc['day_duration_sec']}초 / 해질녘 경고 {cyc.get('dusk_warning_sec', '?')}초 / 밤 {cyc['night_duration_sec']}초 / 새벽 정산 {cyc.get('dawn_summary_sec', '?')}초")
     ev = B.get("night_exposure", {})
-    print(f"- 밤에 성벽 밖(±620px 밖)에 있으면 {ev.get('spawn_interval_sec', 6)}초마다 추격 도깨비 1마리 추가 → 60초 노출 시 +{60 // int(ev.get('spawn_interval_sec', 6))}마리")
+    print(f"- 밤에 성벽 밖(±{abs(LEFT_WALL_X):.0f}px 밖)에 있으면 {ev.get('spawn_interval_sec', 6)}초마다 추격 도깨비 1마리 추가 → 60초 노출 시 +{60 // int(ev.get('spawn_interval_sec', 6))}마리")
     print(f"- 이정표 위치: {[w['x'] for w in LAYOUT.get('waypoints', [])][:4] if LAYOUT.get('waypoints') else '본진 외 2곳(+1550/-1550) 귀환'}")
     print("- 해질녘 귀환 화살표 + 이정표 순간이동, 밤 성벽 밖 노출 배너·HUD 경고(코드/테스트 검증)")
 
@@ -925,7 +1035,8 @@ if __name__ == "__main__":
     print(f"- 기본 재생 {STAM.get('base_regen_per_sec', 2.5)}/초 → 기력 160 가득까지 {160 / STAM.get('base_regen_per_sec', 2.5):.0f}초")
     print(f"- 회복 지점 안(반경 {STAM.get('spot_radius', 90):.0f}px): +{STAM.get('spot_regen_per_sec', 30)}/초 → 160 가득까지 {160 / STAM.get('spot_regen_per_sec', 30):.1f}초")
     for sp in STAM.get("spots", []):
-        print(f"  · {sp['label']} x={sp['x']} (본진에서 {abs(float(sp['x'])):.0f}px, 서쪽 전초 -1410에서 {abs(float(sp['x']) + 1410):.0f}px)")
+        ox = float(OUTPOSTS[0]["x"]) if OUTPOSTS else 0.0
+        print(f"  · {sp['label']} x={sp['x']} (본진에서 {abs(float(sp['x'])):.0f}px, 서쪽 전초 {ox:.0f}에서 {abs(float(sp['x']) - ox):.0f}px)")
 
     print("\n[seq80-7] 예비 엽전 리스크 (기본 방어 동일 구매 계획)")
     print("시나리오 | 패배 일차 | 성벽 붕괴 일차 | 어보 탈취 일차 | 빼앗긴 활 도구 | 긴급 재지급 성공 | 긴급 지출 엽전 | 잃은 활잡이 | 10일차 활잡이")

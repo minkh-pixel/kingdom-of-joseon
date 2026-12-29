@@ -21,15 +21,17 @@ func _init() -> void:
 	main.is_headless_test = true
 	root.add_child(main)
 	main._ready()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 
 	# =========================================================
 	# [v0] Balance, State Machine, First Build, First Night, Seal Loss
 	# =========================================================
 	_assert(main.king_coins == 8 and main.king_max_coins == 20, "v0: King starts with 8/20 coins")
 	_assert(is_equal_approx(main.get_dokkaebi_speed(), main.king_speed * 0.6), "v0: Dokkaebi speed is 0.6x king speed")
-	_assert(main.get_wave_count_for_day(1) == 2, "v0: Night 1 wave count = 2")
-	_assert(main.get_wave_count_for_day(2) == 4, "v0: Night 2 wave count = 4")
-	_assert(main.get_wave_count_for_day(15) == 18, "v0: Night wave capped at 18 (Sprint 14 base table)")
+	_assert(main.get_wave_count_for_day(1) == 3, "v0: Night 1 wave count = 3 (Sprint 15 상향)")
+	_assert(main.get_wave_count_for_day(2) == 5, "v0: Night 2 wave count = 5 (Sprint 15 상향)")
+	_assert(main.get_wave_count_for_day(15) == 26, "v0: Night wave capped at 26 (Sprint 15 base table)")
 	_assert(is_equal_approx(main.day_duration, 120.0), "v0: Day duration is 120s")
 	_assert(is_equal_approx(main.dusk_warning_sec, 10.0), "v0: Dusk warning is 10s")
 	_assert(is_equal_approx(main.night_duration, 90.0), "v0: Night duration is 90s")
@@ -45,7 +47,7 @@ func _init() -> void:
 	main.move_input_override = 0.0
 	_assert(main.drop_coin() == true, "v0: Dropped 1 coin at right wall")
 	_assert(int(main.walls[1]["tier"]) == 1, "v0: Right wall upgraded to tier 1")
-	_assert(time_to_build < 2.5, "v0: First build reachable quickly (%.2fs, 분산 배치 x=%.0f)" % [time_to_build, wall_rx])
+	_assert(time_to_build < 3.5, "v0: First build reachable quickly (%.2fs, 확장 배치 x=%.0f)" % [time_to_build, wall_rx])
 	_assert(main.autosave_events.size() >= 1, "v0: Autosave fired on build completion")
 
 	# Build left wall too & verify tower cost = 3
@@ -118,7 +120,7 @@ func _init() -> void:
 
 	# General AI (궁장): follows king during day (Sprint 14: 농경지가 -330으로 멀어져 4초 이동)
 	main.king_x = 180.0
-	for _i in range(40):
+	for _i in range(140):
 		main.step_simulation(0.1)
 	_assert(absf(float(main.general["x"]) - main.king_x) < 90.0, "S3: General follows king during DAY")
 
@@ -217,9 +219,9 @@ func _init() -> void:
 	main.king_x = float(main._get_mount_site_runtime("haetae")["x"])
 	main.step_simulation(0.1)
 	_assert(main.haetae_discovered == true, "S5: Haetae altar discovered by approaching (Sprint 13)")
-	for _i in range(4):
-		main.drop_coin()
-	_assert(main.haetae_unlocked == true and main.switch_mount("haetae") == true, "S5: Unlocked and switched to Haetae (cost 4)")
+	main.king_jades = 3
+	_assert(main._pay_mount_site("haetae") == true and main.king_jades == 0, "S5: Unlocked Haetae by offering 3 jade (Sprint 15 옥 비용)")
+	_assert(main.switch_mount("haetae") == true, "S5: Switched to Haetae after offering")
 	_assert(main.king_speed > 260.0 and main.mount_max_stamina > 100.0, "S5: Haetae is faster and has higher stamina")
 	main.dokkaebis.append({"side": 1, "x": main.king_x + 50.0, "hp": 3.0, "max_hp": 3.0, "attack_timer": 1.0})
 	var sp_ht: Dictionary = main.use_mount_special()
@@ -240,6 +242,15 @@ func _init() -> void:
 	# [Sprint 6] Readability, Korean Font, Yeopjeon & Tap-to-Move
 	# =========================================================
 	main.is_game_over = false
+	main.dokkaebis.clear()
+	main.dropped_coins.clear()
+	main.dropped_jades.clear()
+	main.royal_seal_dropped = false
+	main.has_royal_seal = true
+	main.king_coins = 8
+	main.king_x = 0.0
+	main.phase = main.Phase.DAY
+	main.phase_timer = main.day_duration
 	_assert(main.KOREAN_FONT != null and main.KOREAN_FONT.has_char(0xC5FD), "S6: Korean font loaded with '엽' glyph")
 	_assert("엽전" in main.get_hud_summary_text(), "S6: HUD uses '엽전' terminology")
 	_assert("엽전" in main.last_dawn_summary, "S6: Dawn summary uses '엽전' terminology")
@@ -479,6 +490,8 @@ func _init() -> void:
 	# [Sprint 10] Enemy variants, Blood Moon, Victory/Defeat/Restart, real Save/Load
 	# =========================================================
 	main._init_world()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.game_started = true
 	main.day = 2
 	main.dokkaebis.clear()
@@ -515,11 +528,13 @@ func _init() -> void:
 
 	# --- Blood Moon ---
 	main._init_world()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.game_started = true
 	_assert(main.is_blood_moon_night(5) and main.is_blood_moon_night(10) and not main.is_blood_moon_night(4), "S10: Blood Moon every 5th day (5, 10, ...)")
-	_assert(main.get_night_wave_count(5) == 15 and main.get_wave_count_for_day(5) == 10, "S10: Blood Moon night wave = ceil(10*1.5) = 15")
+	_assert(main.get_night_wave_count(5) == 21 and main.get_wave_count_for_day(5) == 14, "S10: Blood Moon night wave = ceil(14*1.5) = 21")
 	_assert(main.is_rest_day(6) == true and main.is_rest_day(5) == false, "S10: Day after Blood Moon is a rest day")
-	_assert(main.get_night_wave_count(6) == 10, "S10: Rest day night wave = 12 - 2 = 10")
+	_assert(main.get_night_wave_count(6) == 15, "S10: Rest day night wave = 17 - 2 = 15")
 	main.day = 5
 	main.king_coins = 5
 	main.vault_coins = 0
@@ -527,7 +542,7 @@ func _init() -> void:
 	main.dropped_coins.clear()
 	main.dokkaebis.clear()
 	main._enter_night()
-	_assert(main.wave_spawn_queue == 15 and main.is_blood_moon_night(), "S10: _enter_night on day 5 queues Blood Moon wave of 15")
+	_assert(main.wave_spawn_queue == 21 and main.is_blood_moon_night(), "S10: _enter_night on day 5 queues Blood Moon wave of 21")
 	main.night_dokkaebi_defeated = 12
 	main.night_dokkaebi_spawned = 15
 	main.dokkaebis.clear()
@@ -539,6 +554,8 @@ func _init() -> void:
 
 	# --- Victory / Restart ---
 	main._init_world()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.game_started = true
 	main.day = 3
 	_assert(main.is_victory == false and main.portals[0]["destroyed"] == false and main.portals[1]["destroyed"] == false, "S10: Fresh world has both portals intact")
@@ -551,6 +568,8 @@ func _init() -> void:
 	main.step_simulation(0.5)
 	_assert(is_equal_approx(main.king_x, -900.0) and main.day == day_at_victory, "S10: Simulation freezes after victory")
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	_assert(main.is_victory == false and main.day == 1 and main.king_coins == 8 and main.get_town_tier() == 1, "S10: Restart resets victory, day, coins, town center")
 	_assert(main.portals[0]["destroyed"] == false and main.portals[1]["destroyed"] == false and main.is_game_over == false, "S10: Restart rebuilds portals and clears game over")
 	_assert(main.count_units(main.Job.VAGRANT) == 3 and main.count_units(main.Job.ARCHER) == 1, "S10: Restart restores starter units")
@@ -567,10 +586,14 @@ func _init() -> void:
 	main.damage_king()
 	_assert(main.is_game_over == true and main.game_over_reason != "", "S10: Second hit triggers defeat state")
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	_assert(main.is_game_over == false and main.has_royal_seal == true and main.king_coins == 8, "S10: Restart after defeat clears defeat state")
 
 	# --- Real Save / Load (user://save.json) ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 4
 	main.king_coins = 13
 	main.vault_coins = 5
@@ -623,6 +646,8 @@ func _init() -> void:
 	# [Sprint 11] Tutorial badge, procedural SFX & day/night BGM, mute/volume, FX, upkeep floor (seq 67)
 	# =========================================================
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.tutorial_step = 0
 	_assert(main.get_tutorial_hint().contains("힌트 1/4") and main.get_tutorial_hint().contains("이동"), "S11: Tutorial step 1 hint badge (move) shown")
 	main.step_simulation(0.1)
@@ -690,6 +715,8 @@ func _init() -> void:
 
 	# --- seq 67: upkeep reserve floor works in actual game code (day 7-8) ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 7
 	main.rest_day_today = false
 	_assert(main.get_daily_upkeep() == 6, "S11: Day 7 upkeep with starter squad = ceil(4 x 1.32) = 6")
@@ -712,6 +739,8 @@ func _init() -> void:
 	# [Sprint 12] Region 2 (한양 관문), 화포장, 청룡, 성황당, 저잦거리 주사위
 	# =========================================================
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	_assert(str(main._get_region().get("name", "")) == "강화도(초지진)" and main.region_idx == 0, "S12: Default region is 강화도(초지진) (region 0)")
 	_assert(is_equal_approx(float(main.portals[0]["max_hp"]), 60.0), "S12: Region 1 portal HP = 60")
 	# Sprint 13: 판옥선 수리 (4+4+4=12엽전) → 귀문 봉인 → 출항
@@ -731,11 +760,13 @@ func _init() -> void:
 	main.day = 1
 	main._spawn_dokkaebi(1, "normal")
 	_assert(is_equal_approx(float(main.dokkaebis[0]["max_hp"]), 3.0 * 1.35), "S12: Region 2 dokkaebi HP x1.35 (3 -> 4.05)")
-	_assert(main.get_night_wave_count(1) == 3, "S12: Region 2 wave x1.15 (ceil 2*1.15 = 3)")
+	_assert(main.get_night_wave_count(1) == 4, "S12: Region 2 wave x1.15 (ceil 3*1.15 = 4)")
 	main.dokkaebis.clear()
 
 	# --- 화포장 (Fire Master) ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.king_coins = 20
 	main.town_center["tier"] = 1
 	_assert(main.can_recruit_fire_master() == false, "S12: Fire Master locked before town tier 2")
@@ -755,19 +786,18 @@ func _init() -> void:
 
 	# --- 청룡 (Cheongryong mount) — Sprint 13: 연못 발견 + 봉헌 + 본진 2단계 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.king_coins = 20
 	main.town_center["tier"] = 1
 	_assert(main.switch_mount("cheongryong") == false and main.cheongryong_unlocked == false, "S12: Cheongryong blocked before discovery/town tier 2")
 	main.king_x = float(main._get_mount_site_runtime("cheongryong")["x"])
 	main.step_simulation(0.1)
 	_assert(main.cheongryong_discovered == true, "S12: Cheongryong pond discovered by approaching (Sprint 13)")
-	for _i in range(8):
-		main.drop_coin()
-	_assert(main.cheongryong_unlocked == false and main.king_coins == 20, "S12: Cheongryong blocked before town tier 2 (coins refunded)")
+	main.king_jades = 4
+	_assert(main._pay_mount_site("cheongryong") == false and main.king_jades == 4 and main.cheongryong_unlocked == false, "S12: Cheongryong blocked before town tier 2 (jades kept)")
 	main.town_center["tier"] = 2
-	for _i in range(8):
-		main.drop_coin()
-	_assert(main.cheongryong_unlocked == true and main.king_coins == 12, "S12: Cheongryong unlocked at town tier 2 (8 yeopjeon)")
+	_assert(main._pay_mount_site("cheongryong") == true and main.cheongryong_unlocked == true and main.king_jades == 0, "S12: Cheongryong unlocked at town tier 2 (4 jade)")
 	_assert(main.switch_mount("cheongryong") == true, "S12: Switched to Cheongryong after unlock")
 	_assert(is_equal_approx(main.king_speed, 350.0) and is_equal_approx(main.mount_max_stamina, 160.0), "S12: Cheongryong speed 350 / stamina 160")
 	main.king_x = 0.0
@@ -779,10 +809,12 @@ func _init() -> void:
 
 	# --- 오래된 성황당 (Hidden Shrine) ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.king_coins = 10
 	main.king_x = float(main.hidden_shrine["x"])
 	main.dropped_coins.clear()
-	_assert(is_equal_approx(float(main.hidden_shrine["x"]), 1110.0) and int(main.hidden_shrine["cost"]) == 5, "S12: Hidden shrine at x=1110 (Sprint 14 분산) with cost 5")
+	_assert(is_equal_approx(float(main.hidden_shrine["x"]), 2990.0) and int(main.hidden_shrine["cost"]) == 5, "S12: Hidden shrine at x=2990 (Sprint 15 확장 배치) with cost 5")
 	for _i in range(5):
 		main.drop_coin()
 	_assert(main.hidden_shrine["opened"] == true and main.shrine_blessing == true and main.morale_timer > 0.0, "S12: Shrine opens after 5 yeopjeon (blessing + morale)")
@@ -793,6 +825,8 @@ func _init() -> void:
 
 	# --- 저잦거리 주사위 (Dice Board gamble) ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	var dev: float = main.get_dice_expected_value()
 	var dcost: int = int(main.dice_board["cost"])
 	print("INFO: DiceBoard cost=%d, EV=%.2f (return=%.1f%%)" % [dcost, dev, (dev / float(dcost)) * 100.0])
@@ -826,6 +860,8 @@ func _init() -> void:
 	# =========================================================
 	# --- 1. BGM 크로스페이드 + 음량/음소거 연동 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	_assert(main.bgm_players.size() == 2, "S13: Two BGM AudioStreamPlayers exist for crossfade")
 	var fade_sec: float = float(main.balance.get_value("audio", "bgm_crossfade_sec", 0.0))
 	_assert(fade_sec >= 2.5 and fade_sec <= 4.0, "S13: BGM crossfade duration in 2.5~4s (%.1fs)" % fade_sec)
@@ -858,12 +894,14 @@ func _init() -> void:
 
 	# --- 2. 광활한 맵 + 탐험 랜드마크 + 탈것 발견 경험 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	var world_w: float = main.world_max_x - main.world_min_x
 	_assert(world_w >= 4800.0 and world_w >= 2400.0 * 2.0, "S13: World width widened to %.0fpx (>=2x original 2400)" % world_w)
 	_assert(main.world_min_x <= -3000.0 and main.world_max_x >= 3000.0, "S13: Exploration zones extend past ±3000")
 	_assert(main.landmarks.size() == 5 and float(main._get_landmark("ruins")["x"]) < -1500.0 and float(main._get_landmark("beacon")["x"]) > 2000.0, "S13: 5 distant landmarks placed (폐허·약수터·봉화대·등대·보물)")
 	_assert(float(main._get_mount_site_runtime("haetae")["x"]) < -2000.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) > 1500.0, "S13: Mount discovery sites far left/right (해태 -2450 / 청룡 1900)")
-	_assert(main.signposts.size() == 2 and absf(float(main.signposts[0]["x"])) > 1400.0, "S13: Signposts placed mid-way for quick night return")
+	_assert(main.signposts.size() == 3 and absf(float(main.signposts[0]["x"])) > 1400.0, "S13: Signposts placed mid-way for quick night return (%d개)" % main.signposts.size())
 	_assert(main.get_exploration_summary_text().contains("배 수리"), "S13: Exploration HUD summary shows ship/mount progress")
 	main.king_coins = 20
 	_assert(main.switch_mount("haetae") == false and main.haetae_discovered == false, "S13: Haetae cannot be switched before discovery")
@@ -871,9 +909,8 @@ func _init() -> void:
 	main.step_simulation(0.1)
 	_assert(main.haetae_discovered == true and main.haetae_unlocked == false, "S13: Approaching 해태 석상 제단 discovers it")
 	_assert(main.get_mount_site_guide_text("haetae").contains("해금"), "S13: Mount site guide explains unlock after discovery")
-	for _i in range(4):
-		main.drop_coin()
-	_assert(main.haetae_unlocked == true and main.king_coins == 16, "S13: Haetae unlocked at altar with 4 yeopjeon")
+	main.king_jades = 3
+	_assert(main._pay_mount_site("haetae") == true and main.king_jades == 0 and main.haetae_unlocked == true, "S13: Haetae unlocked at altar with 3 jade")
 	_assert(main.switch_mount("haetae") == true and main.current_mount == "haetae", "S13: Unlocked haetae can be switched")
 	main.king_x = main.mount_stable_x
 	_assert(str(main._get_context_action().get("id", "")) == "mount" and str(main._get_context_action().get("label", "")).contains("기본 말"), "S13: Stable context button cycles only unlocked mounts")
@@ -895,6 +932,8 @@ func _init() -> void:
 
 	# --- 3. 물 · 수면 반사 · 비 · 파문 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	_assert(main.water_y > main.ground_y and main.water_y < 720.0, "S13: Foreground water band below ground (water_y=%.0f)" % main.water_y)
 	var srcs: Array = main.get_water_reflection_sources()
 	var kinds: Array = []
@@ -921,8 +960,10 @@ func _init() -> void:
 
 	# --- 4. 조선소 & 판옥선 3단계 수리 (4+4+4=12엽전) ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.king_coins = 20
-	_assert(is_equal_approx(float(main.shipyard["x"]), 1350.0) and (main.shipyard["stages"] as Array).size() == 3, "S13: Shipyard at x=1350 with 3 repair stages")
+	_assert(is_equal_approx(float(main.shipyard["x"]), 3910.0) and (main.shipyard["stages"] as Array).size() == 3, "S13: Shipyard at x=3910 (Sprint 15 확장) with 3 repair stages")
 	_assert(is_equal_approx(float(main.shipyard["stages"][0]["cost"]), 4.0) and is_equal_approx(float(main.shipyard["stages"][1]["cost"]), 4.0) and is_equal_approx(float(main.shipyard["stages"][2]["cost"]), 4.0) and int(main.balance.get_value("shipyard", "total_cost", 0)) == 12, "S13: Ship repair 4+4+4 = 12 yeopjeon")
 	_assert(main.is_ship_repaired() == false, "S13: Ship starts unrepaired")
 	main.king_x = float(main.shipyard["x"])
@@ -971,6 +1012,8 @@ func _init() -> void:
 	_assert(main.is_ship_repaired() == true and main.cleared_regions.has(0) and main.is_victory == false, "S13: Voyage progress kept after sailing (ship repaired, cleared islands)")
 	_assert(is_equal_approx(main.water_y, main.ground_y + 88.0), "S13: Water band maintained on new island")
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	_assert(main.region_idx == 0 and main.is_ship_repaired() == false and main.cleared_regions.is_empty(), "S13: Restart resets island/voyage progress")
 
 	# --- 6. 밤 연출 & 횃불 조명 (flicker + glow) ---
@@ -1000,6 +1043,8 @@ func _init() -> void:
 
 	# --- 7. 보부상 발견 가능성 & 근접 안내 + 엽전 떨어뜨리기 결제 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.king_coins = 12
 	main.king_x = 0.0
 	_assert(main.is_near_peddler() == false and main.get_peddler_guide_text() == "" and main.get_peddler_bubble_text() == "", "S13: Peddler guide hidden when far away")
@@ -1024,6 +1069,8 @@ func _init() -> void:
 
 	# --- 8. 구버전(version 2) 세이브 호환 + 신규 필드 라운드트립 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 3
 	main.king_coins = 11
 	main.shipyard["stage"] = 2
@@ -1068,12 +1115,14 @@ func _init() -> void:
 
 	# --- 9. 디버그 단축 가드 (F9) ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.debug_mode = false
 	_assert(main.apply_debug_action("night") == false and main.phase == main.Phase.DAY, "S13: Debug actions ignored when debug mode off")
 	main.debug_mode = true
 	_assert(main.apply_debug_action("night") == true and main.phase == main.Phase.NIGHT and main.wave_spawn_queue == 0, "S13: Debug night action switches phase without wave")
 	_assert(main.apply_debug_action("rain") == true and main.is_raining() == true, "S13: Debug rain action forces rain")
-	_assert(main.apply_debug_action("shipyard") == true and is_equal_approx(main.king_x, 1350.0), "S13: Debug teleport to shipyard works")
+	_assert(main.apply_debug_action("shipyard") == true and is_equal_approx(main.king_x, 3910.0), "S13: Debug teleport to shipyard works")
 	main.apply_debug_action("day")
 	main.apply_debug_action("clear_rain")
 	main.debug_mode = false
@@ -1085,12 +1134,16 @@ func _init() -> void:
 	# =========================================================
 	# --- 1. 웨이브 스케일링 표 (일차·귀문 파괴·영토 확장) ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main._init_world()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.game_started = true
 	var ws_table: Array = main.balance.get_value("wave_scaling", "base_by_day", [])
-	_assert(ws_table.size() >= 12 and main.get_wave_count_for_day(1) == 2 and main.get_wave_count_for_day(2) == 4 and main.get_wave_count_for_day(3) == 6, "S14: 웨이브 스케일링 표(1일 2·2일 4·3일 6마리)")
+	_assert(ws_table.size() >= 12 and main.get_wave_count_for_day(1) == 3 and main.get_wave_count_for_day(2) == 5 and main.get_wave_count_for_day(3) == 8, "S14: 웨이브 스케일링 표(1일 3·2일 5·3일 8마리 — Sprint 15 상향)")
 	_assert(is_equal_approx(main.get_wave_scale_multiplier(), 1.0), "S14: 신규 시작은 위협 배수 x1.00")
-	_assert(is_equal_approx(main.get_wave_spawn_interval(1), 1.6) and main.get_wave_spawn_interval(3) < 1.6 and main.get_wave_spawn_interval(20) >= 0.85, "S14: 웨이브 간격 3일차부터 단축·최소 0.85s")
+	_assert(is_equal_approx(main.get_wave_spawn_interval(1), 1.6) and main.get_wave_spawn_interval(3) < 1.6 and main.get_wave_spawn_interval(20) >= 0.8, "S14: 웨이브 간격 3일차부터 단축·최소 0.8s")
 	# 영토 확장(성벽·망루·논·화차·본진)이 위협을 키운다
 	main.walls[0]["tier"] = 3
 	main.walls[1]["tier"] = 3
@@ -1104,13 +1157,19 @@ func _init() -> void:
 	_assert(main.get_night_wave_count(4) > main.get_wave_count_for_day(4), "S14: 확장 후 4일차 웨이브가 기본 %d보다 커짐 (%d)" % [main.get_wave_count_for_day(4), main.get_night_wave_count(4)])
 	# 귀문 파괴는 +20%/개
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.portals[1]["destroyed"] = true
 	_assert(is_equal_approx(main.get_wave_scale_multiplier(), 1.2), "S14: 귀문 1개 파괴 시 위협 +20%")
 	main.portals[0]["destroyed"] = true
 	_assert(is_equal_approx(main.get_wave_scale_multiplier(), 1.4), "S14: 귀문 2개 파괴 시 위협 +40%")
 	# 3일차부터 양쪽 동시 압박 (한 틱에 좌우 1마리씩)
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main._init_world()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.game_started = true
 	main.day = 3
 	main._enter_night()
@@ -1126,7 +1185,11 @@ func _init() -> void:
 
 	# --- 2. 편성 보장(날도깨비·거대 도깨비·어보도둑) + 보복 웨이브 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main._init_world()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.game_started = true
 	main.day = 3
 	var plan3: Array = main._build_tonight_wave_plan(3)
@@ -1151,6 +1214,8 @@ func _init() -> void:
 	_assert(p5_brutes >= 2 and p5_thieves >= 2, "S14: 붉은 달 편성은 거대 도깨비·어보도둑 추가 (%d/%d)" % [p5_brutes, p5_thieves])
 	# 보복 웨이브: 귀문 파괴 시 붉은 하늘·경고 배너·즉시 출현
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 4
 	main.banner_override_text = ""
 	main.dokkaebis.clear()
@@ -1175,6 +1240,8 @@ func _init() -> void:
 	# --- 3. 변종 3종 + 카운터 ---
 	# 3a) 날도깨비: 성벽 무시, 백성·활잡이 도구 탈취 -> 방랑자 강등, 지붕 망루(Lv.2)만 격추
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 3
 	main.walls[0]["tier"] = 2
 	main.walls[0]["max_hp"] = 70.0
@@ -1218,6 +1285,8 @@ func _init() -> void:
 
 	# 3b) 거대 도깨비: 바위 투척(성벽) + 잡귀 소환 + 불 카운터(추가 피해·경직)
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 4
 	main.phase = main.Phase.NIGHT
 	main.wave_spawn_queue = 0
@@ -1253,6 +1322,8 @@ func _init() -> void:
 
 	# 3c) 어보도둑: 성벽 무시·세자 추격·경고 0.9초(금빛)·피하기 가능·어보 탈취는 단계적 손실
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 4
 	main.phase = main.Phase.NIGHT
 	main.wave_spawn_queue = 0
@@ -1297,6 +1368,8 @@ func _init() -> void:
 
 	# --- 4. 단계적 손실: 성벽 붕괴 후퇴선 + 목수 긴급 복구 / 뇌물 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 3
 	main.phase = main.Phase.NIGHT
 	main.wave_spawn_queue = 0
@@ -1351,7 +1424,11 @@ func _init() -> void:
 
 	# --- 5. 붉은 달 리듬: 전날 징조(하늘·까마귀·음악·배지) → 당일 강화 → 휴식일 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main._init_world()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.game_started = true
 	main.day = 4
 	_assert(main.is_blood_moon_eve(4) == true and main.is_blood_moon_eve(5) == false and main.is_blood_moon_eve(3) == false, "S14: 붉은 달 전날(4일차) 징조 판정")
@@ -1385,6 +1462,8 @@ func _init() -> void:
 
 	# --- 6. 건물 분산 배치(최소 간격)·구역 해금·사냥터 트레이드오프·들판 망루 보상 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.phase = main.Phase.DAY
 	main.phase_timer = main.day_duration
 	var b_centers: Array = []
@@ -1456,6 +1535,8 @@ func _init() -> void:
 
 	# --- 7. 탐험 보상: 성황당 강화·삽살개 동반자·보물 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.phase = main.Phase.DAY
 	main.phase_timer = main.day_duration
 	main.town_center["tier"] = 2
@@ -1489,6 +1570,8 @@ func _init() -> void:
 	main.phase = main.Phase.DAY
 	# 보물 상자
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.king_coins = 10
 	main.has_protection_talisman = false
 	main.king_x = float(main._get_landmark("treasure")["x"])
@@ -1499,6 +1582,8 @@ func _init() -> void:
 
 	# --- 8. 배경 생동감: 물고기 튀임 · 확대된 수면 반사 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.phase = main.Phase.DAY
 	main.water_ripples.clear()
 	main.fish_jumps.clear()
@@ -1521,6 +1606,8 @@ func _init() -> void:
 
 	# --- 9. Sprint 14 세이브 라운드트립 + 구버전(v3, 2개 망루) 호환 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 5
 	main.has_sapsal = true
 	main.companion_discovered = true
@@ -1559,21 +1646,26 @@ func _init() -> void:
 	# ======================================================================
 	# --- 11a. 숲 완충: 지상 도깨비 이동 감속 x0.85 (1초 이동량) ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 1
-	_assert(main.forests.size() == 2 and main.get_forest_slow_mult_at(-900.0) < 1.0 and main.get_forest_slow_mult_at(-300.0) == 1.0, "S14-80: 숲 완충 구역 감속 (서쪽 숲 감속 %.2f, 들판 1.00)" % [main.get_forest_slow_mult_at(-900.0)])
+	var fwx: float = float(main.forests[0]["x"])
+	_assert(main.forests.size() == 2 and main.get_forest_slow_mult_at(fwx) < 1.0 and main.get_forest_slow_mult_at(0.0) == 1.0, "S14-80: 숲 완충 구역 감속 (서쪽 숲 감속 %.2f, 들판 1.00)" % [main.get_forest_slow_mult_at(fwx)])
 	main.phase = main.Phase.NIGHT
 	main.phase_timer = 60.0
 	main.wave_spawn_queue = 0
 	main.dokkaebis.clear()
 	main._spawn_dokkaebi(-1, "normal")
-	main.dokkaebis[main.dokkaebis.size() - 1]["x"] = -1000.0
+	main.dokkaebis[main.dokkaebis.size() - 1]["x"] = fwx + 40.0
 	main.step_simulation(1.0)
-	var moved_in_forest: float = absf(float(main.dokkaebis[0]["x"]) + 1000.0)
+	var moved_in_forest: float = absf(float(main.dokkaebis[0]["x"]) - (fwx + 40.0))
 	var expect_slow: float = float(main.get_dokkaebi_speed()) * 0.85
 	_assert(absf(moved_in_forest - expect_slow) < 4.0, "S14-80: 숲 안 지상 도깨비 이동 x0.85 (1초 %.1fpx / 정상 %.1fpx)" % [moved_in_forest, main.get_dokkaebi_speed()])
 
 	# --- 11b. 서쪽 숲 벌목: 목수 병목 -> 경고 -> 완전 벌목 시 캠프 소멸 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 1
 	main.king_coins = 20
 	main.units.clear()
@@ -1582,16 +1674,16 @@ func _init() -> void:
 	main.king_x = fsign
 	main.dropped_coins.clear()
 	main.drop_coin()
-	_assert(int(fw["cut_orders"]) == 1 and int(fw["trees_left"]) == 6, "S14-80: 숲 팻말에서 엽전 던지면 벌목 주문 1건 (소나무 6그루)")
+	_assert(int(fw["cut_orders"]) == 1 and int(fw["trees_left"]) == 12, "S14-80: 숲 팻말에서 엽전 던지면 벌목 주문 1건 (소나무 12그루 — 목재 수급)")
 	for _i in range(30):
 		main.step_simulation(0.1)
-	_assert(int(fw["trees_left"]) == 6 and int(fw["cut_orders"]) == 1, "S14-80: 목수가 없으면 벌목 진행 0 (목수 병목)")
+	_assert(int(fw["trees_left"]) == 12 and int(fw["cut_orders"]) == 1, "S14-80: 목수가 없으면 벌목 진행 0 (목수 병목)")
 	main._spawn_unit(main.Job.BUILDER, fsign)
 	for _i in range(30):
 		main.step_simulation(0.1)
-	_assert(int(fw["trees_left"]) == 5 and int(fw["cut_orders"]) == 0, "S14-80: 목수 1명이 2초 작업해 소나무 1그루 벌목 (남은 %d)" % int(fw["trees_left"]))
+	_assert(int(fw["trees_left"]) == 11 and int(fw["cut_orders"]) == 0, "S14-80: 목수 1명이 2초 작업해 소나무 1그루 벌목 (남은 %d)" % int(fw["trees_left"]))
 	var saw_warn := false
-	for cut_i in range(5):
+	for cut_i in range(11):
 		main.king_coins = 20
 		main.drop_coin()
 		for _j in range(60):
@@ -1600,13 +1692,16 @@ func _init() -> void:
 				saw_warn = true
 			if int(fw["cut_orders"]) == 0:
 				break
-	_assert(bool(fw["gone"]) == true and int(fw["trees_left"]) == 0, "S14-80: 서쪽 숲 6그루 모두 벌목 -> 숲 소멸")
+	_assert(bool(fw["gone"]) == true and int(fw["trees_left"]) == 0, "S14-80: 서쪽 숲 12그루 모두 벌목 -> 숲 소멸")
 	_assert(saw_warn, "S14-80: 남은 소나무 2그루에서 '거의 벌목' 소멸 경고 배너")
-	_assert(main.is_camp_displaced(0) == true and main.get_forest_slow_mult_at(-900.0) == 1.0, "S14-80: 숲 소멸 결과 — 서쪽 캠프 소멸 + 완충 감속 소멸")
+	_assert(main.is_camp_displaced(0) == true and main.get_forest_slow_mult_at(fwx) == 1.0, "S14-80: 숲 소멸 결과 — 서쪽 캠프 소멸 + 완충 감속 소멸")
+	_assert(int(main.wood_stock) >= 12, "S14-80: 벌목 12그루로 목재 비축이 쌓임 (목재 %d)" % int(main.wood_stock))
 	_assert(main.banner_override_text.contains("캠프") or main.banner_override_text.contains("숲"), "S14-80: 숲 소멸 배너 안내")
 
 	# --- 11c. 동쪽 숲(보부상 숲) 벌목 -> 보부상 소멸 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.day = 1
 	main.king_coins = 20
 	main.units.clear()
@@ -1615,7 +1710,7 @@ func _init() -> void:
 	main.king_x = esign
 	main._spawn_unit(main.Job.BUILDER, esign)
 	var ped_warn := false
-	for cut_i in range(6):
+	for cut_i in range(12):
 		main.king_coins = 20
 		main.dropped_coins.clear()
 		main.drop_coin()
@@ -1631,23 +1726,28 @@ func _init() -> void:
 
 	# --- 11d. 탈것 기력: 기본 +2.5/초 vs 들풀 쉼터 +30/초 + 안내 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.mount_stamina = 0.0
 	main.king_x = 0.0
 	main.step_simulation(1.0)
 	var base_gain: float = float(main.mount_stamina)
 	main.mount_stamina = 0.0
-	main.king_x = -1480.0
+	var stam_x: float = float(main.stamina_spots[0]["x"])
+	main.king_x = stam_x
 	main.step_simulation(1.0)
 	var spot_gain: float = float(main.mount_stamina)
 	_assert(absf(base_gain - 2.5) < 0.4 and absf(spot_gain - 30.0) < 1.5, "S14-80: 탈것 기력 기본 +%.1f/초 vs 들풀 쉼터 +%.1f/초" % [base_gain, spot_gain])
 	main.king_x = 0.0
 	var sg80: String = str(main.get_stamina_guide_text())
 	_assert(sg80.contains("들풀") and sg80.contains("px") and main.stamina_spots.size() >= 3, "S14-80: 기력 안내 — 다음 회복 지점 거리/방향 + 약수터 포함")
-	main.king_x = -1480.0
+	main.king_x = stam_x
 	_assert(main.get_stamina_guide_text().contains("급속"), "S14-80: 회복 지점 안에서는 급속 회복 안내")
 
 	# --- 11e. 밤 성벽 밖 노출 위험 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.phase = main.Phase.NIGHT
 	main.phase_timer = 60.0
 	main.wave_spawn_queue = 0
@@ -1665,16 +1765,20 @@ func _init() -> void:
 
 	# --- 11f. 해질녘 귀환 안내 (가까운 이정표 거리/방향) ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.phase = main.Phase.DUSK_WARNING
 	main.phase_timer = 5.0
-	main.king_x = -1200.0
+	main.king_x = -2400.0
 	var rinfo: Dictionary = main.get_dusk_return_info()
-	_assert(str(rinfo["label"]) == "이정표" and absf(float(rinfo["x"]) - (-1550.0)) <= 1.0 and int(rinfo["dist"]) == 350, "S14-80: 해질녘 귀환 안내 — 가까운 이정표(-1550) 350px")
+	_assert(str(rinfo["label"]) == "이정표" and absf(float(rinfo["x"]) - (-2760.0)) <= 1.0 and int(rinfo["dist"]) == 360, "S14-80: 해질녘 귀환 안내 — 가까운 이정표(-2760) 360px")
 	main.king_x = 0.0
 	_assert(str(main.get_dusk_return_info()["label"]) == "본진", "S14-80: 해질녘 귀환 안내 — 본진")
 
 	# --- 11g. 목수 병목: 성벽 수리 1명 vs 2명 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.phase = main.Phase.DAY
 	main.day = 2
 	main.units.clear()
@@ -1695,6 +1799,8 @@ func _init() -> void:
 
 	# --- 11h. 사냥터 수용 감소 시 초과 야생동물 즉시 감소 ---
 	main.restart_game()
+	main.wood_stock = 40
+	main.has_quarry_tech = true
 	main.phase = main.Phase.DAY
 	var west_i := 0
 	var cap_before: int = int(main.get_hunting_ground_capacity(west_i))
@@ -1710,6 +1816,359 @@ func _init() -> void:
 			cnt_after += 1
 	_assert(cap_before == 2 and cnt_before == 2 and main.get_hunting_ground_capacity(west_i) == 1 and cnt_after == 1, "S14-80: 전초기지로 사냥터 수용 2->1, 초과 야생동물 1마리 즉시 감소")
 
+
+	# ======================================================================
+	# [Sprint 15] 맵 확장(-6500~+6500)+간격 200px · 자원 다원화(옥·목재·석재 기술) ·
+	#   유저/개발자 모드 · 도깨비가 성벽에 닿는 난이도 상향
+	# ======================================================================
+	# --- 15-1. 맵 확장 & 전체 POI 최소 간격 200px & 구역 ---
+	main.restart_game()
+	var w15: float = main.world_max_x - main.world_min_x
+	_assert(w15 >= 13000.0 and main.world_min_x <= -6500.0 and main.world_max_x >= 6500.0, "S15: 맵 폭 %.0fpx (-%.0f~+%.0f) — 기존 대비 2배 이상 확장" % [w15, absf(main.world_min_x), main.world_max_x])
+	_assert(absf(main.left_portal_x) >= 6000.0 and absf(main.right_portal_x) >= 6000.0 and main.walls[0]["x"] == -920.0, "S15: 귀문이 먼 구역(±6000px 밖)으로 이동, 중심 성벽 ±920")
+	var pts15: Array = main.get_layout_points()
+	pts15.sort_custom(func(a, b): return float(a["x"]) < float(b["x"]))
+	var min_gap15 := INF
+	var out_of_bounds := 0
+	for i15 in range(1, pts15.size()):
+		min_gap15 = minf(min_gap15, float(pts15[i15]["x"]) - float(pts15[i15 - 1]["x"]))
+	for pt15 in pts15:
+		if float(pt15["x"]) < main.world_min_x or float(pt15["x"]) > main.world_max_x:
+			out_of_bounds += 1
+	_assert(pts15.size() >= 50 and min_gap15 >= 200.0, "S15: 전체 건물·POI %d곳 최소 간격 %.0fpx (>=200 강제)" % [pts15.size(), min_gap15])
+	_assert(out_of_bounds == 0, "S15: 모든 POI가 월드 경계 안에 위치")
+	var secs15: Array = main.balance.get_value("sectors", "list", [])
+	var sec_names: Array = []
+	for sc15 in secs15:
+		sec_names.append(str(sc15["name"]))
+	_assert(secs15.size() == 7 and sec_names.has("중심 마을") and sec_names.has("서쪽 내곽") and sec_names.has("서쪽 외곽 숲") and sec_names.has("서쪽 먼 유적") and sec_names.has("동쪽 먼 유적"), "S15: 4단계 구역(중심 마을→내곽→외곽 숲→먼 유적·귀문, 좌우 7구역)")
+	# 구역 단계 해금 + 이동 제한
+	main.town_center["tier"] = 1
+	_assert(main.is_sector_unlocked_at(-2070.0) == false and main.is_sector_unlocked_at(2990.0) == false and main.is_sector_unlocked_at(0.0) == true, "S15: 본진 1단계 = 중심 마을만 열림 (내곽·저잣거리 잠김)")
+	var rng15_1: Vector2 = main.get_unlocked_x_range()
+	main.king_x = 2500.0
+	main.move_input_override = 1.0
+	for _i in range(20):
+		main.step_simulation(0.1)
+	main.move_input_override = 0.0
+	_assert(rng15_1.y > 2500.0 and main.king_x <= rng15_1.y - 39.0, "S15: 잠긴 구역 경계에서 세자 이동이 막힘 (x=%.0f, 경계 %.0f)" % [main.king_x, rng15_1.y])
+	main.town_center["tier"] = 2
+	_assert(main.is_sector_unlocked_at(-2070.0) == true and main.is_sector_unlocked_at(2990.0) == true and main.is_sector_unlocked_at(-4710.0) == false, "S15: 본진 2단계 = 내곽·외곽 숲 해금, 먼 유적은 잠김")
+	main.town_center["tier"] = 3
+	_assert(main.is_sector_unlocked_at(-4710.0) == true and main.is_sector_unlocked_at(6420.0) == true and is_equal_approx(main.get_unlocked_x_range().y, main.world_max_x), "S15: 본진 3단계 = 먼 유적·귀문까지 전 구역 해금")
+	# 먼 구역 POI 분산
+	_assert(main.jade_chests.size() == 6 and main.jade_chests[0]["x"] < -5000.0 and main.jade_chests[5]["x"] > 5000.0, "S15: 보석 상자 6곳이 먼 유적(좌 -5860~-5400 / 우 4830~5290)에 분산")
+	_assert(not main.quarry.is_empty() and main.quarry["x"] < -3500.0 and not main.hermit.is_empty() and main.hermit["x"] < -4500.0, "S15: 채석장(외곽 서쪽) · 은둔자 장수(먼 유적) 배치")
+	_assert(main.stone_statues.size() == 2 and main.stone_statues[0]["x"] < -3000.0 and main.stone_statues[1]["x"] > 4000.0, "S15: 석상 2곳(호위 -3450 / 풍요 4600) 배치")
+	_assert(float(main.companion_site["x"]) < -4500.0 and float(main._get_landmark("treasure")["x"]) > 6000.0 and main.signposts.size() == 3, "S15: 삽살개·보물·이정표(3곳) 먼 구역 배치")
+	_assert(float(main._get_mount_site_runtime("haetae")["x"]) < -4500.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) > 5000.0, "S15: 탈것 발견 지대(해태 -4940 / 청룡 5520) 먼 구역")
+
+	# --- 15-2. 옥(보석): 보석 상자 유한 획득·자동 저장·재획득 불가 ---
+	main.restart_game()
+	main.day = 1
+	main.king_coins = 5
+	main.king_jades = 0
+	main.vault_jades = 0
+	var jc0: Dictionary = main.jade_chests[0]
+	main.king_x = float(jc0["x"])
+	main.dropped_coins.clear()
+	main.drop_coin()
+	_assert(int(jc0["coins"]) == 1 and jc0["opened"] == false, "S15: 보석 상자 2엽전 중 1엽전 부분 투입")
+	main.drop_coin()
+	_assert(jc0["opened"] == true and main.get_total_jades() == int(jc0["jades"]) and main.autosave_events.has("open_" + str(jc0["id"])), "S15: 보석 상자 개방 → 옥 %d개 획득 + 자동 저장" % int(jc0["jades"]))
+	var jade_before15: int = main.get_total_jades()
+	main.king_coins = 5
+	main.dropped_coins.clear()
+	main.drop_coin()
+	main.step_simulation(0.1)
+	_assert(main.get_total_jades() == jade_before15, "S15: 개방한 보석 상자에서 재획득 불가 (유한)")
+	var jade_sum15 := 0
+	var jade_range_ok := true
+	for jc15 in main.jade_chests:
+		jade_sum15 += int(jc15["jades"])
+		if int(jc15["jades"]) < 2 or int(jc15["jades"]) > 4:
+			jade_range_ok = false
+	_assert(jade_range_ok and jade_sum15 == 21, "S15: 보석 상자 6곳 합계 옥 %d개 (각 2~4개, 유한 총량)" % jade_sum15)
+	# 주머니 자리가 모자라면 금고로
+	main.king_coins = 20
+	main.king_jades = 0
+	main.vault_jades = 0
+	main.grant_jades(4)
+	_assert(main.get_total_jades() == 4 and main.vault_jades >= 1, "S15: 주머니 자리 부족 시 옥은 금고로 (소지 %d · 금고 %d)" % [main.king_jades, main.vault_jades])
+
+	# --- 15-3. 피격 시 옥 드랍·회수 / 도깨비 탈취·처치 시 회수 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.king_x = 100.0
+	main.king_jades = 2
+	main.king_coins = 0
+	main.has_protection_talisman = false
+	main.king_invuln = 0.0
+	main.damage_king()
+	_assert(main.king_jades == 1 and main.dropped_jades.size() == 1, "S15: 피격 시 옥 1개를 바닥에 떨어뜨림")
+	for _i in range(18):
+		main.step_simulation(0.1)
+	_assert(main.king_jades == 2 and main.dropped_jades.is_empty(), "S15: 바닥에 떨어진 옥을 가까이 가면 회수")
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.king_x = 0.0
+	main.king_jades = 1
+	main.king_coins = 0
+	main.has_protection_talisman = false
+	main.king_invuln = 0.0
+	main.damage_king()
+	var jd_x: float = float(main.dropped_jades[0]["x"])
+	main.king_x = 300.0
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = jd_x - 4.0
+	main.step_simulation(0.1)
+	_assert(main.dropped_jades.is_empty() and bool(main.dokkaebis[0].get("carrying_jade", false)) and main.jade_stolen_total == 1, "S15: 밤에 도깨비가 떨어진 옥을 줏어 달아남 (탈취)")
+	main._apply_dokkaebi_damage(0, 999.0, "unit")
+	_assert(main.dropped_jades.size() == 1 and bool(main.dropped_jades[0].get("from_thief", false)), "S15: 옥을 빼앗은 도깨비를 잡으면 옥을 떨어뜨림")
+	main.king_x = float(main.dropped_jades[0]["x"])
+	for _i in range(20):
+		main.step_simulation(0.1)
+	_assert(main.king_jades == 1 and main.dropped_jades.is_empty() and main.jade_stolen_total == 0, "S15: 처치 후 떨어진 옥 회수 완료")
+
+	# --- 15-4. 옥 사용처: 탈것 · 은둔자 장수 · 석상 버프 ---
+	main.restart_game()
+	main.king_jades = 0
+	main.king_x = float(main._get_mount_site_runtime("haetae")["x"])
+	main.step_simulation(0.1)
+	_assert(main._pay_mount_site("haetae") == false and main.haetae_unlocked == false, "S15: 해태 봉헌은 옥이 없으면 불가")
+	main.king_jades = 3
+	var coins_before_m: int = main.king_coins
+	_assert(main._pay_mount_site("haetae") == true and main.haetae_unlocked == true and main.king_jades == 0 and main.king_coins == coins_before_m, "S15: 해태 해금은 옥 3개 소모 (엽전 아님)")
+	# 은둔자 장수: 옥 3개 → 궁장 각성(사거리 +80·공격력 x1.6)
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.wave_spawn_queue = 0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.king_x = 0.0
+	main.general["x"] = 0.0
+	main.general["state"] = main.GeneralState.FOLLOW_KING
+	main.general["attack_timer"] = 0.0
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = 300.0
+	main.dokkaebis[0]["hp"] = 30.0
+	main._update_general(0.05)
+	_assert(is_equal_approx(float(main.dokkaebis[0]["hp"]), 30.0), "S15: 각성 전 궁장은 300px 밖 도깨비를 못 쏨 (사거리 260)")
+	main.king_jades = 3
+	main.king_x = float(main.hermit["x"])
+	_assert(str(main._get_context_action().get("id", "")) == "hermit", "S15: 은둔자 앞에서 상황 버튼이 '은둔자 장수 청하기' 제안")
+	main._do_context_action()
+	_assert(main.hermit_unlocked == true and main.king_jades == 0, "S15: 은둔자 장수 영입 — 옥 3개 소모")
+	main.general["x"] = 0.0
+	main.king_x = 0.0
+	main.dokkaebis[0]["x"] = 300.0
+	main.general["attack_timer"] = 0.0
+	main._update_general(0.05)
+	_assert(float(main.dokkaebis[0]["hp"]) < 30.0, "S15: 장수 각성 — 사거리 340·공격력 1.6배로 300px 도깨비 타격 (%.1f)" % float(main.dokkaebis[0]["hp"]))
+	main.dokkaebis.clear()
+	# 석상 2곳: 호위(+15% 피해)·풍요(논 +1)
+	main.restart_game()
+	main.king_jades = 4
+	main.king_x = float(main.stone_statues[0]["x"])
+	_assert(str(main._get_context_action().get("id", "")) == "statue:0" and main._get_context_action()["enabled"] == true, "S15: 석상 앞 상황 버튼 봉헌 제안")
+	main._do_context_action()
+	_assert(main.statue_guard == true and main.king_jades == 2 and is_equal_approx(main.get_unit_damage_mult(), 1.15), "S15: 호위 석상 봉헌(옥 2) — 모든 유닛 피해 +15%")
+	main.king_x = float(main.stone_statues[1]["x"])
+	main._do_context_action()
+	_assert(main.statue_harvest == true and main.king_jades == 0, "S15: 풍요 석상 봉헌(옥 2) — 논 수확 +1엽전")
+	main.farm_plots[0]["built"] = true
+	main.units.clear()
+	main._spawn_unit(main.Job.FARMER, float(main.farm_plots[0]["x"]))
+	main.units[0]["work_timer"] = 0.05
+	var fc_before: int = main.total_farm_coins
+	main.step_simulation(0.1)
+	_assert(main.total_farm_coins == fc_before + 2, "S15: 풍요 석상 효과로 논 수확 +2엽전 (기본 1 + 석상 1)")
+	# 옥 총량 vs 전체 해금 비용
+	var jade_cost_sum15 := int(main.hermit["cost"]) + int(main.stone_statues[0]["cost"]) + int(main.stone_statues[1]["cost"]) + int(main._get_mount_site_runtime("haetae")["cost"]) + int(main._get_mount_site_runtime("cheongryong")["cost"])
+	_assert(jade_sum15 >= jade_cost_sum15 and jade_sum15 - jade_cost_sum15 == 7, "S15: 옥 총량 %d >= 전체 해금 비용 %d (여유 %d — 소프트락 없음)" % [jade_sum15, jade_cost_sum15, jade_sum15 - jade_cost_sum15])
+
+	# --- 15-5. 목재: 벌목 → 비축, 목조 건물 비용(엽전+목재), 트레이드오프 유지 ---
+	main.restart_game()
+	main.day = 1
+	main.wood_stock = 0
+	main.king_coins = 20
+	main.units.clear()
+	var f15: Dictionary = main.forests[0]
+	main.king_x = float(f15["sign_x"])
+	main._spawn_unit(main.Job.BUILDER, float(f15["sign_x"]))
+	main.drop_coin()
+	for _i in range(30):
+		main.step_simulation(0.1)
+	_assert(main.wood_stock == 1 and main.king_coins == 20 and main.wood_earned_total == 1, "S15: 벌목 1그루 → 목재 +1 비축 & 주문 엽전 1닢 회수 (비축 %d)" % main.wood_stock)
+	# 목재 없이 목책 시도 → 거부/환급
+	main.wood_stock = 0
+	main.king_coins = 10
+	main.king_x = float(main.walls[0]["x"])
+	main.dropped_coins.clear()
+	main.drop_coin()
+	_assert(int(main.walls[0]["tier"]) == 0 and main.king_coins == 10 and main.banner_override_text.contains("목재"), "S15: 목재 없이 목책 건설 거부 + 엽전 환급 + 목재 부족 안내")
+	main.wood_stock = 1
+	main.drop_coin()
+	_assert(int(main.walls[0]["tier"]) == 1 and main.wood_stock == 0 and int(main.walls[0]["coins"]) == 0, "S15: 목책(1엽전+목재1) 완성 → 목재 비축 소모")
+	# 목조 망루(3엽전+목재1)
+	main.king_coins = 10
+	main.wood_stock = 0
+	main.king_x = float(main.towers[0]["x"])
+	main.dropped_coins.clear()
+	main.drop_coin()
+	_assert(int(main.towers[0]["tier"]) == 0 and main.king_coins == 10, "S15: 목조 망루는 목재 1 필요 (없으면 거부)")
+	main.wood_stock = 1
+	for _i in range(3):
+		main.drop_coin()
+	_assert(int(main.towers[0]["tier"]) == 1 and main.wood_stock == 0, "S15: 목조 망루 Lv.1 완성 (3엽전+목재1)")
+	# 목재 총 수급 vs 총 소모
+	var wood_supply15 := 0
+	for f15b in main.forests:
+		wood_supply15 += int(f15b["trees"]) * int(main.balance.get_value("resources", "wood", {}).get("per_tree", 1))
+	var wc15: Dictionary = main.balance.data.get("costs_wood", {})
+	var wood_sink15: int = 2 * int(wc15.get("wall_tier_1", 0)) + 4 * int(wc15.get("tower_tier_1", 0)) + 2 * (int(wc15.get("fire_cart_tier_1", 0)) + int(wc15.get("fire_cart_tier_2", 0))) + int(wc15.get("town_tier_2", 0)) + int(wc15.get("town_tier_3", 0)) + 2 * int(wc15.get("outpost", 0))
+	_assert(wood_supply15 >= wood_sink15 and wood_supply15 == 24 and wood_sink15 == 23, "S15: 목재 총 수급 %d >= 전체 목조 소모 %d (필수 목조 경로 %d — 소프트락 없음)" % [wood_supply15, wood_sink15, 2 * int(wc15.get("wall_tier_1", 0)) + int(wc15.get("town_tier_2", 0))])
+
+	# --- 15-6. 석재: 비축 X, 채석장 엽전 개방 → 석벽·석탑 티어 해금 ---
+	main.restart_game()
+	main.has_quarry_tech = false
+	main.wood_stock = 10
+	main.town_center["tier"] = 2
+	main.walls[0]["tier"] = 1
+	main.walls[0]["max_hp"] = 30.0
+	main.walls[0]["hp"] = 30.0
+	main.walls[0]["coins"] = 0
+	main.king_coins = 20
+	main.king_x = float(main.walls[0]["x"])
+	main.dropped_coins.clear()
+	main.drop_coin()
+	_assert(int(main.walls[0]["tier"]) == 1 and main.king_coins == 20 and main.banner_override_text.contains("채석장"), "S15: 석재 기술 없이 석벽(Lv.2) 거부 — 채석장 안내 + 엽전 환급")
+	main.towers[0]["tier"] = 1
+	main.towers[0]["coins"] = 0
+	main.king_x = float(main.towers[0]["x"])
+	main.dropped_coins.clear()
+	main.drop_coin()
+	_assert(int(main.towers[0]["tier"]) == 1 and main.king_coins == 20 and main.banner_override_text.contains("채석장"), "S15: 석재 기술 없이 석탑 망루(Lv.2) 거부")
+	_assert(bool(main.balance.get_value("resources", "stone", {}).get("stock", true)) == false, "S15: 석재는 비축 자원이 아닌 기술 해금 (stock=false)")
+	# 채석장 개방(엽전 10)
+	main.king_x = float(main.quarry["x"])
+	_assert(main.get_nearby_guide_text().contains("채석장"), "S15: 채석장 근접 안내 표시")
+	main.dropped_coins.clear()
+	for _i in range(10):
+		main.drop_coin()
+	_assert(main.quarry["opened"] == true and main.has_quarry_tech == true and main.autosave_events.has("open_quarry"), "S15: 채석장 개방 (엽전 10) → 석재 기술 해금 + 자동 저장")
+	main.king_coins = 20
+	main.king_x = float(main.walls[0]["x"])
+	main.dropped_coins.clear()
+	for _i in range(3):
+		main.drop_coin()
+	_assert(int(main.walls[0]["tier"]) == 2 and is_equal_approx(float(main.walls[0]["max_hp"]), 70.0), "S15: 석재 기술 해금 후 석벽 Lv.2 건설 (3엽전, 목재 0)")
+	main.king_coins = 20
+	main.king_x = float(main.towers[0]["x"])
+	main.towers[0]["coins"] = 0
+	main.dropped_coins.clear()
+	for _i in range(4):
+		main.drop_coin()
+	_assert(int(main.towers[0]["tier"]) == 2 and int(main.towers[0]["coins"]) == 0, "S15: 석재 기술 해금 후 석탑 망루 Lv.2 건설 (4엽전)")
+
+	# --- 15-7. 유저 모드(기본) / 개발자 모드 전환 ---
+	main.restart_game()
+	main.debug_mode = false
+	main.dev_mode_from_url = false
+	_assert(main.debug_mode == false, "S15: 기본값은 유저 모드 (dev_mode=false)")
+	var hud_user15: String = main.get_hud_summary_text()
+	_assert(hud_user15.contains("엽전") and hud_user15.contains("옥") and hud_user15.contains("목재") and not hud_user15.contains("위협 x") and not hud_user15.contains("초)"), "S15: 유저 모드 HUD — 엽전·옥·목재만 표시, 타이머·위협 배수 숨김 (%s)" % hud_user15.substr(0, 28))
+	_assert(main.user_mode_text("[힌트 1/4] 적 뒤 x=-1234 (340px ◀) 디버그 안내") == "적 뒤", "S15: 유저 모드 문구 정리 — 힌트 번호·좌표·px·디버그 제거 ('%s')" % main.user_mode_text("[힌트 1/4] 적 뒤 x=-1234 (340px ◀) 디버그 안내"))
+	_assert(main.apply_debug_action("night") == false and main.phase == main.Phase.DAY, "S15: 유저 모드에서는 디버그 동작 차단")
+	_assert(main.toggle_debug_mode() == true and main.debug_mode == true, "S15: 개발자 모드 토글 ON (F1·`·버튼)")
+	var hud_dev15: String = main.get_hud_summary_text()
+	var dbg15: String = main._get_debug_status_text()
+	_assert(hud_dev15.contains("위협 x") and hud_dev15.contains("어보") and dbg15.contains("왕 x=") and dbg15.contains("웨이브 예정") and dbg15.contains("열린 범위"), "S15: 개발자 모드 — 좌표·웨이브·위협·디버그 상태 표시")
+	_assert(main.user_mode_text("[힌트 1/4] 적 뒤 x=-1234 (340px ◀)") == "[힌트 1/4] 적 뒤 x=-1234 (340px ◀)", "S15: 개발자 모드에서는 원문 유지")
+	_assert(main.apply_debug_action("quarry") == true and is_equal_approx(main.king_x, float(main.quarry["x"])), "S15: 개발자 모드 디버그 이동(채석장) 동작")
+	_assert(main.toggle_debug_mode() == false and main.debug_mode == false, "S15: 개발자 모드 토글 OFF → 유저 모드 복귀")
+
+	# --- 15-8. 난이도 상향: 웨이브·변종 빈도·성벽 도달 피해 ---
+	main.restart_game()
+	var vcfg15: Dictionary = main.balance.get_value("dokkaebi", "variants", {})
+	_assert(int(vcfg15["flyer"]["weight"]) >= 28 and int(vcfg15["brute"]["weight"]) >= 20 and int(vcfg15["thief"]["weight"]) >= 16, "S15: 변종 가중치 상향 (날도깨비 %d·거대 %d·어보도둑 %d)" % [int(vcfg15["flyer"]["weight"]), int(vcfg15["brute"]["weight"]), int(vcfg15["thief"]["weight"])])
+	_assert(main.get_wave_count_for_day(3) >= 8 and main.get_wave_count_for_day(5) >= 14 and is_equal_approx(float(main.balance.get_value("dokkaebi", "hp_per_day", 0.0)), 0.9), "S15: 웨이브 규모·체력 상향 (3일차 %d·5일차 %d마리, 일차 체력 +%.1f)" % [main.get_wave_count_for_day(3), main.get_wave_count_for_day(5), float(main.balance.get_value("dokkaebi", "hp_per_day", 0.0))])
+	main.day = 3
+	var plan15_3: Array = main._build_tonight_wave_plan(3)
+	var p15_3: Dictionary = {}
+	for e15 in plan15_3:
+		p15_3[str(e15["variant"])] = true
+	_assert(p15_3.has("flyer") and plan15_3.size() >= 8, "S15: 3일차 편성에 날도깨비 포함 (%d마리)" % plan15_3.size())
+	main.day = 4
+	var plan15_4: Array = main._build_tonight_wave_plan(4)
+	var p15_4: Dictionary = {}
+	for e15 in plan15_4:
+		p15_4[str(e15["variant"])] = true
+	_assert(p15_4.has("flyer") and p15_4.has("brute") and p15_4.has("thief"), "S15: 4일차 편성에 날도깨비·거대 도깨비·어보도둑 모두 포함")
+	main.day = 5
+	var plan15_5: Array = main._build_tonight_wave_plan(5)
+	var p5b15 := 0
+	var p5t15 := 0
+	for e15 in plan15_5:
+		if str(e15["variant"]) == "brute": p5b15 += 1
+		if str(e15["variant"]) == "thief": p5t15 += 1
+	_assert(p5b15 >= 2 and p5t15 >= 2 and p5t15 <= 3, "S15: 붉은 달 편성 거대 %d·어보도둑 %d (최대 3)" % [p5b15, p5t15])
+	# 도깨비가 먼 귀문에서 성벽까지 실제로 걸어와 성벽에 피해를 준다
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 80.0
+	main.wave_spawn_queue = 0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.king_x = 0.0
+	main.walls[1]["tier"] = 1
+	main.walls[1]["max_hp"] = 30.0
+	main.walls[1]["hp"] = 30.0
+	main.walls[1]["collapsed"] = false
+	main._spawn_dokkaebi(1, "normal")
+	var reach_steps := 0
+	for _i in range(600):
+		main.step_simulation(0.1)
+		reach_steps += 1
+		if float(main.walls[1]["hp"]) < 30.0:
+			break
+	_assert(float(main.walls[1]["hp"]) < 30.0 and reach_steps < 600, "S15: 동쪽 귀문(+6440)에서 출발한 도깨비가 %.1f초 만에 성벽(+920)에 도달해 피해 (성벽 HP %.0f/30)" % [float(reach_steps) * 0.1, float(main.walls[1]["hp"])])
+	main.dokkaebis.clear()
+	main.wave_spawn_queue = 0
+	main.phase = main.Phase.DAY
+
+	# --- 15-9. Sprint 15 세이브 라운드트립 + 구버전(v4) 호환 ---
+	main.restart_game()
+	main.day = 4
+	main.wood_stock = 7
+	main.has_quarry_tech = true
+	main.hermit_unlocked = true
+	main.statue_guard = true
+	main.jade_chests[0]["opened"] = true
+	main.jade_chests[0]["coins"] = 0
+	main.quarry["opened"] = true
+	main.king_jades = 2
+	main._autosave("s15_roundtrip")
+	main.wood_stock = 0
+	main.has_quarry_tech = false
+	main.hermit_unlocked = false
+	main.statue_guard = false
+	main.jade_chests[0]["opened"] = false
+	_assert(main.load_game() == true, "S15: load_game Sprint 15 세이브 복원")
+	_assert(main.wood_stock == 7 and main.has_quarry_tech == true and main.hermit_unlocked == true and main.statue_guard == true, "S15: 목재·석재 기술·은둔자·석상 상태 복원")
+	_assert(main.jade_chests[0]["opened"] == true and main.quarry["opened"] == true and main.king_jades == 2, "S15: 보석 상자·채석장 진행도·옥 복원")
+	var legacy4: Dictionary = main._serialize_state()
+	for k15 in ["wood_stock", "has_quarry_tech", "quarry", "hermit", "hermit_unlocked", "stone_statues", "statue_guard", "statue_harvest", "jade_chests"]:
+		legacy4.erase(k15)
+	legacy4["version"] = 4
+	var lf4 := FileAccess.open("user://save.json", FileAccess.WRITE)
+	lf4.store_string(JSON.stringify(legacy4))
+	lf4.close()
+	_assert(main.load_game() == true and main.wood_stock == 0 and main.has_quarry_tech == false and main.jade_chests.size() == 6, "S15: 구버전 v4 세이브 호환 — 새 필드는 안전 기본값")
 	main.queue_free()
 
 	if failures.is_empty():

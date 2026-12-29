@@ -436,10 +436,32 @@ var exposure_spawns := 0
 var exposure_warned := false
 var peddler_departed := false
 
+# --- Sprint 15: 자원 다원화(목재·옥·석재 기술) · 확장 맵 POI · 개발자 모드 ---
+var wood_stock := 0
+var wood_earned_total := 0
+var wood_spent_total := 0
+var has_quarry_tech := false
+var quarry: Dictionary = {}
+var hermit: Dictionary = {}
+var hermit_unlocked := false
+var stone_statues: Array[Dictionary] = []
+var statue_guard := false
+var statue_harvest := false
+var jade_chests: Array[Dictionary] = []
+var dropped_jades: Array[Dictionary] = []
+var jade_stolen_total := 0
+var jade_recovered_total := 0
+var dev_mode_from_url := false
+var btn_dev: Button
+var jade_label: Label
+var resource_label: Label
+var debug_label: Label
+
 
 func _ready() -> void:
 	balance = BalanceScript.load_from_file()
 	_apply_balance()
+	_init_dev_mode_from_url()
 	_init_world()
 	if is_headless_test:
 		game_started = true
@@ -668,6 +690,17 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	exposure_spawns = 0
 	exposure_warned = false
 	peddler_departed = false
+	# Sprint 15: 목재·옥·석재 기술·새 POI 상태 초기화
+	wood_stock = int(balance.get_value("resources", "wood", {}).get("start", 0)) if balance.get_value("resources", "wood", {}) is Dictionary else 0
+	wood_earned_total = 0
+	wood_spent_total = 0
+	has_quarry_tech = false
+	hermit_unlocked = false
+	statue_guard = false
+	statue_harvest = false
+	dropped_jades.clear()
+	jade_stolen_total = 0
+	jade_recovered_total = 0
 	# Sprint 14: 외곽 전초기지
 	outposts.clear()
 	var op_cfg: Array = balance.data.get("outposts", [])
@@ -773,6 +806,46 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	if sp_cfg is Array:
 		for sp in sp_cfg:
 			signposts.append({"id": str(sp.get("id", "")), "x": float(sp.get("x", 0.0)), "label": str(sp.get("label", "이정표"))})
+	# Sprint 15: 보석 상자(옥) · 채석장 · 은둔자 장수 · 석상
+	jade_chests.clear()
+	var jc_cfg: Array = balance.data.get("jade_chests", [])
+	if jc_cfg is Array:
+		for jc in jc_cfg:
+			jade_chests.append({
+				"id": str(jc.get("id", "")), "label": str(jc.get("label", "보석 상자")),
+				"x": float(jc.get("x", 0.0)), "jades": int(jc.get("jades", 3)),
+				"cost": int(jc.get("cost", balance.get_value("costs", "jade_chest", 2))),
+				"coins": 0, "opened": false,
+			})
+	quarry = {}
+	var q_cfg: Dictionary = balance.data.get("quarry", {})
+	if q_cfg is Dictionary and not (q_cfg as Dictionary).is_empty():
+		quarry = {
+			"id": str(q_cfg.get("id", "quarry")), "label": str(q_cfg.get("label", "채석장")),
+			"x": float(q_cfg.get("x", 0.0)), "cost": int(q_cfg.get("cost", 10)),
+			"coins": 0, "opened": false,
+		}
+	hermit = {}
+	var h_cfg: Dictionary = balance.data.get("hermit", {})
+	if h_cfg is Dictionary and not (h_cfg as Dictionary).is_empty():
+		hermit = {
+			"id": str(h_cfg.get("id", "hermit")), "label": str(h_cfg.get("label", "은둔자 장수")),
+			"x": float(h_cfg.get("x", 0.0)), "cost": int(h_cfg.get("cost", balance.get_value("costs", "hermit_general", 3))),
+			"general_damage_mult": float(h_cfg.get("general_damage_mult", 1.6)),
+			"general_range_bonus": float(h_cfg.get("general_range_bonus", 80.0)),
+			"opened": false,
+		}
+	stone_statues.clear()
+	var st_cfg: Array = balance.data.get("stone_statues", [])
+	if st_cfg is Array:
+		for st0 in st_cfg:
+			stone_statues.append({
+				"id": str(st0.get("id", "")), "label": str(st0.get("label", "석상")),
+				"x": float(st0.get("x", 0.0)), "cost": int(st0.get("cost", 2)),
+				"buff": str(st0.get("buff", "")), "mult": float(st0.get("mult", 1.0)),
+				"bonus": int(st0.get("bonus", 0)), "desc": str(st0.get("desc", "")),
+				"opened": false,
+			})
 	if keep_voyage_progress:
 		shipyard["stage"] = kept_ship_stage
 		shipyard["coins"] = kept_ship_coins
@@ -866,6 +939,170 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	_hide_overlays()
 
 
+# =========================================================
+# Sprint 15: 자원(목재·옥·석재 기술) · 개발자/유저 모드 · 레이아웃 점검 helpers
+# =========================================================
+func get_wood_cost(key: String) -> int:
+	var d: Variant = balance.data.get("costs_wood", {})
+	if d is Dictionary:
+		return int((d as Dictionary).get(key, 0))
+	return 0
+
+
+func can_pay_wood(key: String) -> bool:
+	return wood_stock >= get_wood_cost(key)
+
+
+func pay_wood(key: String) -> bool:
+	var w := get_wood_cost(key)
+	if wood_stock < w:
+		return false
+	wood_stock -= w
+	wood_spent_total += w
+	return true
+
+
+func offer_wood(key: String) -> bool:
+	# 엽전을 받기 전에 목재 비축을 확인한다 (부족 시 엽전 환급 안내용)
+	var w := get_wood_cost(key)
+	if wood_stock < w:
+		king_coins = mini(king_max_coins, king_coins + 1)
+		add_banner("목재가 부족합니다 (필요 목재 %d · 비축 %d) — 숲 팻말에서 벌목을 지시하세요" % [w, wood_stock], 2.8)
+		return false
+	return true
+
+
+func get_total_jades() -> int:
+	return king_jades + vault_jades
+
+
+func spend_jades(amount: int) -> bool:
+	if amount <= 0:
+		return true
+	if get_total_jades() < amount:
+		return false
+	var from_pouch := mini(king_jades, amount)
+	king_jades -= from_pouch
+	var remain := amount - from_pouch
+	if remain > 0:
+		vault_jades = maxi(0, vault_jades - remain)
+	return true
+
+
+func grant_jades(amount: int) -> int:
+	# 보석 상자 보상: 주머니에 먼저, 자리가 모자라면 금고로
+	var js := maxi(1, int(balance.get_value("pouch", "jade_slots", 3)))
+	var fit := mini(amount, get_pouch_free() / js)
+	king_jades += fit
+	vault_jades += amount - fit
+	return amount
+
+
+func get_unlocked_x_range() -> Vector2:
+	# 본진 단계에 따라 열린 구역 범위 (중심 → 내곽/외곽 → 먼 유적·귀문)
+	var lo := world_min_x
+	var hi := world_max_x
+	var secs: Array = balance.get_value("sectors", "list", [])
+	for sc in secs:
+		if get_town_tier() < int(sc.get("unlock_town_tier", 1)):
+			var xmn := float(sc.get("x_min", 0.0))
+			var xmx := float(sc.get("x_max", 0.0))
+			if xmx <= 0.0:
+				lo = maxf(lo, xmx)
+			elif xmn >= 0.0:
+				hi = minf(hi, xmn)
+	return Vector2(lo, hi)
+
+
+func get_layout_points() -> Array[Dictionary]:
+	# 건물 · 상호작용 지점 전수 목록 (간격 검사용). 같은 자리에 결합된 약수터(랜드마크+쉼터)는 하나로 센다.
+	var pts: Array[Dictionary] = []
+	var seen_x: Dictionary = {}
+	var add_pt := func(pname: String, px: float, kind: String = "poi") -> void:
+		var key := int(round(px))
+		if seen_x.has(key):
+			var idx := int(seen_x[key])
+			pts[idx]["name"] = str(pts[idx]["name"]) + " + " + pname
+			return
+		seen_x[key] = pts.size()
+		pts.append({"name": pname, "x": px, "kind": kind})
+	add_pt.call("본진", float(town_center.get("x", 0.0)), "building")
+	add_pt.call("호조 금고", vault_x, "building")
+	add_pt.call("탈것 마구간", mount_stable_x, "building")
+	for w0 in walls:
+		add_pt.call(str(w0["id"]), float(w0["x"]), "wall")
+	for t0 in towers:
+		add_pt.call(str(t0["id"]), float(t0["x"]), "tower")
+	for sh0 in shops:
+		add_pt.call(str(sh0["id"]), float(sh0["x"]), "shop")
+	for i0 in range(farm_plots.size()):
+		add_pt.call("farm_%d" % i0, float(farm_plots[i0]["x"]), "farm")
+	for i0 in range(fire_carts.size()):
+		add_pt.call(str(fire_carts[i0]["id"]), float(fire_carts[i0]["x"]), "fire_cart")
+	add_pt.call("고목", float(hidden_tree.get("x", 0.0)), "poi")
+	add_pt.call("성황당", float(hidden_shrine.get("x", 0.0)), "poi")
+	add_pt.call("주사위", float(dice_board.get("x", 0.0)), "poi")
+	add_pt.call("보부상", float(peddler.get("x", 0.0)), "poi")
+	add_pt.call("조선소", float(shipyard.get("x", 0.0)), "poi")
+	for ms0 in _mount_sites_runtime:
+		add_pt.call("탈것_" + str(ms0["id"]), float(ms0["x"]), "poi")
+	for sp0 in signposts:
+		add_pt.call(str(sp0["id"]), float(sp0["x"]), "poi")
+	for lm0 in landmarks:
+		add_pt.call("랜드마크_" + str(lm0["id"]), float(lm0["x"]), "poi")
+	for op0 in outposts:
+		add_pt.call(str(op0["id"]), float(op0["x"]), "poi")
+	if not companion_site.is_empty():
+		add_pt.call("삽살개", float(companion_site["x"]), "poi")
+	for jc0 in jade_chests:
+		add_pt.call("보석상자_" + str(jc0["id"]), float(jc0["x"]), "poi")
+	if not quarry.is_empty():
+		add_pt.call("채석장", float(quarry["x"]), "poi")
+	if not hermit.is_empty():
+		add_pt.call("은둔자", float(hermit["x"]), "poi")
+	for st1 in stone_statues:
+		add_pt.call(str(st1["label"]), float(st1["x"]), "poi")
+	for f0 in forests:
+		add_pt.call(str(f0["label"]) + " 중심", float(f0["x"]), "forest")
+		add_pt.call(str(f0["label"]) + " 팻말", float(f0.get("sign_x", f0["x"])), "poi")
+	for hg0 in hunting_grounds:
+		add_pt.call(str(hg0["name"]) + " 캠프", float(hg0["camp_x"]), "poi")
+	for sp1 in stamina_spots:
+		add_pt.call(str(sp1["label"]), float(sp1["x"]), "poi")
+	for p0 in portals:
+		add_pt.call(str(p0["id"]), float(p0["x"]), "portal")
+	return pts
+
+
+func _init_dev_mode_from_url() -> void:
+	# ?dev=1 로 개발자 모드 시작 (웹 빌드)
+	if OS.has_feature("web"):
+		var v := str(JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('dev') || ''", true))
+		if v == "1" or v == "true":
+			dev_mode_from_url = true
+			debug_mode = true
+
+
+func user_mode_text(t: String) -> String:
+	# 유저 모드: 좌표(px, x=)·힌트 번호·디버그 안내 문구를 숨긴다
+	if debug_mode or t == "":
+		return t
+	var rx := RegEx.new()
+	rx.compile("\\[힌트 \\d+/\\d+\\] ")
+	var out := rx.sub(t, "", true)
+	rx.compile("\\s*\\([^)]*px[^)]*\\)")
+	out = rx.sub(out, "", true)
+	rx.compile("\\s*\\d+px\\s*[◀▶]?")
+	out = rx.sub(out, "", true)
+	rx.compile("\\s*x ?= ?-?\\d+(\\.\\d+)?")
+	out = rx.sub(out, "", true)
+	rx.compile("\\s*디버그[^·\\n]*")
+	out = rx.sub(out, "", true)
+	rx.compile("\\s{2,}")
+	out = rx.sub(out, " ", true)
+	return out.strip_edges()
+
+
 func _create_yeopjeon_icon_texture() -> ImageTexture:
 	# 24x24 pixel-art brass yeopjeon with a square hole in the center
 	var img := Image.create(24, 24, false, Image.FORMAT_RGBA8)
@@ -887,6 +1124,27 @@ func _create_yeopjeon_icon_texture() -> ImageTexture:
 					img.set_pixel(x, y, Color(1.0, 0.88, 0.35)) # highlight
 				else:
 					img.set_pixel(x, y, Color(0.88, 0.68, 0.18)) # brass body
+	return ImageTexture.create_from_image(img)
+
+
+func _create_jade_icon_texture() -> ImageTexture:
+	# 24x24 pixel-art jade gem (옥)
+	var img := Image.create(24, 24, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in range(24):
+		for x in range(24):
+			var dx := absf(float(x) - 11.5)
+			var dy := absf(float(y) - 11.5)
+			var d := dx + dy * 0.9
+			if d <= 10.5:
+				if d > 8.8:
+					img.set_pixel(x, y, Color(0.10, 0.42, 0.32))
+				elif x < 12 and y < 12:
+					img.set_pixel(x, y, Color(0.72, 1.0, 0.86))
+				elif d < 4.5:
+					img.set_pixel(x, y, Color(0.42, 0.92, 0.68))
+				else:
+					img.set_pixel(x, y, Color(0.20, 0.74, 0.52))
 	return ImageTexture.create_from_image(img)
 
 
@@ -951,7 +1209,7 @@ func _setup_camera_and_hud() -> void:
 	coin_bg.offset_left = -210
 	coin_bg.offset_right = -16
 	coin_bg.offset_top = 12
-	coin_bg.offset_bottom = 86
+	coin_bg.offset_bottom = 122
 	var csb := StyleBoxFlat.new()
 	csb.bg_color = Color(0.10, 0.09, 0.06, 0.85)
 	csb.border_width_left = 2
@@ -982,12 +1240,62 @@ func _setup_camera_and_hud() -> void:
 	coin_bg.add_child(coin_count_label)
 
 	pouch_bar = ProgressBar.new()
-	pouch_bar.position = Vector2(14, 48)
-	pouch_bar.size = Vector2(166, 16)
+	pouch_bar.position = Vector2(14, 94)
+	pouch_bar.size = Vector2(166, 14)
 	pouch_bar.min_value = 0
 	pouch_bar.max_value = king_max_coins
 	pouch_bar.show_percentage = false
 	coin_bg.add_child(pouch_bar)
+
+	# --- Sprint 15: 옥(보석)을 엽전과 따로 명확히 표시 ---
+	var jade_icon := TextureRect.new()
+	jade_icon.texture = _create_jade_icon_texture()
+	jade_icon.position = Vector2(14, 52)
+	jade_icon.size = Vector2(26, 26)
+	jade_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	jade_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coin_bg.add_child(jade_icon)
+
+	jade_label = Label.new()
+	jade_label.position = Vector2(48, 48)
+	jade_label.size = Vector2(150, 32)
+	jade_label.add_theme_font_override("font", KOREAN_FONT)
+	jade_label.add_theme_font_size_override("font_size", 22)
+	jade_label.add_theme_color_override("font_color", Color(0.56, 0.96, 0.78))
+	jade_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coin_bg.add_child(jade_label)
+
+	# --- Sprint 15: 목재 비축 · 석재 기술 패널 ---
+	var res_bg := Panel.new()
+	res_bg.anchor_left = 1.0
+	res_bg.anchor_right = 1.0
+	res_bg.offset_left = -210
+	res_bg.offset_right = -16
+	res_bg.offset_top = 126
+	res_bg.offset_bottom = 162
+	var rsb := StyleBoxFlat.new()
+	rsb.bg_color = Color(0.08, 0.10, 0.07, 0.85)
+	rsb.border_width_left = 2
+	rsb.border_width_right = 2
+	rsb.border_width_top = 2
+	rsb.border_width_bottom = 2
+	rsb.border_color = Color(0.72, 0.58, 0.36)
+	rsb.corner_radius_top_left = 10
+	rsb.corner_radius_top_right = 10
+	rsb.corner_radius_bottom_left = 10
+	rsb.corner_radius_bottom_right = 10
+	res_bg.add_theme_stylebox_override("panel", rsb)
+	res_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(res_bg)
+
+	resource_label = Label.new()
+	resource_label.position = Vector2(12, 4)
+	resource_label.size = Vector2(186, 26)
+	resource_label.add_theme_font_override("font", KOREAN_FONT)
+	resource_label.add_theme_font_size_override("font_size", 16)
+	resource_label.add_theme_color_override("font_color", Color(0.94, 0.84, 0.62))
+	resource_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	res_bg.add_child(resource_label)
 
 	# Large thumb-friendly Yeopjeon drop button at BOTTOM-RIGHT (supports HOLD to drop one-by-one)
 	btn_drop = Button.new()
@@ -1038,8 +1346,8 @@ func _setup_camera_and_hud() -> void:
 	btn_mute.anchor_right = 1.0
 	btn_mute.offset_left = -210.0
 	btn_mute.offset_right = -16.0
-	btn_mute.offset_top = 92.0
-	btn_mute.offset_bottom = 128.0
+	btn_mute.offset_top = 168.0
+	btn_mute.offset_bottom = 204.0
 	_style_hud_small_button(btn_mute)
 	btn_mute.pressed.connect(func() -> void:
 		unlock_audio()
@@ -1052,8 +1360,8 @@ func _setup_camera_and_hud() -> void:
 	btn_volume.anchor_right = 1.0
 	btn_volume.offset_left = -210.0
 	btn_volume.offset_right = -16.0
-	btn_volume.offset_top = 132.0
-	btn_volume.offset_bottom = 168.0
+	btn_volume.offset_top = 208.0
+	btn_volume.offset_bottom = 244.0
 	_style_hud_small_button(btn_volume)
 	btn_volume.pressed.connect(func() -> void:
 		unlock_audio()
@@ -1067,8 +1375,8 @@ func _setup_camera_and_hud() -> void:
 	btn_worldmap.anchor_right = 1.0
 	btn_worldmap.offset_left = -210.0
 	btn_worldmap.offset_right = -16.0
-	btn_worldmap.offset_top = 172.0
-	btn_worldmap.offset_bottom = 208.0
+	btn_worldmap.offset_top = 248.0
+	btn_worldmap.offset_bottom = 284.0
 	btn_worldmap.text = "월드맵 (M)"
 	_style_hud_small_button(btn_worldmap)
 	btn_worldmap.add_theme_color_override("font_color", Color(0.98, 0.90, 0.62))
@@ -1077,6 +1385,36 @@ func _setup_camera_and_hud() -> void:
 		toggle_world_map()
 	)
 	hud_layer.add_child(btn_worldmap)
+
+	# --- Sprint 15: 개발자/유저 모드 전환 버튼 (F1 · ` · ?dev=1) ---
+	btn_dev = Button.new()
+	btn_dev.anchor_left = 1.0
+	btn_dev.anchor_right = 1.0
+	btn_dev.offset_left = -210.0
+	btn_dev.offset_right = -16.0
+	btn_dev.offset_top = 288.0
+	btn_dev.offset_bottom = 324.0
+	btn_dev.text = "개발자 모드: 끔 (F1)"
+	_style_hud_small_button(btn_dev)
+	btn_dev.add_theme_color_override("font_color", Color(0.72, 0.88, 0.98))
+	btn_dev.pressed.connect(func() -> void:
+		toggle_debug_mode()
+	)
+	hud_layer.add_child(btn_dev)
+
+	# --- Sprint 15: 개발자 모드 전용 정보 패널 (좌표·웨이브·디버그 상태) ---
+	debug_label = Label.new()
+	debug_label.position = Vector2(16, 214)
+	debug_label.size = Vector2(360, 320)
+	debug_label.add_theme_font_override("font", KOREAN_FONT)
+	debug_label.add_theme_font_size_override("font_size", 13)
+	debug_label.add_theme_color_override("font_color", Color(0.68, 0.94, 1.0))
+	debug_label.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.08, 0.95))
+	debug_label.add_theme_constant_override("outline_size", 3)
+	debug_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	debug_label.visible = false
+	debug_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(debug_label)
 
 	# --- Sprint 13: 탐험 진행도 (top-left, under HUD backdrop) ---
 	explore_label = Label.new()
@@ -1235,7 +1573,15 @@ func _get_context_action() -> Dictionary:
 	if not near_site.is_empty() and not _is_mount_unlocked(str(near_site["id"])):
 		var sid := str(near_site["id"])
 		var rem := _get_mount_site_remaining(sid)
-		return {"id": "mount_site", "label": "%s 봉헌 (%d엽전)" % [str(near_site["label"]), rem], "enabled": _can_pay_mount_site(sid)}
+		return {"id": "mount_site", "label": "%s 봉헌 (옥 %d)" % [str(near_site["label"]), rem], "enabled": _can_pay_mount_site(sid)}
+	if not hermit.is_empty() and not hermit_unlocked and absf(king_x - float(hermit["x"])) <= 95.0:
+		var hcost := int(hermit.get("cost", 3))
+		return {"id": "hermit", "label": "은둔자 장수 청하기 (옥 %d)" % hcost, "enabled": get_total_jades() >= hcost}
+	for st_i in range(stone_statues.size()):
+		var stq: Dictionary = stone_statues[st_i]
+		if not bool(stq.get("opened", false)) and absf(king_x - float(stq["x"])) <= 95.0:
+			var scost := int(stq.get("cost", 2))
+			return {"id": "statue:%d" % st_i, "label": "%s 봉헌 (옥 %d)" % [str(stq["label"]), scost], "enabled": get_total_jades() >= scost}
 	if absf(king_x - mount_stable_x) <= 90.0:
 		var nm := _next_mount_id()
 		if nm != current_mount:
@@ -1287,10 +1633,16 @@ func _do_context_action() -> void:
 			var ns := _get_near_mount_site(100.0)
 			if not ns.is_empty():
 				_pay_mount_site(str(ns["id"]))
+		"hermit":
+			recruit_hermit()
 		"signpost":
 			use_signpost_return()
 		"fire_master":
 			recruit_fire_master()
+		_:
+			var aid := str(act.get("id", ""))
+			if aid.begins_with("statue:"):
+				pray_statue(int(aid.substr(7)))
 
 
 func _do_promote_officer() -> void:
@@ -1348,7 +1700,7 @@ func _process(delta: float) -> void:
 func _is_point_on_drop_button(screen_pos: Vector2) -> bool:
 	if btn_drop != null and btn_drop.visible and btn_drop.get_global_rect().has_point(screen_pos):
 		return true
-	for b in [btn_mute, btn_volume, btn_action, btn_promote, btn_squad, btn_special, btn_worldmap]:
+	for b in [btn_mute, btn_volume, btn_action, btn_promote, btn_squad, btn_special, btn_worldmap, btn_dev]:
 		if b != null and b.visible and b.get_global_rect().has_point(screen_pos):
 			return true
 	return false
@@ -1387,7 +1739,7 @@ func _get_king_screen_x() -> float:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_F9:
+		if event.keycode in [KEY_F1, KEY_QUOTELEFT, KEY_F9]:
 			toggle_debug_mode()
 			return
 		if game_started and debug_mode and _handle_debug_key(event.keycode):
@@ -1484,7 +1836,21 @@ func step_simulation(delta: float) -> void:
 		move_hold_time += delta
 		var gal_t := clampf(move_hold_time / maxf(0.05, gallop_ramp_sec), 0.0, 1.0)
 		var spd_mult := lerpf(1.0, gallop_mult, gal_t)
-		king_x = clampf(king_x + axis * king_speed * spd_mult * delta, world_min_x + 40.0, world_max_x - 40.0)
+		var urange := get_unlocked_x_range()
+		var lo := maxf(world_min_x + 40.0, urange.x + 40.0)
+		var hi := minf(world_max_x - 40.0, urange.y - 40.0)
+		var nx := king_x + axis * king_speed * spd_mult * delta
+		var nclamped := nx
+		if king_x >= lo and king_x <= hi:
+			nclamped = clampf(nx, lo, hi)
+		else:
+			# 텔레포트된 경우(테스트·디버그)에는 잠긴 구역 밖에서도 자유 이동
+			nclamped = clampf(nx, world_min_x + 40.0, world_max_x - 40.0)
+		if absf(nclamped - nx) > 0.01 and king_moving:
+			# 잠긴 구역 앞에서 막힘 — 안내 (스팸 방지)
+			if banner_override_timer <= 0.0:
+				add_banner("아직 이 너머로는 갈 수 없습니다 — 본진을 키워 구역을 여세요", 2.2)
+		king_x = nclamped
 		ride_cycle += delta * king_speed * spd_mult * 0.055
 	else:
 		move_hold_time = 0.0
@@ -1554,8 +1920,9 @@ func step_simulation(delta: float) -> void:
 		else:
 			exposure_warned = false
 
-	# 4. Dropped yeopjeon
+	# 4. Dropped yeopjeon & dropped jade (Sprint 15)
 	_update_dropped_coins(delta)
+	_update_dropped_jades(delta)
 
 	# 5. Wildlife wander & respawn during daytime
 	_update_wildlife(delta)
@@ -1754,21 +2121,28 @@ func upgrade_town_center() -> bool:
 
 func _town_unlock_text(t: int) -> String:
 	if t == 2:
-		return "석벽 Lv.3 · 망루 강화 · 화차 해금"
+		return "석벽 Lv.3 · 석탑 망루 · 화차 해금 · 내곽/외곽 구역 해금"
+	if t == 3:
+		return "신기전 해금 · 먼 유적·귀문 구역 해금"
+	return ""
 	if t == 3:
 		return "신기전 해금"
 	return ""
 
 
 func can_upgrade_wall_to(target_tier: int) -> bool:
+	# Sprint 15: Lv.2/Lv.3 석벽은 채석장 석재 기술이 필요, Lv.3은 본진 2단계도 필요
 	if target_tier == 3:
-		return get_town_tier() >= int(balance.get_value("town_center", "unlock_town_tier_for_wall_tier_3", 2))
-	return target_tier >= 1 and target_tier <= 3
+		return has_quarry_tech and get_town_tier() >= int(balance.get_value("town_center", "unlock_town_tier_for_wall_tier_3", 2))
+	if target_tier == 2:
+		return has_quarry_tech
+	return target_tier == 1
 
 
 func can_upgrade_tower_to(target_tier: int) -> bool:
+	# Sprint 15: 석탑 망루 Lv.2는 본진 2단계 + 채석장 석재 기술
 	if target_tier == 2:
-		return get_town_tier() >= int(balance.get_value("town_center", "unlock_town_tier_for_tower_tier_2", 2))
+		return has_quarry_tech and get_town_tier() >= int(balance.get_value("town_center", "unlock_town_tier_for_tower_tier_2", 2))
 	return target_tier == 1
 
 
@@ -2236,6 +2610,16 @@ func get_forest_guide_text(idx: int) -> String:
 
 
 func _on_forest_tree_cut(f: Dictionary) -> void:
+	# Sprint 15: 벌목하면 목재가 마을 비축으로 쌓이고, 주문 엽전 1닢이 돌아온다
+	var wood_cfg: Dictionary = balance.get_value("resources", "wood", {}) if balance.get_value("resources", "wood", {}) is Dictionary else {}
+	var per_tree := int(wood_cfg.get("per_tree", 1))
+	wood_stock += per_tree
+	wood_earned_total += per_tree
+	var refund := int(wood_cfg.get("coin_refund_per_tree", 1))
+	if refund > 0:
+		var added_c := add_yeopjeon(refund)
+		if refund - added_c > 0:
+			vault_coins += refund - added_c
 	var tl := int(f.get("trees_left", 0))
 	if tl <= 0:
 		f["gone"] = true
@@ -2256,7 +2640,7 @@ func _on_forest_tree_cut(f: Dictionary) -> void:
 		add_banner("⚠ %s가 거의 벌목되었습니다! 모두 베면 완충이 사라지고 %s도 떠납니다" % [str(f["label"]), str(f.get("near_label", ""))], 4.0)
 		play_sfx("alert")
 	else:
-		add_banner("벌목 완료 — %s 소나무 %d그루 남음" % [str(f["label"]), tl], 2.2)
+		add_banner("벌목 완료 — 목재 +%d (비축 %d) · %s 소나무 %d그루 남음" % [per_tree, wood_stock, str(f["label"]), tl], 2.2)
 
 
 func _get_near_stamina_spot() -> int:
@@ -2362,6 +2746,8 @@ func get_unit_damage_mult() -> float:
 	var m := 1.0
 	if shrine_blessing:
 		m *= float(balance.get_value("hidden_shrine", "permanent_damage_mult", 1.1))
+	if statue_guard:
+		m *= 1.15
 	return m
 
 
@@ -2468,6 +2854,10 @@ func get_exploration_summary_text() -> String:
 		f_notes.append("%s %d그루%s" % [str(f["label"]).substr(0, 3), int(f.get("trees_left", 0)), "(사라짐)" if bool(f.get("gone", false)) else ""])
 	if not f_notes.is_empty():
 		line3 += "\n숲 완충: " + " · ".join(PackedStringArray(f_notes))
+	line3 += "\n목재 비축 %d (벌목 +%d · 사용 %d) · 석재 기술 %s · 보석 상자 %d/%d 개방" % [
+		wood_stock, wood_earned_total, wood_spent_total, "해금" if has_quarry_tech else "미해금",
+		_opened_chests_count(), jade_chests.size(),
+	]
 	return "탐험 · 배 수리 %d/%d · 폐허 %s\n%s" % [
 		int(shipyard.get("stage", 0)), stages.size(),
 		"완료" if _is_landmark_opened("ruins") else "미발견", line3,
@@ -2660,7 +3050,7 @@ func _check_mount_discoveries() -> void:
 			continue
 		if absf(king_x - float(ms["x"])) <= float(ms.get("discover_radius", 105.0)):
 			_set_mount_discovered(mid, true)
-			add_banner("%s 발견! 엽전 %d닢을 바치면 %s 탑승 가능" % [str(ms["label"]), int(ms["cost"]), _mount_label(mid)], 3.5)
+			add_banner("%s 발견! 옥 %d개를 바치면 %s 탑승 가능 (좌하단 [봉헌] 버튼)" % [str(ms["label"]), int(ms["cost"]), _mount_label(mid)], 3.5)
 			play_sfx("gong_dawn")
 			_spawn_particles("spark", float(ms["x"]), 16)
 			_autosave("discover_%s" % mid)
@@ -2714,10 +3104,11 @@ func _try_bribe_with_coin(cx: float, coin: Dictionary) -> bool:
 
 
 func _get_mount_site_remaining(mount_id: String) -> int:
+	# Sprint 15: 탈것 해금 비용은 옥(jade)이다
 	var ms := _get_mount_site_runtime(mount_id)
 	if ms.is_empty():
 		return 0
-	return maxi(0, int(ms.get("cost", 0)) - int(ms.get("coins", 0)))
+	return maxi(0, int(ms.get("cost", 0)))
 
 
 func _can_pay_mount_site(mount_id: String) -> bool:
@@ -2728,7 +3119,7 @@ func _can_pay_mount_site(mount_id: String) -> bool:
 		return false
 	if get_town_tier() < int(ms.get("required_town_tier", 0)):
 		return false
-	return king_coins >= _get_mount_site_remaining(mount_id)
+	return get_total_jades() >= _get_mount_site_remaining(mount_id)
 
 
 func _unlock_mount(mount_id: String) -> void:
@@ -2749,10 +3140,49 @@ func _pay_mount_site(mount_id: String) -> bool:
 	if not _can_pay_mount_site(mount_id):
 		return false
 	var rem := _get_mount_site_remaining(mount_id)
-	king_coins -= rem
+	if not spend_jades(rem):
+		return false
 	var ms := _get_mount_site_runtime(mount_id)
 	ms["coins"] = int(ms.get("cost", 0))
 	_unlock_mount(mount_id)
+	return true
+
+
+func recruit_hermit() -> bool:
+	# 은둔자 장수: 옥을 바치면 궁장이 '장수'로 각성
+	if hermit.is_empty() or hermit_unlocked:
+		return false
+	var cost := int(hermit.get("cost", 3))
+	if not spend_jades(cost):
+		return false
+	hermit_unlocked = true
+	hermit["opened"] = true
+	add_banner("은둔자 장수가 합류했습니다! 궁장이 장수로 각성 — 공격력 x%.1f · 사거리 +%.0f" % [float(hermit.get("general_damage_mult", 1.6)), float(hermit.get("general_range_bonus", 80.0))], 4.0)
+	_spawn_particles("spark", float(hermit.get("x", king_x)), 18)
+	play_sfx("win")
+	_autosave("recruit_hermit")
+	return true
+
+
+func pray_statue(idx: int) -> bool:
+	# 석상 버프: 옥을 바치면 영구 효과
+	if idx < 0 or idx >= stone_statues.size():
+		return false
+	var st: Dictionary = stone_statues[idx]
+	if bool(st.get("opened", false)):
+		return false
+	var cost := int(st.get("cost", 2))
+	if not spend_jades(cost):
+		return false
+	st["opened"] = true
+	if str(st.get("buff", "")) == "unit_damage":
+		statue_guard = true
+	elif str(st.get("buff", "")) == "farm_income":
+		statue_harvest = true
+	add_banner("%s 봉헌 완료! %s" % [str(st["label"]), str(st.get("desc", ""))], 3.5)
+	_spawn_particles("spark", float(st.get("x", king_x)), 16)
+	play_sfx("build")
+	_autosave("pray_%s" % str(st.get("id", idx)))
 	return true
 
 
@@ -3079,7 +3509,7 @@ func get_mount_site_guide_text(mount_id: String) -> String:
 	var req := int(ms.get("required_town_tier", 0))
 	if get_town_tier() < req:
 		return "%s — %s의 석상이 잠겨 있습니다 (본진 %d단계 필요)" % [label, mlabel, req]
-	return "%s — %s 해금: 남은 %d엽전 (총 %d엽전)\n[엽전 떨어뜨리기]로 바치거나 좌하단 버튼으로 봉헌" % [label, mlabel, _get_mount_site_remaining(mount_id), int(ms["cost"])]
+	return "%s — %s 해금: 옥 %d개 봉헌 (가진 옥 %d·금고 %d)\n좌하단 [봉헌] 버튼으로 옥을 바치세요" % [label, mlabel, _get_mount_site_remaining(mount_id), king_jades, vault_jades]
 
 
 func _landmark_reward_text(reward: String) -> String:
@@ -3132,6 +3562,34 @@ func get_outpost_guide_text(op: Dictionary) -> String:
 	]
 
 
+func get_jade_chest_guide_text(ch: Dictionary) -> String:
+	if bool(ch.get("opened", false)):
+		return "%s (개방됨) — 옥은 다시 나오지 않습니다" % str(ch["label"])
+	return "%s — [엽전 떨어뜨리기] %d닢으로 열면 옥 %d개 (유한 획득 · 개방 시 자동 저장)" % [str(ch["label"]), int(ch.get("cost", 2)), int(ch.get("jades", 3))]
+
+
+func get_quarry_guide_text() -> String:
+	if quarry.is_empty():
+		return ""
+	if bool(quarry.get("opened", false)):
+		return "채석장 (개방됨) — 석재 기술 해금: 석벽 Lv.2·Lv.3 · 석탑 망루 Lv.2 (석재는 비축하지 않는 기술 티어)"
+	return "채석장 — %d/%d엽전: [엽전 떨어뜨리기]로 열면 석재 기술 해금 (석벽·석탑 티어 · 석재 비축 없음)" % [int(quarry.get("coins", 0)), int(quarry.get("cost", 10))]
+
+
+func get_hermit_guide_text() -> String:
+	if hermit.is_empty():
+		return ""
+	if hermit_unlocked:
+		return "은둔자 장수 — 궁장이 장수로 각성했습니다 (공격력 x%.1f · 사거리 +%.0f)" % [float(hermit.get("general_damage_mult", 1.6)), float(hermit.get("general_range_bonus", 80.0))]
+	return "은둔자 장수 — 옥 %d개를 바치면 궁장이 장수로 각성 (공격력 x%.1f · 사거리 +%.0f)\n좌하단 [청하기] 버튼 · 소지 옥 %d · 금고 %d" % [int(hermit.get("cost", 3)), float(hermit.get("general_damage_mult", 1.6)), float(hermit.get("general_range_bonus", 80.0)), king_jades, vault_jades]
+
+
+func get_statue_guide_text(st: Dictionary) -> String:
+	if bool(st.get("opened", false)):
+		return "%s — 봉헌 완료: %s" % [str(st["label"]), str(st.get("desc", ""))]
+	return "%s — 옥 %d개 봉헌으로 %s\n좌하단 [봉헌] 버튼 · 소지 옥 %d · 금고 %d" % [str(st["label"]), int(st.get("cost", 2)), str(st.get("desc", "")), king_jades, vault_jades]
+
+
 func get_companion_guide_text() -> String:
 	if companion_site.is_empty():
 		return ""
@@ -3167,6 +3625,16 @@ func get_nearby_guide_text() -> String:
 		var spd := stamina_spots[si2]
 		if absf(king_x - float(spd["x"])) <= float(spd.get("radius", 90.0)):
 			return "%s — 탈것 기력이 빠르게 회복됩니다 (+%.0f/초)\n%s" % [str(spd["label"]), float(balance.get_value("stamina", "spot_regen_per_sec", 30.0)), get_stamina_guide_text()]
+	for jc in jade_chests:
+		if absf(king_x - float(jc["x"])) <= 96.0:
+			return get_jade_chest_guide_text(jc)
+	if not quarry.is_empty() and absf(king_x - float(quarry["x"])) <= 110.0:
+		return get_quarry_guide_text()
+	if not hermit.is_empty() and absf(king_x - float(hermit["x"])) <= 110.0:
+		return get_hermit_guide_text()
+	for stq in stone_statues:
+		if absf(king_x - float(stq["x"])) <= 100.0:
+			return get_statue_guide_text(stq)
 	if not shipyard.is_empty() and absf(king_x - float(shipyard["x"])) <= 110.0:
 		return get_shipyard_guide_text()
 	var ms := _get_near_mount_site(110.0)
@@ -3210,7 +3678,12 @@ func get_nearby_guide_text() -> String:
 # ---------------- Sprint 13: 디버그 단축 (F9) ----------------
 func toggle_debug_mode() -> bool:
 	debug_mode = not debug_mode
-	add_banner("디버그 모드 %s (N 밤/낮 · R 비 · 1~9 이동 · C 엽전)" % ("ON" if debug_mode else "OFF"), 2.5)
+	add_banner(("개발자 모드 ON — 좌표·웨이브·디버그 키 표시 (N 밤/낮 · R 비 · 0~9 이동 · C 엽전)" if debug_mode else "유저 모드로 전환했습니다"), 2.5)
+	if btn_dev != null:
+		btn_dev.text = "개발자 모드: 켬 (F1)" if debug_mode else "개발자 모드: 끔 (F1)"
+	if debug_label != null:
+		debug_label.visible = debug_mode
+	_update_hud()
 	return debug_mode
 
 
@@ -3230,6 +3703,9 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_8: action = "sapsal"
 		KEY_9: action = "outpost"
 		KEY_0: action = "town"
+		KEY_Q: action = "quarry"
+		KEY_H: action = "hermit"
+		KEY_J: action = "jade"
 	if action == "":
 		return false
 	return apply_debug_action(action)
@@ -3302,6 +3778,24 @@ func apply_debug_action(action: String) -> bool:
 			return true
 		"town":
 			king_x = 0.0
+			return true
+		"quarry":
+			if not quarry.is_empty():
+				king_x = float(quarry["x"])
+			return true
+		"hermit":
+			if not hermit.is_empty():
+				king_x = float(hermit["x"])
+			return true
+		"jade":
+			for jc in jade_chests:
+				if not bool(jc.get("opened", false)):
+					king_x = float(jc["x"])
+					break
+			return true
+		"statue":
+			if not stone_statues.is_empty():
+				king_x = float(stone_statues[0]["x"])
 			return true
 	return false
 
@@ -3749,11 +4243,14 @@ func _resolve_coin_interaction(idx: int) -> void:
 	if can_upgrade_town() and absf(float(town_center["x"]) - cx) <= 55.0:
 		var next_t := get_town_tier() + 1
 		var cost_t := get_town_upgrade_cost(next_t)
-		town_center["coins"] = int(town_center["coins"]) + 1
 		coin["claimed"] = true
+		if not offer_wood("town_tier_%d" % next_t):
+			return
+		town_center["coins"] = int(town_center["coins"]) + 1
 		play_sfx("coin")
 		_spawn_particles("coin", cx, 3)
 		if int(town_center["coins"]) >= cost_t:
+			pay_wood("town_tier_%d" % next_t)
 			town_center["coins"] = 0
 			town_center["tier"] = next_t
 			add_banner("본진 성장: %s! %s" % [_town_label(next_t), _town_unlock_text(next_t)], 3.0)
@@ -3770,11 +4267,14 @@ func _resolve_coin_interaction(idx: int) -> void:
 			var tiers: Array = balance.get_value("fire_cart", "tiers", [])
 			if next_ft < tiers.size() and is_fire_cart_unlocked(next_ft):
 				var cost_f := get_fire_cart_cost(next_ft)
-				fc["coins"] = int(fc["coins"]) + 1
 				coin["claimed"] = true
+				if not offer_wood("fire_cart_tier_%d" % next_ft):
+					return
+				fc["coins"] = int(fc["coins"]) + 1
 				play_sfx("coin")
 				_spawn_particles("coin", cx, 3)
 				if int(fc["coins"]) >= cost_f:
+					pay_wood("fire_cart_tier_%d" % next_ft)
 					fc["coins"] = 0
 					fc["tier"] = next_ft
 					fc["attack_timer"] = 0.0
@@ -3808,28 +4308,18 @@ func _resolve_coin_interaction(idx: int) -> void:
 				_autosave("ship_repair_stage%d" % int(shipyard["stage"]))
 			return
 
-	# --- Sprint 13: 탈것 발견 지대 (해태 석상 제단 / 청룡 연못) ---
+	# --- Sprint 15: 탈것 발견 지대 (해태 석상 제단 / 청룡 연못) — 해금 비용은 옥 ---
 	for ms in _mount_sites_runtime:
 		if absf(float(ms["x"]) - cx) <= 70.0:
 			var mid := str(ms["id"])
+			coin["claimed"] = true
 			if not _is_mount_discovered(mid):
 				_set_mount_discovered(mid, true)
-				add_banner("%s 발견! 엽전 %d닢을 바치면 %s 탑승" % [str(ms["label"]), int(ms["cost"]), _mount_label(mid)], 3.5)
+				add_banner("%s 발견! 옥 %d개를 바치면 %s 탑승 (좌하단 [봉헌] 버튼)" % [str(ms["label"]), int(ms["cost"]), _mount_label(mid)], 3.5)
 				_autosave("discover_%s" % mid)
-			if _is_mount_unlocked(mid):
-				return
-			var req_tier := int(ms.get("required_town_tier", 0))
-			if get_town_tier() < req_tier:
-				king_coins = mini(king_max_coins, king_coins + 1)
-				coin["claimed"] = true
-				add_banner("%s: 본진 %d단계가 필요합니다" % [str(ms["label"]), req_tier], 2.5)
-				return
-			ms["coins"] = int(ms.get("coins", 0)) + 1
-			coin["claimed"] = true
-			play_sfx("coin")
-			_spawn_particles("coin", cx, 3)
-			if int(ms["coins"]) >= int(ms["cost"]):
-				_unlock_mount(mid)
+			king_coins = mini(king_max_coins, king_coins + 1)
+			if not _is_mount_unlocked(mid):
+				add_banner("%s — 봉헌에 옥 %d개가 필요합니다 (가진 옥 %d·금고 %d)" % [str(ms["label"]), int(ms["cost"]), king_jades, vault_jades], 2.5)
 			return
 
 	# --- Sprint 13: 탐험 랜드마크 (폐허 / 약수터 / 봉화대 / 뱃길 등대) ---
@@ -3879,10 +4369,13 @@ func _resolve_coin_interaction(idx: int) -> void:
 				king_coins = mini(king_max_coins, king_coins + 1)
 				add_banner("%s: 건설에는 본진 %d단계가 필요합니다" % [str(op["label"]), int(op.get("required_town_tier", 2))], 2.5)
 				return
+			if not offer_wood("outpost"):
+				return
 			op["coins"] = int(op["coins"]) + 1
 			play_sfx("coin")
 			_spawn_particles("coin", cx, 3)
 			if int(op["coins"]) >= int(op["cost"]):
+				pay_wood("outpost")
 				op["coins"] = 0
 				op["site_ready"] = true
 				op["build_work"] = 0.0
@@ -3913,6 +4406,41 @@ func _resolve_coin_interaction(idx: int) -> void:
 			_autosave("unlock_sapsal")
 		return
 
+	# --- Sprint 15: 보석 상자(옥) — 먼 유적, 유한 획득 ---
+	for ch in jade_chests:
+		if not bool(ch.get("opened", false)) and absf(float(ch["x"]) - cx) <= 55.0:
+			var ccost := int(ch.get("cost", 2))
+			ch["coins"] = int(ch.get("coins", 0)) + 1
+			coin["claimed"] = true
+			play_sfx("coin")
+			_spawn_particles("coin", cx, 2)
+			if int(ch["coins"]) >= ccost:
+				ch["coins"] = 0
+				ch["opened"] = true
+				var got := int(ch.get("jades", 3))
+				grant_jades(got)
+				add_banner("%s 개방! 옥 %d개를 얻었습니다 (소지 옥 %d · 금고 %d)" % [str(ch["label"]), got, king_jades, vault_jades], 3.5)
+				_spawn_particles("spark", cx, 18)
+				play_sfx("win")
+				_autosave("open_%s" % str(ch.get("id", "")))
+			return
+
+	# --- Sprint 15: 채석장 — 엽전으로 열면 석벽·석탑 기술 해금 ---
+	if not quarry.is_empty() and not bool(quarry.get("opened", false)) and absf(float(quarry["x"]) - cx) <= 65.0:
+		quarry["coins"] = int(quarry.get("coins", 0)) + 1
+		coin["claimed"] = true
+		play_sfx("coin")
+		_spawn_particles("coin", cx, 2)
+		if int(quarry["coins"]) >= int(quarry.get("cost", 10)):
+			quarry["coins"] = 0
+			quarry["opened"] = true
+			has_quarry_tech = true
+			add_banner("채석장 개방! 석재 기술 해금 — 석벽(Lv.2·Lv.3)과 석탑 망루(Lv.2)를 세울 수 있습니다", 4.0)
+			_spawn_particles("build", cx, 16)
+			play_sfx("build")
+			_autosave("open_quarry")
+		return
+
 	# Recruit vagrant
 	for u in units:
 		if int(u["job"]) == Job.VAGRANT and absf(float(u["x"]) - cx) <= 70.0:
@@ -3929,46 +4457,69 @@ func _resolve_coin_interaction(idx: int) -> void:
 			_assign_shop_tools()
 			return
 
-	# Upgrade wall
+	# Upgrade wall (Sprint 15: 목재 + 석재 기술 해금)
 	for w in walls:
 		if absf(float(w["x"]) - cx) <= 55.0:
 			var tier := int(w["tier"])
-			if tier < 3 and can_upgrade_wall_to(tier + 1):
-				var next_cost := _get_wall_upgrade_cost(tier + 1)
-				w["coins"] = int(w["coins"]) + 1
-				coin["claimed"] = true
-				play_sfx("coin")
-				_spawn_particles("coin", cx, 3)
-				if int(w["coins"]) >= next_cost:
-					w["coins"] = 0
-					w["tier"] = tier + 1
-					var hp_arr: Array = balance.get_value("walls", "hp_by_tier", [0, 30, 70, 140])
-					w["max_hp"] = float(hp_arr[tier + 1])
-					w["hp"] = float(w["max_hp"])
-					_spawn_particles("build", cx, 10)
-					play_sfx("build")
-					_autosave("build_wall_%s_t%d" % [w["id"], int(w["tier"])])
+			if tier >= 3:
+				continue
+			coin["claimed"] = true
+			if not can_upgrade_wall_to(tier + 1):
+				king_coins = mini(king_max_coins, king_coins + 1)
+				if not has_quarry_tech and tier + 1 >= 2:
+					add_banner("석벽은 채석장 기술이 필요합니다 — 먼 서쪽 외곽의 채석장을 열어 석재 기술을 해금하세요")
+				else:
+					add_banner("석벽 Lv.%d는 본진 %d단계가 필요합니다" % [tier + 1, int(balance.get_value("town_center", "unlock_town_tier_for_wall_tier_3", 2))])
 				return
+			var wkey := "wall_tier_%d" % (tier + 1)
+			if not offer_wood(wkey):
+				return
+			var next_cost := _get_wall_upgrade_cost(tier + 1)
+			w["coins"] = int(w["coins"]) + 1
+			play_sfx("coin")
+			_spawn_particles("coin", cx, 3)
+			if int(w["coins"]) >= next_cost:
+				pay_wood(wkey)
+				w["coins"] = 0
+				w["tier"] = tier + 1
+				var hp_arr: Array = balance.get_value("walls", "hp_by_tier", [0, 30, 70, 140])
+				w["max_hp"] = float(hp_arr[tier + 1])
+				w["hp"] = float(w["max_hp"])
+				_spawn_particles("build", cx, 10)
+				play_sfx("build")
+				add_banner("%s 완성! (HP %.0f)" % ["목책" if tier + 1 == 1 else "석벽 Lv.%d" % (tier + 1), float(w["max_hp"])], 2.2)
+				_autosave("build_wall_%s_t%d" % [w["id"], int(w["tier"])])
+			return
 
-	# Upgrade tower (망루 Lv.1 3엽전 -> Lv.2 4엽전, 본진 2단계 필요) — Sprint 14: 들판 망루는 본진 2단계 구역 해금
+	# Upgrade tower (목조 망루 Lv.1 3엽전+목재1 -> 석탑 Lv.2 4엽전, 본진 2단계+석재 기술)
 	for t in towers:
 		var ttier := int(t["tier"])
-		if absf(float(t["x"]) - cx) <= 50.0 and ttier < 2 and can_upgrade_tower_to(ttier + 1):
+		if absf(float(t["x"]) - cx) <= 50.0 and ttier < 2:
+			coin["claimed"] = true
 			if bool(t.get("field", false)) and not is_sector_unlocked_at(float(t["x"])):
 				king_coins = mini(king_max_coins, king_coins + 1)
-				coin["claimed"] = true
 				add_banner("들판 망루: 본진 %d단계에 해금되는 구역입니다" % int(get_sector_at(float(t["x"])).get("unlock_town_tier", 2)), 2.5)
+				return
+			if not can_upgrade_tower_to(ttier + 1):
+				king_coins = mini(king_max_coins, king_coins + 1)
+				if ttier + 1 == 2 and not has_quarry_tech:
+					add_banner("석탑 망루(Lv.2)는 채석장 기술이 필요합니다 — 채석장을 열어 석재 기술을 해금하세요")
+				else:
+					add_banner("석탑 망루(Lv.2)는 본진 2단계가 필요합니다")
+				return
+			var twkey := "tower_tier_%d" % (ttier + 1)
+			if not offer_wood(twkey):
 				return
 			var tcost := int(balance.get_value("costs", "tower_tier_2", 4)) if ttier == 1 else int(balance.get_value("costs", "tower_tier_1", 3))
 			t["coins"] = int(t["coins"]) + 1
-			coin["claimed"] = true
 			play_sfx("coin")
 			_spawn_particles("coin", cx, 3)
 			if int(t["coins"]) >= tcost:
+				pay_wood(twkey)
 				t["coins"] = 0
 				t["tier"] = ttier + 1
 				t["attack_timer"] = 0.0
-				add_banner("망루 강화 완료! (Lv.%d)" % (ttier + 1), 2.5)
+				add_banner("%s 완성!" % ("목조 망루 Lv.1" if ttier + 1 == 1 else "석탑 망루 Lv.2"), 2.5)
 				_spawn_particles("build", cx, 10)
 				play_sfx("build")
 				_autosave("build_tower_%s_t%d" % [t["id"], ttier + 1])
@@ -4453,6 +5004,43 @@ func _update_dropped_coins(delta: float) -> void:
 				dropped_coins.remove_at(i)
 
 
+func _update_dropped_jades(delta: float) -> void:
+	var pickup_r := float(balance.get_value("king", "coin_pickup_radius", 44.0))
+	var js := maxi(1, int(balance.get_value("pouch", "jade_slots", 3)))
+	for i in range(dropped_jades.size() - 1, -1, -1):
+		var j: Dictionary = dropped_jades[i]
+		j["age"] = float(j.get("age", 0.0)) + delta
+		if bool(j.get("claimed", false)):
+			continue
+		if float(j["age"]) > 1.5 and absf(king_x - float(j["x"])) <= pickup_r and get_pouch_free() >= js:
+			king_jades += 1
+			j["claimed"] = true
+			jade_recovered_total += 1
+			if j.get("from_thief", false):
+				jade_stolen_total = maxi(0, jade_stolen_total - 1)
+			add_banner("떨어진 옥을 되찾았습니다 (소지 옥 %d)" % king_jades, 1.8)
+			play_sfx("coin")
+			continue
+		# 밤에 지상 도깨비가 가까이 오면 옥을 줏어 달아난다 (처치하면 되찾음)
+		if phase == Phase.NIGHT:
+			for e in dokkaebis:
+				if bool(e.get("bribed", false)) or bool(e.get("flying", false)) or str(e.get("variant", "")) == "thief":
+					continue
+				if absf(float(e["x"]) - float(j["x"])) <= 26.0:
+					j["claimed"] = true
+					e["carrying_jade"] = true
+					e["bribed"] = true
+					e["bribe_state"] = "retreat"
+					e["bribe_x"] = float(e["x"])
+					e["retreat_timer"] = 40.0
+					jade_stolen_total += 1
+					add_banner("도깨비가 떨어진 옥을 줏어 달아납니다! 잡으면 되찾습니다", 2.5)
+					break
+	for i in range(dropped_jades.size() - 1, -1, -1):
+		if bool(dropped_jades[i].get("claimed", false)):
+			dropped_jades.remove_at(i)
+
+
 func _enforce_hunting_ground_caps() -> void:
 	for zi in range(hunting_grounds.size()):
 		var hg: Dictionary = hunting_grounds[zi]
@@ -4870,8 +5458,9 @@ func _update_units(delta: float) -> void:
 						u["work_timer"] = float(u["work_timer"]) - delta
 						if float(u["work_timer"]) <= 0.0:
 							u["work_timer"] = farm_interval
-							total_farm_coins += farm_income
-							king_coins = mini(king_max_coins, king_coins + farm_income)
+							var f_gain := farm_income + (1 if statue_harvest else 0)
+							total_farm_coins += f_gain
+							king_coins = mini(king_max_coins, king_coins + f_gain)
 				else:
 					u["x"] = move_toward(ux, 0.0, speed * delta)
 			Job.OFFICER:
@@ -4919,6 +5508,9 @@ func _update_general(delta: float) -> void:
 	var dmg := float(balance.get_value("general", "attack_damage", 2.5))
 	var atk_range := float(balance.get_value("general", "attack_range", 260.0))
 	var atk_cd := float(balance.get_value("general", "attack_cooldown_sec", 0.9))
+	if hermit_unlocked:
+		dmg *= float(hermit.get("general_damage_mult", 1.6))
+		atk_range += float(hermit.get("general_range_bonus", 80.0))
 
 	general["attack_timer"] = maxf(0.0, float(general["attack_timer"]) - delta)
 
@@ -5016,6 +5608,10 @@ func _apply_dokkaebi_damage(idx: int, dmg: float, source: String = "unit") -> bo
 	if source == "fire" and vid == "brute":
 		e["stagger_timer"] = maxf(float(e.get("stagger_timer", 0.0)), float(get_variant_cfg("brute").get("stagger_sec", 0.7)))
 	if float(e["hp"]) <= 0.0:
+		if bool(e.get("carrying_jade", false)):
+			# 옥을 빼앗아 달아나던 도깨비를 잡으면 옥을 떨어뜨린다 (되찾기 가능)
+			dropped_jades.append({"x": float(e["x"]), "age": 0.0, "claimed": false, "from_thief": true})
+			add_banner("도깨비가 빼앗아 간 옥을 떨어뜨렸습니다! 가까이 가면 되찾습니다", 2.2)
 		dokkaebis.remove_at(idx)
 		night_dokkaebi_defeated += 1
 		total_dokkaebi_defeated += 1
@@ -5282,6 +5878,14 @@ func damage_king() -> void:
 	if has_protection_talisman:
 		has_protection_talisman = false
 		return
+	# Sprint 15: 피격 시 옥을 떨어뜨린다 — 바닥에서 되찾거나 도깨비에게 빼앗길 수 있다
+	var drop_jades := int(balance.get_value("pouch", "hit_drop_jades", 1))
+	if king_jades > 0 and drop_jades > 0:
+		var jn := mini(king_jades, drop_jades)
+		king_jades -= jn
+		for ji in range(jn):
+			dropped_jades.append({"x": king_x + float(ji) * 14.0 - 7.0, "age": 0.0, "claimed": false})
+		_spawn_particles("spark", king_x, 5)
 	if king_coins > 0:
 		var drop_cnt := mini(king_coins, int(balance.get_value("pouch", "hit_drop_coins", 2)))
 		king_coins -= drop_cnt
@@ -5402,7 +6006,7 @@ func _enter_day() -> void:
 
 func _serialize_state() -> Dictionary:
 	return {
-		"version": 4,
+		"version": 5,
 		"region_idx": region_idx,
 		"day": day,
 		"phase": int(phase),
@@ -5467,6 +6071,18 @@ func _serialize_state() -> Dictionary:
 		"dokkaebis_bribed": dokkaebis_bribed,
 		"forests": forests,
 		"peddler_departed": peddler_departed,
+		"wood_stock": wood_stock,
+		"wood_earned_total": wood_earned_total,
+		"wood_spent_total": wood_spent_total,
+		"has_quarry_tech": has_quarry_tech,
+		"quarry": quarry,
+		"hermit": hermit,
+		"hermit_unlocked": hermit_unlocked,
+		"stone_statues": stone_statues,
+		"statue_guard": statue_guard,
+		"statue_harvest": statue_harvest,
+		"jade_chests": jade_chests,
+		"jade_stolen_total": jade_stolen_total,
 	}
 
 
@@ -5674,6 +6290,32 @@ func load_game() -> bool:
 						f["cut_work"] = float(sf.get("cut_work", 0.0))
 						f["warned"] = bool(sf.get("warned", false))
 						f["gone"] = bool(sf.get("gone", false))
+	# Sprint 15: 목재·옥·석재 기술·새 POI 복원 (구버전은 안전 기본값)
+	wood_stock = int(d.get("wood_stock", 0))
+	wood_earned_total = int(d.get("wood_earned_total", 0))
+	wood_spent_total = int(d.get("wood_spent_total", 0))
+	has_quarry_tech = bool(d.get("has_quarry_tech", false))
+	if not quarry.is_empty() and d.get("quarry", {}) is Dictionary:
+		_merge_saved_dict(quarry, d.get("quarry", {}))
+	hermit_unlocked = bool(d.get("hermit_unlocked", false))
+	if not hermit.is_empty() and d.get("hermit", {}) is Dictionary:
+		_merge_saved_dict(hermit, d.get("hermit", {}))
+	if d.get("jade_chests", []) is Array:
+		for sjc in (d.get("jade_chests", []) as Array):
+			if sjc is Dictionary:
+				for jc in jade_chests:
+					if str(jc.get("id", "")) == str(sjc.get("id", "")):
+						jc["coins"] = int(sjc.get("coins", 0))
+						jc["opened"] = bool(sjc.get("opened", false))
+	if d.get("stone_statues", []) is Array:
+		for sst in (d.get("stone_statues", []) as Array):
+			if sst is Dictionary:
+				for stq in stone_statues:
+					if str(stq.get("id", "")) == str(sst.get("id", "")):
+						stq["opened"] = bool(sst.get("opened", false))
+	statue_guard = bool(d.get("statue_guard", false))
+	statue_harvest = bool(d.get("statue_harvest", false))
+	jade_stolen_total = int(d.get("jade_stolen_total", 0))
 	tools_stolen = int(d.get("tools_stolen", 0))
 	bribes_used = int(d.get("bribes_used", 0))
 	dokkaebis_bribed = int(d.get("dokkaebis_bribed", 0))
@@ -5812,9 +6454,100 @@ func get_hud_summary_text() -> String:
 		eve_badge = "  |  ☾ 붉은 달 징조"
 	if is_king_exposed_at_night():
 		eve_badge += "  |  ⚠ 성벽 밖 노출"
-	return "%s · %d일차 · %s · %s (%.0f초)  |  엽전: %d/%d  |  어보: %s  |  부적: %s  |  위협 x%.2f%s" % [
-		region_name, day, get_season_name(), p_str, maxf(0.0, phase_timer), king_coins, king_max_coins, seal_str, tal_str, get_wave_scale_multiplier(), eve_badge
+	if not debug_mode:
+		# 유저 모드: 세계관 안의 요약만 (타이머·위협 배수·좌표·디버그 없음)
+		return "%s · %d일차 · %s · %s  |  엽전 %d · 옥 %d · 목재 %d%s" % [
+			region_name, day, get_season_name(), p_str, king_coins, king_jades, wood_stock, eve_badge
+		]
+	return "%s · %d일차 · %s · %s (%.0f초)  |  엽전: %d/%d · 옥: %d · 목재: %d  |  어보: %s  |  부적: %s  |  위협 x%.2f%s" % [
+		region_name, day, get_season_name(), p_str, maxf(0.0, phase_timer), king_coins, king_max_coins, king_jades, wood_stock, seal_str, tal_str, get_wave_scale_multiplier(), eve_badge
 	]
+
+
+func get_user_exploration_text() -> String:
+	# 유저 모드용 탐험 요약 (px·좌표·테스트 문구 없음)
+	var h_txt := "해태 " + ("탑승" if haetae_unlocked else ("발견" if haetae_discovered else "미발견"))
+	var c_txt := "청룡 " + ("탑승" if cheongryong_unlocked else ("발견" if cheongryong_discovered else "미발견"))
+	var s_txt := "삽살개 " + ("동반" if has_sapsal else ("발견" if companion_discovered else "미발견"))
+	var st_parts: Array = []
+	for stq in stone_statues:
+		if bool(stq.get("opened", false)):
+			st_parts.append(str(stq["label"]) + " 봉헌")
+	var out := "탐험 · 배 수리 %d/%d · 폐허 %s\n%s · %s · %s" % [
+		int(shipyard.get("stage", 0)), (shipyard.get("stages", []) as Array).size(),
+		"완료" if _is_landmark_opened("ruins") else "미발견", h_txt, c_txt, s_txt,
+	]
+	if not st_parts.is_empty():
+		out += " · " + " · ".join(PackedStringArray(st_parts))
+	if hermit_unlocked:
+		out += " · 장수 각성"
+	if not jade_stage_text().is_empty():
+		out += "\n" + jade_stage_text()
+	return out
+
+
+func jade_stage_text() -> String:
+	var rem := 0
+	for jc in jade_chests:
+		if not bool(jc.get("opened", false)):
+			rem += 1
+	if rem == 0:
+		return "보석 상자: 모두 개방"
+	var unlocked: Array = []
+	for ms in _mount_sites_runtime:
+		if _is_mount_discovered(str(ms["id"])):
+			unlocked.append(str(ms["label"]))
+	if unlocked.is_empty():
+		return "보석 상자 %d개 남음 — 먼 유적에서 옥을 찾아보세요" % rem
+	return "보석 상자 %d개 남음" % rem
+
+
+func _get_debug_status_text() -> String:
+	var rng := get_unlocked_x_range()
+	var plan: Array[Dictionary] = get_tonight_wave_plan()
+	var phase_names: Array = ["낮", "해질녘", "밤", "새벽"]
+	var phase_name := str(phase_names[clampi(int(phase), 0, 3)])
+	var wl := 0.0
+	var wr := 0.0
+	var wlt := 0
+	var wrt := 0
+	if walls.size() >= 2:
+		wl = float(walls[0]["hp"])
+		wr = float(walls[1]["hp"])
+		wlt = int(walls[0]["tier"])
+		wrt = int(walls[1]["tier"])
+	var tower_tiers: Array = []
+	for tw in towers:
+		tower_tiers.append(str(int(tw["tier"])))
+	var fc_tiers: Array = []
+	for fc in fire_carts:
+		fc_tiers.append(str(int(fc["tier"])))
+	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 목재 %d · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · 0~9 이동" % [
+		king_x, get_sector_name_at(king_x), rng.x, rng.y,
+		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(),
+		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),
+		wl, float(walls[0]["max_hp"]) if walls.size() >= 2 else 0.0, wlt, wr, float(walls[1]["max_hp"]) if walls.size() >= 2 else 0.0, wrt,
+		king_coins, king_max_coins, king_jades, vault_jades, wood_stock, "해금" if has_quarry_tech else "미해금",
+		get_town_tier(), ",".join(PackedStringArray(tower_tiers)), ",".join(PackedStringArray(fc_tiers)),
+		_ready_outposts_count(), outposts.size(),
+		weather_today, mount_stamina, mount_max_stamina, _opened_chests_count(), jade_chests.size(),
+	]
+
+
+func _ready_outposts_count() -> int:
+	var c := 0
+	for op in outposts:
+		if bool(op.get("built", false)):
+			c += 1
+	return c
+
+
+func _opened_chests_count() -> int:
+	var c := 0
+	for jc in jade_chests:
+		if bool(jc.get("opened", false)):
+			c += 1
+	return c
 
 
 func _update_hud() -> void:
@@ -5822,17 +6555,27 @@ func _update_hud() -> void:
 		return
 	hud_label.text = get_hud_summary_text()
 	if coin_count_label != null:
-		coin_count_label.text = "x %d" % king_coins if king_jades <= 0 else "x %d  옥%d" % [king_coins, king_jades]
+		coin_count_label.text = "x %d" % king_coins
+	if jade_label != null:
+		jade_label.text = "옥 x %d" % king_jades
+	if resource_label != null:
+		resource_label.text = "목재 %d · 석재 %s" % [wood_stock, "해금" if has_quarry_tech else "미해금"]
+	if debug_label != null:
+		debug_label.visible = debug_mode
+		if debug_mode:
+			debug_label.text = _get_debug_status_text()
 	if pouch_bar != null:
 		pouch_bar.max_value = pouch_capacity
 		pouch_bar.value = get_pouch_used()
 		pouch_bar.modulate = Color(1.0, 0.36, 0.32) if is_pouch_full() else Color(0.95, 0.80, 0.32)
+	if status_label != null:
+		status_label.visible = debug_mode
 	if is_game_over:
 		status_label.text = "패배: %s" % game_over_reason
 	elif is_victory:
 		status_label.text = "승리: %s 섬 클리어! 월드맵(M)에서 출항" % str(_get_region().get("name", ""))
 	else:
-		status_label.text = "방랑자 %d | 백성 %d | 활잡이 %d | 목수 %d | 농민 %d | 무관 %d | 도깨비 %d  |  본진 %d단계 · 군량 %d" % [
+		status_label.text = "방랑자 %d | 백성 %d | 활잡이 %d | 목수 %d | 농민 %d | 무관 %d | 도깨비 %d  |  본진 %d단계 · 군량 %d · 목재 %d · 옥 %d" % [
 			count_units(Job.VAGRANT),
 			count_units(Job.PEASANT),
 			count_units(Job.ARCHER),
@@ -5842,11 +6585,15 @@ func _update_hud() -> void:
 			dokkaebis.size(),
 			get_town_tier(),
 			get_daily_upkeep(),
+			wood_stock,
+			king_jades,
 		]
 	if explore_label != null:
-		explore_label.text = get_exploration_summary_text()
+		explore_label.text = get_exploration_summary_text() if debug_mode else get_user_exploration_text()
 	if nearby_panel != null and nearby_label != null:
 		var ng := get_nearby_guide_text()
+		if not debug_mode:
+			ng = user_mode_text(ng)
 		nearby_panel.visible = ng != ""
 		if ng != "":
 			nearby_label.text = ng
@@ -5858,6 +6605,8 @@ func _update_hud() -> void:
 				break
 	if guide_label != null:
 		var th := get_tutorial_hint()
+		if not debug_mode:
+			th = user_mode_text(th)
 		if th != "":
 			if tutorial_step == 0:
 				guide_label.text = "목표: 해가 지기 전에 성벽을 쌓고 백성을 모으세요\n" + th
@@ -5867,14 +6616,19 @@ func _update_hud() -> void:
 			guide_label.text = ""
 	if banner_label != null:
 		if banner_override_timer > 0.0 and banner_override_text != "":
-			banner_label.text = banner_override_text
+			banner_label.text = banner_override_text if debug_mode else user_mode_text(banner_override_text)
 		elif phase == Phase.DUSK_WARNING:
 			var ri := get_dusk_return_info()
-			banner_label.text = "해질녘! 본진까지 %dpx — %s(%dpx %s)로 귀환하세요." % [int(absf(king_x)), str(ri["label"]), int(ri["dist"]), str(ri["dir"])]
-			if is_king_exposed_at_night():
-				banner_label.text = "⚠ 해질녘 성벽 밖! 밤이 오면 위험이 커집니다 — %s로 귀환하세요" % str(ri["label"])
+			if debug_mode:
+				banner_label.text = "해질녘! 본진까지 %dpx — %s(%dpx %s)로 귀환하세요." % [int(absf(king_x)), str(ri["label"]), int(ri["dist"]), str(ri["dir"])]
+				if is_king_exposed_at_night():
+					banner_label.text = "⚠ 해질녘 성벽 밖! 밤이 오면 위험이 커집니다 — %s로 귀환하세요" % str(ri["label"])
+			else:
+				banner_label.text = "해질녘! 해가 지기 전에 본진이나 가까운 이정표로 돌아가세요"
+				if is_king_exposed_at_night():
+					banner_label.text = "⚠ 해질녘 성벽 밖! 밤이 오기 전에 서둘러 돌아가세요"
 		elif phase == Phase.DAWN_SUMMARY:
-			banner_label.text = last_dawn_summary
+			banner_label.text = last_dawn_summary if debug_mode else "새벽이 밝았습니다 — 오늘도 마을을 지켜냈습니다"
 		elif has_sapsal and (phase == Phase.DAY or phase == Phase.DUSK_WARNING) and not is_region_cleared():
 			banner_label.text = get_sapsal_warning()
 		elif phase == Phase.DAY and day > 1 and is_blood_moon_eve(day):
@@ -5889,6 +6643,8 @@ func _update_hud() -> void:
 			banner_label.text = "성황당 사기 충천! (남은 시간 %.0f초)" % morale_timer
 		else:
 			banner_label.text = ""
+		if banner_label.text != "" and not debug_mode:
+			banner_label.text = user_mode_text(banner_label.text)
 	if btn_action != null:
 		var act := _get_context_action()
 		btn_action.visible = str(act.get("id", "")) != ""
@@ -6692,6 +7448,7 @@ func _draw() -> void:
 	# 3m3. Sprint 14: 외곽 전초기지 · 삽살개 바위굴
 	_draw_outposts()
 	_draw_companion_site()
+	_draw_sprint15_pois()
 
 	# 3n. Units with distinct pixel silhouettes + nameplates (Sprint 14: 직업별 디테일·작업/공격 프레임)
 	for ui in range(units.size()):
@@ -6707,6 +7464,17 @@ func _draw() -> void:
 	# 3q. Dropped Yeopjeon
 	for c in dropped_coins:
 		_draw_yeopjeon(Vector2(float(c["x"]), ground_y - 8.0), 8.0)
+	# 3q2. Sprint 15: 떨어진 옥 (피격 드랍 · 회수/도깨비 탈취 대상)
+	for jd in dropped_jades:
+		var jdx := float(jd["x"])
+		var bob := sin(anim_time * 4.0 + jdx) * 3.0
+		draw_circle(Vector2(jdx, ground_y - 12.0 + bob), 16.0, Color(0.36, 0.95, 0.66, 0.16))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(jdx, ground_y - 24.0 + bob), Vector2(jdx + 9.0, ground_y - 13.0 + bob),
+			Vector2(jdx, ground_y - 2.0 + bob), Vector2(jdx - 9.0, ground_y - 13.0 + bob),
+		]), Color(0.34, 0.90, 0.66))
+		draw_rect(Rect2(jdx - 4.0, ground_y - 17.0 + bob, 4.0, 4.0), Color(0.82, 1.0, 0.92))
+		_draw_nameplate(jdx, ground_y - 34.0, "옥!", Color(0.60, 1.0, 0.80))
 
 	for fx2 in drop_fx_list:
 		var age2 := float(fx2["age"])
@@ -8493,3 +9261,79 @@ func _draw_dusk_return_indicator() -> void:
 	if absf(tx - cam_ref) < 900.0:
 		draw_arc(Vector2(tx, ground_y - 20.0), 30.0 + pulse * 6.0, 0.0, TAU, 18, Color(1.0, 0.86, 0.44, 0.45 + 0.3 * pulse), 2.5)
 		draw_colored_polygon(PackedVector2Array([Vector2(tx, ground_y - 72.0), Vector2(tx - 9.0, ground_y - 88.0), Vector2(tx + 9.0, ground_y - 88.0)]), Color(1.0, 0.86, 0.44, 0.7 + 0.25 * pulse))
+
+
+func _draw_sprint15_pois() -> void:
+	# =========================================================
+	# Sprint 15: 보석 상자(옥) · 채석장 · 은둔자 장수 · 석상
+	# =========================================================
+	for ch in jade_chests:
+		var cx := float(ch["x"])
+		var opened := bool(ch.get("opened", false))
+		# 받침 돌 + 상자
+		draw_rect(Rect2(cx - 28.0, ground_y - 6.0, 56.0, 6.0), Color(0.36, 0.36, 0.40))
+		if opened:
+			draw_rect(Rect2(cx - 18.0, ground_y - 22.0, 36.0, 16.0), Color(0.42, 0.30, 0.18))
+			draw_rect(Rect2(cx - 20.0, ground_y - 34.0, 40.0, 6.0), Color(0.50, 0.36, 0.22))
+			_draw_nameplate(cx, ground_y - 42.0, "보석 상자 (개방됨)", Color(0.66, 0.72, 0.70))
+		else:
+			var glow := 0.55 + 0.35 * sin(anim_time * 3.2 + cx)
+			draw_circle(Vector2(cx, ground_y - 30.0), 34.0, Color(0.30, 0.95, 0.66, 0.10 * glow))
+			draw_rect(Rect2(cx - 20.0, ground_y - 28.0, 40.0, 22.0), Color(0.52, 0.36, 0.20))
+			draw_rect(Rect2(cx - 20.0, ground_y - 34.0, 40.0, 8.0), Color(0.66, 0.48, 0.26))
+			draw_rect(Rect2(cx - 4.0, ground_y - 30.0, 8.0, 8.0), Color(0.92, 0.80, 0.34))
+			# 상자 위 옥 결정
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(cx, ground_y - 52.0 - glow * 2.0), Vector2(cx + 8.0, ground_y - 42.0), Vector2(cx, ground_y - 34.0), Vector2(cx - 8.0, ground_y - 42.0),
+			]), Color(0.40, 0.94, 0.70))
+			_draw_nameplate(cx, ground_y - 62.0, "보석 상자 (옥 %d)" % int(ch.get("jades", 3)), Color(0.72, 1.0, 0.86))
+			_draw_cost_pips(cx, ground_y - 92.0, int(ch.get("coins", 0)), int(ch.get("cost", 2)))
+
+	if not quarry.is_empty():
+		var qx := float(quarry["x"])
+		var q_open := bool(quarry.get("opened", false))
+		# 바위 산 + 곡괭이
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(qx - 46.0, ground_y), Vector2(qx - 28.0, ground_y - 40.0), Vector2(qx - 4.0, ground_y - 62.0),
+			Vector2(qx + 22.0, ground_y - 44.0), Vector2(qx + 40.0, ground_y),
+		]), Color(0.46, 0.46, 0.50) if q_open else Color(0.40, 0.38, 0.36))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(qx - 22.0, ground_y), Vector2(qx - 6.0, ground_y - 34.0), Vector2(qx + 10.0, ground_y - 22.0), Vector2(qx + 20.0, ground_y),
+		]), Color(0.60, 0.60, 0.64) if q_open else Color(0.50, 0.46, 0.42))
+		draw_rect(Rect2(qx + 26.0, ground_y - 46.0, 4.0, 46.0), Color(0.44, 0.30, 0.16))
+		draw_rect(Rect2(qx + 14.0, ground_y - 50.0, 26.0, 6.0), Color(0.62, 0.64, 0.68))
+		if q_open:
+			draw_circle(Vector2(qx - 2.0, ground_y - 24.0), 20.0, Color(0.72, 0.86, 1.0, 0.10))
+			_draw_nameplate(qx, ground_y - 68.0, "채석장 (석재 기술 해금)", Color(0.82, 0.92, 1.0))
+		else:
+			_draw_nameplate(qx, ground_y - 68.0, "채석장 (%d)" % int(quarry.get("cost", 10)), Color(0.94, 0.90, 0.78))
+			_draw_cost_pips(qx, ground_y - 98.0, int(quarry.get("coins", 0)), int(quarry.get("cost", 10)))
+
+	if not hermit.is_empty():
+		var hx := float(hermit["x"])
+		# 작은 암자 + 은둔자
+		draw_rect(Rect2(hx - 26.0, ground_y - 46.0, 52.0, 46.0), Color(0.40, 0.36, 0.30))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(hx - 36.0, ground_y - 46.0), Vector2(hx, ground_y - 74.0), Vector2(hx + 36.0, ground_y - 46.0),
+		]), Color(0.24, 0.26, 0.30))
+		if hermit_unlocked:
+			draw_circle(Vector2(hx, ground_y - 26.0), 26.0, Color(0.98, 0.86, 0.42, 0.14))
+			_draw_nameplate(hx, ground_y - 80.0, "은둔자 장수 (각성)", Color(1.0, 0.94, 0.66))
+		else:
+			# 지팡이 든 은둔자 실루엣
+			draw_rect(Rect2(hx - 8.0, ground_y - 34.0, 16.0, 26.0), Color(0.56, 0.58, 0.62))
+			draw_rect(Rect2(hx - 6.0, ground_y - 42.0, 12.0, 9.0), Color(0.88, 0.80, 0.70))
+			draw_rect(Rect2(hx + 12.0, ground_y - 40.0, 3.0, 40.0), Color(0.54, 0.40, 0.24))
+			_draw_nameplate(hx, ground_y - 80.0, "은둔자 장수 (옥 %d)" % int(hermit.get("cost", 3)), Color(0.92, 0.92, 1.0))
+
+	for stq in stone_statues:
+		var sx := float(stq["x"])
+		var s_open := bool(stq.get("opened", false))
+		draw_rect(Rect2(sx - 18.0, ground_y - 12.0, 36.0, 12.0), Color(0.50, 0.50, 0.54))
+		draw_rect(Rect2(sx - 12.0, ground_y - 44.0, 24.0, 32.0), Color(0.62, 0.64, 0.68) if s_open else Color(0.52, 0.52, 0.54))
+		draw_rect(Rect2(sx - 9.0, ground_y - 58.0, 18.0, 14.0), Color(0.68, 0.70, 0.74) if s_open else Color(0.56, 0.56, 0.58))
+		if s_open:
+			draw_circle(Vector2(sx, ground_y - 36.0), 30.0, Color(0.56, 0.95, 0.72, 0.12))
+			_draw_nameplate(sx, ground_y - 66.0, str(stq["label"]) + " (봉헌)", Color(0.74, 1.0, 0.84))
+		else:
+			_draw_nameplate(sx, ground_y - 66.0, "%s (옥 %d)" % [str(stq["label"]), int(stq.get("cost", 2))], Color(0.90, 0.92, 0.96))

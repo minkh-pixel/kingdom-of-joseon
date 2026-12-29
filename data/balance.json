@@ -1,10 +1,10 @@
 {
   "world": {
-    "min_x": -3200.0,
-    "max_x": 3200.0,
+    "min_x": -6500.0,
+    "max_x": 6500.0,
     "ground_y": 540.0,
-    "left_portal_x": -1100.0,
-    "right_portal_x": 1100.0
+    "left_portal_x": -6320.0,
+    "right_portal_x": 6440.0
   },
   "king": {
     "speed": 260.0,
@@ -27,8 +27,9 @@
     "coin_slots": 1,
     "jade_slots": 3,
     "hit_drop_coins": 2,
-    "vault_x": -110.0,
-    "jade_allowed_from_day": 2
+    "vault_x": -230.0,
+    "jade_allowed_from_day": 2,
+    "hit_drop_jades": 1
   },
   "cycle": {
     "day_duration_sec": 120.0,
@@ -49,15 +50,20 @@
     "hidden_tree_cost": 3,
     "peddler_bundle": 3,
     "promote_officer": 4,
-    "mount_haetae": 4,
-    "mount_cheongryong": 8,
+    "mount_haetae": 0,
+    "mount_cheongryong": 0,
     "town_tier_2": 8,
     "town_tier_3": 16,
     "fire_cart_tier_1": 6,
     "fire_cart_tier_2": 8,
     "recruit_fire_master": 8,
     "hidden_shrine_cost": 5,
-    "dice_roll": 2
+    "dice_roll": 2,
+    "quarry": 10,
+    "hermit_general": 3,
+    "statue_guard": 2,
+    "statue_harvest": 2,
+    "jade_chest": 2
   },
   "town_center": {
     "x": 0.0,
@@ -121,14 +127,14 @@
         "label": "화차",
         "damage": 2.0,
         "radius": 120.0,
-        "range": 380.0,
+        "range": 520.0,
         "cooldown_sec": 3.0
       },
       {
         "label": "신기전",
         "damage": 3.0,
         "radius": 150.0,
-        "range": 460.0,
+        "range": 620.0,
         "cooldown_sec": 2.4
       }
     ]
@@ -173,7 +179,7 @@
     "counter_wave_count": 3
   },
   "mounts": {
-    "stable_x": -150.0,
+    "stable_x": 230.0,
     "horse": {
       "label": "기본 말",
       "speed": 260.0,
@@ -188,7 +194,8 @@
       "special": "화염 포효",
       "special_damage": 2.0,
       "special_range": 200.0,
-      "unlock_cost": 4
+      "unlock_cost": 3,
+      "jade_cost": 3
     },
     "cheongryong": {
       "label": "청룡",
@@ -197,8 +204,9 @@
       "special": "천둥 포효",
       "special_damage": 4.0,
       "special_range": 260.0,
-      "unlock_cost": 8,
-      "required_town_tier": 2
+      "unlock_cost": 4,
+      "required_town_tier": 2,
+      "jade_cost": 4
     }
   },
   "officer": {
@@ -210,7 +218,7 @@
   },
   "fire_master": {
     "name": "화포장",
-    "post_x": -300.0,
+    "post_x": -350.0,
     "cost": 8,
     "required_town_tier": 2,
     "speed": 120.0,
@@ -220,7 +228,7 @@
     "attack_cooldown_sec": 2.6
   },
   "peddler": {
-    "x": 910.0,
+    "x": 2070.0,
     "cost": 3,
     "daily_limit": 3,
     "cooldown_sec": 15.0,
@@ -261,7 +269,7 @@
     "coins": 0
   },
   "dice_board": {
-    "x": 1010.0,
+    "x": 2760.0,
     "label": "저잣거리 주사위",
     "cost": 2,
     "daily_limit": 5,
@@ -307,7 +315,7 @@
     ]
   },
   "hidden_shrine": {
-    "x": 1110.0,
+    "x": 2990.0,
     "cost": 5,
     "hint": "성황당",
     "permanent_damage_mult": 1.1,
@@ -351,10 +359,10 @@
   },
   "dokkaebi": {
     "base_hp": 3,
-    "hp_per_day": 0.65,
+    "hp_per_day": 0.9,
     "speed_ratio_to_king": 0.6,
     "speed": 156.0,
-    "attack_damage": 6,
+    "attack_damage": 6.5,
     "attack_cooldown_sec": 1.1,
     "base_wave_count": 2,
     "wave_growth_per_day": 2,
@@ -368,7 +376,7 @@
         "cd_mult": 1.0,
         "wall_damage_mult": 1.0,
         "from_day": 1,
-        "weight": 56
+        "weight": 40
       },
       "swift": {
         "label": "잡귀",
@@ -378,7 +386,7 @@
         "cd_mult": 0.75,
         "wall_damage_mult": 1.0,
         "from_day": 2,
-        "weight": 24
+        "weight": 22
       },
       "flyer": {
         "label": "날도깨비",
@@ -388,7 +396,7 @@
         "cd_mult": 1.0,
         "wall_damage_mult": 0.0,
         "from_day": 3,
-        "weight": 20,
+        "weight": 32,
         "flying": true,
         "target": "units",
         "steal_tool": true,
@@ -405,7 +413,7 @@
         "cd_mult": 1.3,
         "wall_damage_mult": 2.5,
         "from_day": 4,
-        "weight": 16,
+        "weight": 26,
         "rock_interval_sec": 5.0,
         "rock_range": 380.0,
         "rock_damage": 16.0,
@@ -426,7 +434,7 @@
         "cd_mult": 1.0,
         "wall_damage_mult": 0.0,
         "from_day": 4,
-        "weight": 12,
+        "weight": 22,
         "leap_walls": true,
         "target": "king",
         "steal_seal": true,
@@ -445,7 +453,7 @@
       "brute",
       "thief"
     ],
-    "wall_damage_per_day": 0.06
+    "wall_damage_per_day": 0.08
   },
   "blood_moon": {
     "every_days": 5,
@@ -618,15 +626,15 @@
       },
       {
         "id": "drop",
-        "text": "지점 앞에서 오른쪽 아래 [엽전 떨어뜨리기]를 길게 눌러 투입하세요"
+        "text": "건물 자리나 백성 앞에서 오른쪽 아래 [엽전 떨어뜨리기]를 눌러 엽전을 내려놓으세요"
       },
       {
         "id": "defense",
-        "text": "해지기 전에 성벽(1엽전)·활 상점(2엽전)·망루(3엽전)로 방어를 준비하세요"
+        "text": "해가 지기 전에 숲을 베어 목재를 모으고 성벽·망루를 세워 활잡이를 모으세요"
       },
       {
         "id": "portal",
-        "text": "무관을 승진시켜(4엽전) 양쪽 귀문을 모두 파괴하면 섬 클리어! (월드맵 M)"
+        "text": "무관을 승진시켜 양쪽 귀문을 봉인하면 섬을 지켜냅니다 (월드맵 M)"
       }
     ]
   },
@@ -676,34 +684,41 @@
   },
   "mount_sites": {
     "haetae": {
-      "x": -2450.0,
+      "x": -4940.0,
       "label": "해태 석상 제단",
       "discover_radius": 105.0,
-      "unlock_cost": 4,
-      "required_town_tier": 0
+      "unlock_cost": 3,
+      "required_town_tier": 0,
+      "jade_cost": 3
     },
     "cheongryong": {
-      "x": 1900.0,
+      "x": 5520.0,
       "label": "청룡 연못",
       "discover_radius": 105.0,
-      "unlock_cost": 8,
-      "required_town_tier": 2
+      "unlock_cost": 4,
+      "required_town_tier": 2,
+      "jade_cost": 4
     }
   },
   "signposts": [
     {
-      "id": "sign_west",
-      "x": -1550.0,
+      "id": "sign_west_inner",
+      "x": -2760.0,
       "label": "이정표 (서쪽)"
     },
     {
-      "id": "sign_east",
-      "x": 1550.0,
+      "id": "sign_west_outer",
+      "x": -3680.0,
+      "label": "이정표 (서쪽 먼길)"
+    },
+    {
+      "id": "sign_east_inner",
+      "x": 4140.0,
       "label": "이정표 (동쪽)"
     }
   ],
   "shipyard": {
-    "x": 1350.0,
+    "x": 3910.0,
     "name": "조선소",
     "ship_name": "판옥선",
     "stages": [
@@ -729,35 +744,35 @@
     {
       "id": "ruins",
       "label": "폐허 (무너진 봉수대)",
-      "x": -1850.0,
+      "x": -2990.0,
       "cost": 4,
       "reward": "ruins"
     },
     {
       "id": "spring",
       "label": "약수터 (산삼)",
-      "x": -2900.0,
+      "x": -6090.0,
       "cost": 3,
       "reward": "stamina"
     },
     {
       "id": "beacon",
       "label": "봉화대",
-      "x": 2400.0,
+      "x": 5750.0,
       "cost": 5,
       "reward": "beacon"
     },
     {
       "id": "lighthouse",
       "label": "뱃길 등대",
-      "x": 2900.0,
+      "x": 5980.0,
       "cost": 4,
       "reward": "lighthouse"
     },
     {
       "id": "treasure",
       "label": "숨겨진 보물 상자",
-      "x": 2200.0,
+      "x": 6210.0,
       "cost": 5,
       "reward": "treasure"
     }
@@ -768,42 +783,42 @@
     "island_radius": 54.0
   },
   "layout": {
-    "vault_x": -110.0,
-    "mount_stable_x": -230.0,
+    "vault_x": -230.0,
+    "mount_stable_x": 230.0,
     "walls": [
       {
         "id": "wall_L",
-        "x": -620.0,
+        "x": -920.0,
         "side": -1
       },
       {
         "id": "wall_R",
-        "x": 620.0,
+        "x": 920.0,
         "side": 1
       }
     ],
     "tower_sites": [
       {
         "id": "tower_L",
-        "x": -540.0,
+        "x": -690.0,
         "side": -1,
         "field": false
       },
       {
         "id": "tower_R",
-        "x": 540.0,
+        "x": 690.0,
         "side": 1,
         "field": false
       },
       {
         "id": "tower_W",
-        "x": -1130.0,
+        "x": -2300.0,
         "side": -1,
         "field": true
       },
       {
         "id": "tower_E",
-        "x": 1680.0,
+        "x": 3220.0,
         "side": 1,
         "field": true
       }
@@ -811,39 +826,39 @@
     "shops": [
       {
         "id": "shop_bow",
-        "x": 290.0
+        "x": 1150.0
       },
       {
         "id": "shop_hammer",
-        "x": 370.0
+        "x": 1380.0
       },
       {
         "id": "shop_scythe",
-        "x": 450.0
+        "x": 1610.0
       }
     ],
     "farm_plots": [
       {
-        "x": -330.0,
+        "x": -1610.0,
         "side": -1
       },
       {
-        "x": 720.0,
+        "x": 1840.0,
         "side": 1
       }
     ],
     "fire_cart_sites": [
-      -750.0,
-      820.0
+      -460.0,
+      460.0
     ],
-    "hidden_tree_x": -900.0,
-    "hidden_shrine_x": 1110.0,
-    "dice_x": 1010.0,
-    "peddler_x": 910.0,
+    "hidden_tree_x": -2530.0,
+    "hidden_shrine_x": 2990.0,
+    "dice_x": 2760.0,
+    "peddler_x": 2070.0,
     "starter_vagrants": [
-      -400.0,
-      -1300.0,
-      1450.0
+      -360.0,
+      1750.0,
+      2700.0
     ],
     "starter_wildlife": [
       {
@@ -870,25 +885,25 @@
   },
   "wave_scaling": {
     "base_by_day": [
-      2,
-      4,
-      6,
+      3,
+      5,
       8,
-      10,
-      12,
-      15,
+      11,
+      14,
       17,
-      18,
-      18,
-      18,
-      18,
-      18,
-      18,
-      18,
-      18
+      20,
+      22,
+      24,
+      26,
+      26,
+      26,
+      26,
+      26,
+      26,
+      26
     ],
-    "base_cap": 20,
-    "scaled_cap": 28,
+    "base_cap": 26,
+    "scaled_cap": 38,
     "portal_destroyed_bonus": 0.2,
     "expansion": {
       "wall_tier": 0.03,
@@ -906,7 +921,7 @@
       "base": 1.6,
       "from_day": 3,
       "reduce_per_day": 0.1,
-      "min": 0.85
+      "min": 0.8
     },
     "retaliation": {
       "count_base": 3,
@@ -921,17 +936,19 @@
     "guarantees": {
       "flyer_from_day": 3,
       "flyer_min": 1,
-      "flyer_min_wave": 6,
+      "flyer_min_wave": 4,
       "flyer_share": 0.12,
       "brute_from_day": 4,
       "brute_min": 1,
-      "brute_min_wave": 7,
+      "brute_min_wave": 5,
       "brute_share": 0.08,
       "thief_from_day": 4,
       "thief_min": 1,
-      "thief_min_wave": 6,
+      "thief_min_wave": 5,
       "blood_moon_brute_extra": 1,
-      "blood_moon_thief_extra": 1
+      "blood_moon_thief_extra": 1,
+      "thief_max_per_night": 2,
+      "thief_max_per_night_blood_moon": 3
     }
   },
   "bribe": {
@@ -952,22 +969,22 @@
     {
       "id": "west_plain",
       "name": "서쪽 들판",
-      "x": -1300.0,
-      "radius": 270.0,
+      "x": -2050.0,
+      "radius": 330.0,
       "max_wildlife": 2,
-      "camp_x": -1300.0,
-      "camp_block_radius": 120.0,
+      "camp_x": -1840.0,
+      "camp_block_radius": 520.0,
       "building_capacity_cost": 1,
       "hunt_search_range": 1400.0
     },
     {
       "id": "east_plain",
       "name": "동쪽 들판",
-      "x": 1550.0,
-      "radius": 250.0,
+      "x": 3450.0,
+      "radius": 330.0,
       "max_wildlife": 2,
-      "camp_x": 1430.0,
-      "camp_block_radius": 120.0,
+      "camp_x": 3680.0,
+      "camp_block_radius": 520.0,
       "building_capacity_cost": 1,
       "hunt_search_range": 1400.0
     }
@@ -976,7 +993,7 @@
     {
       "id": "outpost_w",
       "label": "서쪽 전초기지",
-      "x": -1410.0,
+      "x": -2070.0,
       "cost": 6,
       "required_town_tier": 2,
       "range": 320.0,
@@ -986,7 +1003,7 @@
     {
       "id": "outpost_e",
       "label": "동쪽 전초기지",
-      "x": 1780.0,
+      "x": 3450.0,
       "cost": 6,
       "required_town_tier": 2,
       "range": 320.0,
@@ -997,48 +1014,62 @@
   "companion_site": {
     "id": "sapsal",
     "label": "삽살개 바위굴",
-    "x": -2150.0,
+    "x": -4710.0,
     "cost": 4,
     "discover_radius": 100.0,
     "bark_cooldown_sec": 20.0
   },
   "sectors": {
-    "min_spacing": 70.0,
+    "min_spacing": 200.0,
     "list": [
       {
         "id": "center",
-        "name": "본진 구역",
-        "x_min": -260.0,
-        "x_max": 260.0,
+        "name": "중심 마을",
+        "x_min": -1725.0,
+        "x_max": 2890.0,
         "unlock_town_tier": 1
       },
       {
         "id": "west_inner",
-        "name": "서쪽 농경 구역",
-        "x_min": -1000.0,
-        "x_max": -260.0,
-        "unlock_town_tier": 1
+        "name": "서쪽 내곽",
+        "x_min": -2875.0,
+        "x_max": -1725.0,
+        "unlock_town_tier": 2
       },
       {
         "id": "east_inner",
-        "name": "동쪽 저잣거리 구역",
-        "x_min": 260.0,
-        "x_max": 1300.0,
-        "unlock_town_tier": 1
-      },
-      {
-        "id": "west_plain",
-        "name": "서쪽 들판",
-        "x_min": -3200.0,
-        "x_max": -1000.0,
+        "name": "동쪽 내곽",
+        "x_min": 2890.0,
+        "x_max": 4250.0,
         "unlock_town_tier": 2
       },
       {
-        "id": "east_plain",
-        "name": "동쪽 들판",
-        "x_min": 1300.0,
-        "x_max": 3200.0,
+        "id": "west_outer",
+        "name": "서쪽 외곽 숲",
+        "x_min": -4100.0,
+        "x_max": -2875.0,
         "unlock_town_tier": 2
+      },
+      {
+        "id": "east_outer",
+        "name": "동쪽 외곽 숲",
+        "x_min": 4250.0,
+        "x_max": 4715.0,
+        "unlock_town_tier": 2
+      },
+      {
+        "id": "west_far",
+        "name": "서쪽 먼 유적",
+        "x_min": -6500.0,
+        "x_max": -4100.0,
+        "unlock_town_tier": 3
+      },
+      {
+        "id": "east_far",
+        "name": "동쪽 먼 유적",
+        "x_min": 4715.0,
+        "x_max": 6500.0,
+        "unlock_town_tier": 3
       }
     ]
   },
@@ -1057,28 +1088,28 @@
     {
       "id": "forest_w",
       "label": "서쪽 숲",
-      "x": -900.0,
-      "radius": 170.0,
-      "sign_x": -1020.0,
-      "trees": 6,
+      "x": -1380.0,
+      "radius": 160.0,
+      "sign_x": -1150.0,
+      "trees": 12,
       "warn_at": 2,
       "slow_mult": 0.85,
       "near_kind": "camp",
       "near_label": "서쪽 방랑자 캠프",
-      "near_x": -1300.0
+      "near_x": -1840.0
     },
     {
       "id": "forest_e",
       "label": "동쪽 숲(보부상 숲)",
-      "x": 890.0,
+      "x": 2300.0,
       "radius": 160.0,
-      "sign_x": 1190.0,
-      "trees": 6,
+      "sign_x": 2530.0,
+      "trees": 12,
       "warn_at": 2,
       "slow_mult": 0.85,
       "near_kind": "peddler",
       "near_label": "보부상",
-      "near_x": 910.0
+      "near_x": 2070.0
     }
   ],
   "builder_work": {
@@ -1094,17 +1125,17 @@
       {
         "id": "meadow_w",
         "label": "들풀 쉼터",
-        "x": -1480.0
-      },
-      {
-        "id": "meadow_e",
-        "label": "들풀 쉼터",
-        "x": 1480.0
+        "x": -3220.0
       },
       {
         "id": "spring",
         "label": "약수터",
-        "x": -2900.0
+        "x": -6090.0
+      },
+      {
+        "id": "meadow_e",
+        "label": "들풀 쉼터",
+        "x": 4370.0
       }
     ]
   },
@@ -1113,5 +1144,123 @@
     "variant": "swift",
     "outside_margin": 60.0,
     "banner": "⚠ 성벽 밖 노출! 어둠 속 도깨비가 세자를 노립니다"
-  }
+  },
+  "costs_wood": {
+    "wall_tier_1": 1,
+    "wall_tier_2": 0,
+    "wall_tier_3": 0,
+    "tower_tier_1": 1,
+    "tower_tier_2": 0,
+    "fire_cart_tier_1": 2,
+    "fire_cart_tier_2": 2,
+    "town_tier_2": 2,
+    "town_tier_3": 3,
+    "farm_plot": 0,
+    "outpost": 2,
+    "hidden_shrine_cost": 0
+  },
+  "resources": {
+    "wood": {
+      "name": "목재",
+      "start": 0,
+      "per_tree": 1,
+      "coin_refund_per_tree": 1
+    },
+    "jade": {
+      "name": "옥",
+      "slots": 3
+    },
+    "stone": {
+      "name": "석재",
+      "stock": false,
+      "tech_unlock": "quarry",
+      "unlocks": [
+        "wall_tier_2",
+        "wall_tier_3",
+        "tower_tier_2"
+      ]
+    }
+  },
+  "quarry": {
+    "id": "quarry",
+    "label": "채석장",
+    "x": -3910.0,
+    "cost": 10,
+    "discover_radius": 110.0
+  },
+  "hermit": {
+    "id": "hermit",
+    "label": "은둔자 장수",
+    "x": -5170.0,
+    "jade_cost": 3,
+    "discover_radius": 110.0,
+    "general_damage_mult": 1.6,
+    "general_range_bonus": 80.0
+  },
+  "stone_statues": [
+    {
+      "id": "statue_guard",
+      "label": "호위 석상",
+      "x": -3450.0,
+      "jade_cost": 2,
+      "discover_radius": 100.0,
+      "buff": "unit_damage",
+      "mult": 1.15,
+      "desc": "모든 유닛 공격력 +15%"
+    },
+    {
+      "id": "statue_harvest",
+      "label": "풍요 석상",
+      "x": 4600.0,
+      "jade_cost": 2,
+      "discover_radius": 100.0,
+      "buff": "farm_income",
+      "bonus": 1,
+      "desc": "논 수확 +1엽전"
+    }
+  ],
+  "jade_chests": [
+    {
+      "id": "jade_w1",
+      "label": "보석 상자 (서쪽 유적)",
+      "x": -5860.0,
+      "jades": 3,
+      "cost": 2
+    },
+    {
+      "id": "jade_w2",
+      "label": "보석 상자 (서쪽 유적)",
+      "x": -5630.0,
+      "jades": 4,
+      "cost": 2
+    },
+    {
+      "id": "jade_w3",
+      "label": "보석 상자 (서쪽 유적)",
+      "x": -5400.0,
+      "jades": 3,
+      "cost": 2
+    },
+    {
+      "id": "jade_e1",
+      "label": "보석 상자 (동쪽 유적)",
+      "x": 4830.0,
+      "jades": 3,
+      "cost": 2
+    },
+    {
+      "id": "jade_e2",
+      "label": "보석 상자 (동쪽 유적)",
+      "x": 5060.0,
+      "jades": 4,
+      "cost": 2
+    },
+    {
+      "id": "jade_e3",
+      "label": "보석 상자 (동쪽 유적)",
+      "x": 5290.0,
+      "jades": 4,
+      "cost": 2
+    }
+  ]
 }
