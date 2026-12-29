@@ -5090,6 +5090,7 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_B: action = "battle"
 		KEY_Z: action = "jades"
 		KEY_X: action = "break_gate"
+		KEY_V: action = "tier_up"
 	if action == "":
 		return false
 	return apply_debug_action(action)
@@ -5206,6 +5207,10 @@ func apply_debug_action(action: String) -> bool:
 					if damage_small_gate(gi_d, 9999.0):
 						broken += 1
 			add_banner("디버그: 작은 귀문 %d곳 봉쇄 (누적 %d곳)" % [broken, get_small_gates_destroyed_count()], 1.5)
+			return true
+		"tier_up":
+			town_center["tier"] = mini(int(town_center.get("max_tier", 3)), int(town_center.get("tier", 1)) + 1)
+			add_banner("디버그: 본진 %d단계" % int(town_center["tier"]), 1.5)
 			return true
 		"wall":
 			if not walls.is_empty():
@@ -8552,7 +8557,7 @@ func _get_debug_status_text() -> String:
 	var fc_tiers: Array = []
 	for fc in fire_carts:
 		fc_tiers.append(str(int(fc["tier"])))
-	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · E 성벽 · B 전투 · Q/H/J/2/3 먼 구역" % [
+	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · E 성벽 · B 전투 · Q/H/J/2/3 먼 구역" % [
 		king_x, get_sector_name_at(king_x), rng.x, rng.y,
 		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(),
 		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),
