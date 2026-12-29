@@ -58,14 +58,40 @@ OUTPOSTS = B["outposts"]
 HUNTING = B["hunting_grounds"]
 TOWER_BONUS = TOW["field_bonus"]
 FORESTS = B.get("forests", [])
+TREE_CFG = B.get("trees", {})
+DISPERSED_TREES = B.get("dispersed_trees", [])
+TREE_RADIUS = float(TREE_CFG.get("radius", 68.0))
+TREE_SLOW = float(TREE_CFG.get("slow_mult", 0.55))
 STAM = B.get("stamina", {})
 BW = B.get("builder_work", {})
 DKK_WALL_PER_DAY = DK.get("wall_damage_per_day", 0.0)
 
-def forest_slow_mult(x):
+
+def build_tree_xs():
+    """Sprint 16: 숲 군락 나무(균등 배치) + 전 구간 분산 나무의 x 목록 (게임의 trees 초기화와 동일)."""
+    xs = []
     for f in FORESTS:
-        if abs(float(x) - float(f["x"])) <= float(f["radius"]):
-            return float(f.get("slow_mult", 0.6))
+        n = int(f.get("trees", 12))
+        spread = float(f["radius"]) * float(f.get("spread_ratio", 0.78))
+        for i in range(n):
+            frac = 0.0 if n <= 1 else (-1.0 + 2.0 * i / (n - 1))
+            xs.append(float(f["x"]) + frac * spread)
+    for dt in DISPERSED_TREES:
+        if isinstance(dt, dict):
+            xs.append(float(dt.get("x", 0.0)))
+    return xs
+
+
+TREE_XS = build_tree_xs()
+TOTAL_TREES = len(TREE_XS)
+TOTAL_WOOD_SUPPLY = TOTAL_TREES * int(WOOD_CFG.get("per_tree", 1))
+
+
+def forest_slow_mult(x):
+    """Sprint 16: 살아 있는 나무 하나라도 줄기/수관 범위(68px) 안이면 x0.55 1회 적용(비중첩)."""
+    for tx in TREE_XS:
+        if abs(float(x) - tx) <= TREE_RADIUS:
+            return TREE_SLOW
     return 1.0
 
 
@@ -132,8 +158,8 @@ def build_scenario(defn):
         "pouch": 20,
         "portals_destroyed": 0,
         "quarry_tech": False,
-        "wood": sum(int(f.get("trees", 0)) for f in B.get("forests", [])) * int(WOOD_CFG.get("per_tree", 1)),
-        "wood_start": sum(int(f.get("trees", 0)) for f in B.get("forests", [])) * int(WOOD_CFG.get("per_tree", 1)),
+        "wood": TOTAL_WOOD_SUPPLY,
+        "wood_start": TOTAL_WOOD_SUPPLY,
         "wood_used": 0,
         "jades": 0,
         "hermit": False,
@@ -891,7 +917,7 @@ def print_table(label, rows, defeat_day, st):
 
 
 if __name__ == "__main__":
-    print("킹덤오브조선 Sprint 15 밸런스 시뮬레이션 — 난이도(벽 도달·피해) / 자원 다원화(옥·목재·석재 기술) / 소프트락 검증 + Sprint 14 검수 7항목")
+    print("킹덤오브조선 Sprint 16 밸런스 시뮬레이션 — 전 구간 분산 나무·자연 방벽 감속(x0.55)·목재 수급 재검증 + Sprint 15/14 검수 항목")
     print("가정: 뇌물·탈것 특수능력·수동 어보도둑 회피는 사용하지 않음(보수적). 떨어진 어보는 회수 가능으로 계산. 밤 90초 0.5초 틱 결정론 모사.")
     core = ["무방비", "활잡이 우선", "성벽 우선", "기본 방어", "강화 방어"]
     results = {}
@@ -946,13 +972,13 @@ if __name__ == "__main__":
               f"{'예' if dd is None else '아니오'} | {rows[-1]['archers']}")
 
     print("\n[S15-3] 자원 다원화 · 소프트락 검증")
-    wood_supply = sum(int(f.get("trees", 0)) for f in B.get("forests", [])) * int(WOOD_CFG.get("per_tree", 1))
+    wood_supply = TOTAL_WOOD_SUPPLY
     wc = COSTS_WOOD
     wood_sink = (2 * wc.get("wall_tier_1", 0) + 4 * wc.get("tower_tier_1", 0)
                  + 2 * (wc.get("fire_cart_tier_1", 0) + wc.get("fire_cart_tier_2", 0))
                  + wc.get("town_tier_2", 0) + wc.get("town_tier_3", 0) + 2 * wc.get("outpost", 0))
     wood_min = 2 * wc.get("wall_tier_1", 0) + wc.get("town_tier_2", 0)
-    print(f"- 목재: 수급 총량 {wood_supply} (숲 2곳 × 소나무 {B['forests'][0]['trees']}그루 × {WOOD_CFG.get('per_tree', 1)} · 벌목 시 주문 엽전 {WOOD_CFG.get('coin_refund_per_tree', 1)}닢 회수)")
+    print(f"- 목재: 수급 총량 {wood_supply} (숲 2곳 × 소나무 {B['forests'][0]['trees']}그루 = {sum(int(f.get('trees', 0)) for f in FORESTS)} + 분산 나무 {len(DISPERSED_TREES)}그루 = {TOTAL_TREES}그루 × {WOOD_CFG.get('per_tree', 1)} · 벌목 시 주문 엽전 {WOOD_CFG.get('coin_refund_per_tree', 1)}닢 회수)")
     print(f"  · 전체 목조 소모 {wood_sink} (목책 2×{wc.get('wall_tier_1')} · 목조 망루 4×{wc.get('tower_tier_1')} · 화차/신기전 2×({wc.get('fire_cart_tier_1')}+{wc.get('fire_cart_tier_2')}) · 본진 2/3단계 {wc.get('town_tier_2')}/{wc.get('town_tier_3')} · 전초 2×{wc.get('outpost')})")
     print(f"  · 필수 목조 경로(목책 2 + 본진 2단계) {wood_min} ≤ 수급 {wood_supply} / 전체 소모 {wood_sink} ≤ 수급 {wood_supply} → 잉여 {wood_supply - wood_sink} (소프트락 없음)")
     jade_sum = sum(int(c.get("jades", 0)) for c in JADE_CHESTS)
@@ -1047,3 +1073,54 @@ if __name__ == "__main__":
         last = rows[-1]
         lost = st.get("archers_lost_total", 0) or 0
         print(f"{label} | {dd if dd else '생존'} | {col_days if col_days else '없음'} | {seal_days if seal_days else '없음'} | {last['tools_lost_total']} | {last['rehired_total']}/{last['tools_lost_total']} | {last['emergency_paid']:.0f} | {lost} | {last['archers']}")
+
+    print("\n" + "=" * 78)
+    print("[S16] Sprint 16 (seq 88) — 전 구간 분산 나무 · 자연 방벽 감속 · 목재 수급")
+    sectors16 = B.get("sectors", {}).get("list", [])
+    sec_names = {sc["id"]: sc["name"] for sc in sectors16}
+    sec_count = {sc["name"]: 0 for sc in sectors16}
+    forest_sec = 0
+    disp_sec = 0
+    for tx in TREE_XS:
+        nm = "기타"
+        for sc in sectors16:
+            if float(sc["x_min"]) <= tx <= float(sc["x_max"]):
+                nm = sc["name"]
+                break
+        sec_count[nm] = sec_count.get(nm, 0) + 1
+    disp_xs = [float(d["x"]) for d in DISPERSED_TREES if isinstance(d, dict)]
+    print(f"- 나무 총 {TOTAL_TREES}그루 = 숲 군락 {sum(int(f.get('trees', 12)) for f in FORESTS)}(서쪽·동쪽 숲 12+12) + 전 구간 분산 {len(disp_xs)}")
+    print("  · 구역별 나무 수: " + " · ".join(f"{k} {v}" for k, v in sec_count.items()))
+    pl = min((abs(x - float(B["world"]["left_portal_x"])) for x in TREE_XS), default=-1)
+    pr = min((abs(x - float(B["world"]["right_portal_x"])) for x in TREE_XS), default=-1)
+    print(f"  · 귀문 접근로: 좌 귀문({B['world']['left_portal_x']:.0f})에서 가장 가까운 나무 {pl:.0f}px · 우 귀문({B['world']['right_portal_x']:.0f})에서 {pr:.0f}px")
+    poi_xs = [float(p["x"]) for p in B.get("layout", {}).get("walls", [])] + [float(p["x"]) for p in B.get("hunting_grounds", [])] + [float(p["x"]) for p in DISPERSED_TREES]
+    min_poi = min(abs(x - px) for x in TREE_XS for px in [float(v) for v in [B["world"]["left_portal_x"], B["world"]["right_portal_x"]]])
+    print(f"  · 감속 범위: 나무마다 반경 {TREE_RADIUS:.0f}px(지름 {TREE_RADIUS * 2:.0f}px), 배율 x{TREE_SLOW} (기존 숲 x0.85) · 여러 나무 겹침 비중첩(1회 적용) · 날도깨비(flying) 제외 · 벌목 시 즉시 제거")
+    spd0 = B["king"]["speed"] * DK["speed_ratio_to_king"]
+    t_one = TREE_RADIUS * 2.0 / spd0
+    t_one_slow = t_one / TREE_SLOW
+    print(f"  · 나무 1그루(지름 {TREE_RADIUS * 2:.0f}px) 통과: 정상 {t_one:.2f}초 → {t_one_slow:.2f}초 (+{t_one_slow - t_one:.2f}초)")
+    # 서쪽/동쪽 귀문→성벽 경로가 지나는 감속 구간 수(범위 원이 겹치는 구간은 합쳐서 계산)
+    def path_slow_time(x_from, x_to):
+        step = 1.0 if x_to >= x_from else -1.0
+        x = x_from
+        normal = 0.0
+        slowed = 0.0
+        while (x <= x_to) if step > 0 else (x >= x_to):
+            m = forest_slow_mult(x)
+            normal += 1.0 / spd0
+            slowed += 1.0 / (spd0 * m)
+            x += step
+        return normal, slowed
+    for side, x0, x1 in (("서쪽", float(B["world"]["left_portal_x"]), float(LEFT_WALL_X)), ("동쪽", float(B["world"]["right_portal_x"]), float(RIGHT_WALL_X))):
+        nrm, slw = path_slow_time(x0, x1)
+        print(f"  · {side} 귀문→성벽({x0:.0f}→{x1:.0f}) 지상 도깨비 통과 시간: 정상 {nrm:.1f}초 → 나무 감속 {slw:.1f}초 (+{slw - nrm:.1f}초, +{(slw / nrm - 1.0) * 100.0:.1f}%)")
+    wc = COSTS_WOOD
+    print(f"- 목재 수급 재검증: 수급 {wood_supply} (나무 {TOTAL_TREES}그루 × {WOOD_CFG.get('per_tree', 1)}) vs 전체 목조 소모 {wood_sink} → 잉여 {wood_supply - wood_sink}")
+    print(f"  · 조정한 목조 비용: 화차/신기전 {wc.get('fire_cart_tier_1')}/{wc.get('fire_cart_tier_2')} (기존 2/2) · 본진 2/3단계 {wc.get('town_tier_2')}/{wc.get('town_tier_3')} (기존 2/3) · 전초기지 {wc.get('outpost')} (기존 2) · 목책 {wc.get('wall_tier_1')}·목조 망루 {wc.get('tower_tier_1')} 유지")
+    print(f"  · 필수 목조 경로(목책 2 + 본진 2단계) {wood_min} ≤ 수급 {wood_supply} / 전체 소모 {wood_sink} ≤ 수급 {wood_supply} (소프트락 없음)")
+    for label in ("기본 방어", "활잡이 우선", "성벽 우선"):
+        rows, st, dd = results[label]
+        unmet = st.get("unmet", [])
+        print(f"  · {label}: 목재 사용 {st.get('wood_used', 0)}/{st.get('wood_start', wood_supply)} · 계획 구매 막힘 {len(unmet)}건")

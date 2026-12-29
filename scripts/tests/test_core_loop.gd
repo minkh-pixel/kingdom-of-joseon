@@ -1644,7 +1644,7 @@ func _init() -> void:
 	# ======================================================================
 	# 11. Sprint 14 seq 80 검수 보강: 숲 완충·벌목·목수 병목·기력·노출·귀환·사냥터 수용
 	# ======================================================================
-	# --- 11a. 숲 완충: 지상 도깨비 이동 감속 x0.85 (1초 이동량) ---
+	# --- 11a. 숲 완충: 지상 도깨비 이동 감속 (Sprint 16: 나무별 x0.55, 1초 이동량) ---
 	main.restart_game()
 	main.wood_stock = 40
 	main.has_quarry_tech = true
@@ -1659,8 +1659,8 @@ func _init() -> void:
 	main.dokkaebis[main.dokkaebis.size() - 1]["x"] = fwx + 40.0
 	main.step_simulation(1.0)
 	var moved_in_forest: float = absf(float(main.dokkaebis[0]["x"]) - (fwx + 40.0))
-	var expect_slow: float = float(main.get_dokkaebi_speed()) * 0.85
-	_assert(absf(moved_in_forest - expect_slow) < 4.0, "S14-80: 숲 안 지상 도깨비 이동 x0.85 (1초 %.1fpx / 정상 %.1fpx)" % [moved_in_forest, main.get_dokkaebi_speed()])
+	var expect_slow: float = float(main.get_dokkaebi_speed()) * 0.55
+	_assert(absf(moved_in_forest - expect_slow) < 4.0, "S14-80: 숲 안 지상 도깨비 이동 x0.55 (Sprint 16 감속, 1초 %.1fpx / 정상 %.1fpx)" % [moved_in_forest, main.get_dokkaebi_speed()])
 
 	# --- 11b. 서쪽 숲 벌목: 목수 병목 -> 경고 -> 완전 벌목 시 캠프 소멸 ---
 	main.restart_game()
@@ -2025,13 +2025,13 @@ func _init() -> void:
 	for _i in range(3):
 		main.drop_coin()
 	_assert(int(main.towers[0]["tier"]) == 1 and main.wood_stock == 0, "S15: 목조 망루 Lv.1 완성 (3엽전+목재1)")
-	# 목재 총 수급 vs 총 소모
+	# 목재 총 수급 vs 총 소모 (Sprint 16: 숲 24 + 분산 나무 16 = 40그루, 목조 소모 38)
 	var wood_supply15 := 0
-	for f15b in main.forests:
-		wood_supply15 += int(f15b["trees"]) * int(main.balance.get_value("resources", "wood", {}).get("per_tree", 1))
+	for t15b in main.trees:
+		wood_supply15 += int(main.balance.get_value("resources", "wood", {}).get("per_tree", 1))
 	var wc15: Dictionary = main.balance.data.get("costs_wood", {})
 	var wood_sink15: int = 2 * int(wc15.get("wall_tier_1", 0)) + 4 * int(wc15.get("tower_tier_1", 0)) + 2 * (int(wc15.get("fire_cart_tier_1", 0)) + int(wc15.get("fire_cart_tier_2", 0))) + int(wc15.get("town_tier_2", 0)) + int(wc15.get("town_tier_3", 0)) + 2 * int(wc15.get("outpost", 0))
-	_assert(wood_supply15 >= wood_sink15 and wood_supply15 == 24 and wood_sink15 == 23, "S15: 목재 총 수급 %d >= 전체 목조 소모 %d (필수 목조 경로 %d — 소프트락 없음)" % [wood_supply15, wood_sink15, 2 * int(wc15.get("wall_tier_1", 0)) + int(wc15.get("town_tier_2", 0))])
+	_assert(wood_supply15 >= wood_sink15 and wood_supply15 == 40 and wood_sink15 == 38, "S15/S16: 목재 총 수급 %d >= 전체 목조 소모 %d (필수 목조 경로 %d — 소프트락 없음, 잉여 %d)" % [wood_supply15, wood_sink15, 2 * int(wc15.get("wall_tier_1", 0)) + int(wc15.get("town_tier_2", 0)), wood_supply15 - wood_sink15])
 
 	# --- 15-6. 석재: 비축 X, 채석장 엽전 개방 → 석벽·석탑 티어 해금 ---
 	main.restart_game()
@@ -2169,6 +2169,185 @@ func _init() -> void:
 	lf4.store_string(JSON.stringify(legacy4))
 	lf4.close()
 	_assert(main.load_game() == true and main.wood_stock == 0 and main.has_quarry_tech == false and main.jade_chests.size() == 6, "S15: 구버전 v4 세이브 호환 — 새 필드는 안전 기본값")
+
+	# ======================================================================
+	# 16. Sprint 16 (seq 88): 전 구간 분산 나무 + 나무별 자연 방벽 감속(0.55)
+	# ======================================================================
+	main.restart_game()
+	main.day = 1
+	main.king_coins = 20
+	main.wood_stock = 0
+	var slow16 := float(main.balance.get_value("trees", "slow_mult", 0.55))
+	var rad16 := float(main.balance.get_value("trees", "radius", 68.0))
+	var base_spd16: float = float(main.get_dokkaebi_speed())
+
+	# --- 16-1. 맵 구간별 나무 분산(7구역 전부, 동·서 귀문 접근로 포함, POI/나무 간 최소 간격) ---
+	var sector_counts16: Dictionary = {}
+	var sectors16: Array = main.balance.get_value("sectors", "list", [])
+	for t16 in main.trees:
+		var zname16 := ""
+		for sc16 in sectors16:
+			if float(t16["x"]) >= float(sc16["x_min"]) and float(t16["x"]) <= float(sc16["x_max"]):
+				zname16 = str(sc16["name"])
+				break
+		sector_counts16[zname16] = int(sector_counts16.get(zname16, 0)) + 1
+	var min_sec16 := 999
+	var sec_parts16: Array = []
+	for sc16 in sectors16:
+		var c16 := int(sector_counts16.get(str(sc16["name"]), 0))
+		min_sec16 = mini(min_sec16, c16)
+		sec_parts16.append("%s %d" % [str(sc16["name"]), c16])
+	var gw_l16 := false
+	var gw_r16 := false
+	for t16 in main.trees:
+		if absf(float(t16["x"]) - float(main.portals[0]["x"])) <= 150.0:
+			gw_l16 = true
+		if absf(float(t16["x"]) - float(main.portals[1]["x"])) <= 150.0:
+			gw_r16 = true
+	var poi_pts16: Array = main.get_layout_points()
+	var min_poi_d16 := 9999.0
+	var min_poi_pair16 := ""
+	for t16 in main.trees:
+		for pp16 in poi_pts16:
+			if str(pp16.get("kind", "")) == "forest":
+				continue
+			var dd16 := absf(float(t16["x"]) - float(pp16["x"]))
+			if dd16 < min_poi_d16:
+				min_poi_d16 = dd16
+				min_poi_pair16 = "%s↔%s" % [str(t16.get("id", "")), str(pp16.get("name", ""))]
+	var min_tree_d16 := 9999.0
+	for i16 in range(main.trees.size()):
+		for j16 in range(i16 + 1, main.trees.size()):
+			var ta16: Dictionary = main.trees[i16]
+			var tb16: Dictionary = main.trees[j16]
+			if str(ta16.get("group", "")) != "" and str(ta16.get("group", "")) == str(tb16.get("group", "")):
+				continue
+			min_tree_d16 = minf(min_tree_d16, absf(float(ta16["x"]) - float(tb16["x"])))
+	var in_world16 := true
+	var forest_tree_n16 := 0
+	var dispersed_n16 := 0
+	for t16 in main.trees:
+		if float(t16["x"]) < float(main.world_min_x) or float(t16["x"]) > float(main.world_max_x):
+			in_world16 = false
+		if str(t16.get("group", "")) == "":
+			dispersed_n16 += 1
+		else:
+			forest_tree_n16 += 1
+	_assert(main.trees.size() == 40 and forest_tree_n16 == 24 and dispersed_n16 == 16, "S16: 벌목 가능 나무 %d그루 (숲 군락 %d + 전 구간 분산 %d)" % [main.trees.size(), forest_tree_n16, dispersed_n16])
+	_assert(min_sec16 >= 1 and sec_parts16.size() == 7, "S16: 맵 7구역 전부에 나무 분산 (최소 %d그루/구역 — %s)" % [min_sec16, " · ".join(PackedStringArray(sec_parts16))])
+	_assert(gw_l16 and gw_r16, "S16: 동·서 귀문 접근로(±150px)에 나무 배치 (좌 %.0f / 우 %.0f)" % [float(main.portals[0]["x"]), float(main.portals[1]["x"])])
+	_assert(min_poi_d16 >= 100.0 and in_world16, "S16: 모든 나무가 건물·POI와 %.0fpx 이상 간격(%s) · 월드 -6500~+6500 안" % [min_poi_d16, min_poi_pair16])
+	_assert(min_tree_d16 >= 100.0, "S16: 서로 다른 군락·분산 나무 최소 간격 %.0fpx (≥100px)" % min_tree_d16)
+
+	# --- 16-2. 나무 감속 범위 안 지상 도깨비 이동 x0.55 (~55%) · 날도깨비 제외 ---
+	var disp1: Dictionary = {}
+	for t16 in main.trees:
+		if str(t16.get("id", "")) == "dt_w_quarry1":
+			disp1 = t16
+			break
+	var disp1_id := str(disp1.get("id", "dt_w_quarry1"))
+	var tx1 := float(disp1["x"])
+	_assert(is_equal_approx(main.get_tree_slow_mult_at(tx1), 0.55) and is_equal_approx(slow16, 0.55), "S16: 살아 있는 나무 감속 계수 x%.2f (범위 %.0fpx)" % [main.get_tree_slow_mult_at(tx1), rad16])
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = tx1 + 20.0
+	main.step_simulation(0.2)
+	var moved_in16: float = absf(float(main.dokkaebis[0]["x"]) - (tx1 + 20.0))
+	var expect_in16: float = base_spd16 * 0.55 * 0.2
+	_assert(absf(moved_in16 - expect_in16) < 2.0, "S16: 나무 범위 안 지상 도깨비 0.2초 이동 %.1fpx = 정상 %.1fpx의 x0.55 (기대 %.1fpx)" % [moved_in16, base_spd16 * 0.2, expect_in16])
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(-1, "flyer")
+	main.dokkaebis[0]["x"] = tx1 + 20.0
+	var fly_start16: float = float(main.dokkaebis[0]["x"])
+	main.step_simulation(0.2)
+	var moved_fly16: float = absf(float(main.dokkaebis[0]["x"]) - fly_start16)
+	var expect_fly16: float = base_spd16 * float(main.get_variant_cfg("flyer").get("speed_mult", 1.4)) * 0.2
+	_assert(bool(main.dokkaebis[0].get("flying", false)) and absf(moved_fly16 - expect_fly16) < 2.0, "S16: 날도깨비는 나무 감속 제외 (같은 자리 0.2초 %.1fpx ≈ 정상 %.1fpx)" % [moved_fly16, expect_fly16])
+
+	# --- 16-3. 범위 밖으로 나가면 즉시 원래 속도로 복귀 ---
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = tx1 + 12.0
+	main.step_simulation(0.1)
+	var slow_tick16: float = absf(float(main.dokkaebis[0]["x"]) - (tx1 + 12.0))
+	main.dokkaebis[0]["x"] = tx1 + rad16 + 5.0
+	var out_mult16: float = main.get_tree_slow_mult_at(tx1 + rad16 + 5.0)
+	main.step_simulation(0.1)
+	var out_moved16: float = absf(float(main.dokkaebis[0]["x"]) - (tx1 + rad16 + 5.0))
+	_assert(slow_tick16 < base_spd16 * 0.1 * 0.7 and is_equal_approx(out_mult16, 1.0), "S16: 범위 안(0.1초 %.1fpx)은 감속, 경계 밖 배율 %.2f" % [slow_tick16, out_mult16])
+	_assert(absf(out_moved16 - base_spd16 * 0.1) < 1.5, "S16: 범위 밖으로 나간 다음 틱 즉시 정상 속도 복귀 (0.1초 %.1fpx / 정상 %.1fpx)" % [out_moved16, base_spd16 * 0.1])
+
+	# --- 16-4. 여러 나무 범위가 겹쳐도 감속 비중첩 (0.55 1회, 0.55² 금지) ---
+	var tw_a: Dictionary = main.trees[0]
+	var tw_b: Dictionary = main.trees[1]
+	var mid16 := (float(tw_a["x"]) + float(tw_b["x"])) * 0.5
+	var overlap16 := absf(mid16 - float(tw_a["x"])) <= rad16 and absf(mid16 - float(tw_b["x"])) <= rad16 and bool(tw_a.get("alive", false)) and bool(tw_b.get("alive", false))
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = mid16
+	main.step_simulation(0.2)
+	var moved_overlap16: float = absf(float(main.dokkaebis[0]["x"]) - mid16)
+	var expect_overlap16: float = base_spd16 * 0.55 * 0.2
+	var stack_expect16: float = base_spd16 * 0.55 * 0.55 * 0.2
+	_assert(overlap16 and absf(moved_overlap16 - expect_overlap16) < 2.0 and absf(moved_overlap16 - stack_expect16) > 3.0, "S16: 겹친 나무 2그루(%s·%s, 간격 %.0fpx) 사이 이동 0.2초 %.1fpx = x0.55 1회 (중첩 x0.55² %.1fpx 아님)" % [str(tw_a["id"]), str(tw_b["id"]), absf(float(tw_a["x"]) - float(tw_b["x"])), moved_overlap16, stack_expect16])
+
+	# --- 16-5. 벌목 완료 시 그 나무의 감속 범위 즉시 제거 (분산 나무 + 숲 군락) ---
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wood_stock = 0
+	main.wood_earned_total = 0
+	main.king_coins = 20
+	main.king_x = tx1
+	main.dropped_coins.clear()
+	main._spawn_unit(main.Job.BUILDER, tx1)
+	main.drop_coin()
+	_assert(int(disp1.get("cut_orders", 0)) == 1 and bool(disp1.get("alive", false)), "S16: 분산 나무 곁에서 엽전 던지면 벌목 주문 1건 (나무 벌목 가능)")
+	for _i16 in range(30):
+		main.step_simulation(0.1)
+	_assert(not bool(disp1.get("alive", true)) and int(disp1.get("cut_orders", 0)) == 0 and main.wood_stock == 1 and main.wood_earned_total == 1, "S16: 분산 나무 벌목 완료 — 목재 +1 비축, 주문 엽전 회수")
+	_assert(is_equal_approx(main.get_tree_slow_mult_at(tx1), 1.0), "S16: 벌목 직후 그 나무의 감속 범위 즉시 제거 (배율 %.2f)" % main.get_tree_slow_mult_at(tx1))
+	main.king_x = 0.0
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = tx1 + 20.0
+	main.step_simulation(0.2)
+	var moved_after_cut16: float = absf(float(main.dokkaebis[0]["x"]) - (tx1 + 20.0))
+	_assert(absf(moved_after_cut16 - base_spd16 * 0.2) < 2.0, "S16: 벌목된 나무 자리에서 도깨비가 곧바로 정상 속도로 이동 (0.2초 %.1fpx / 정상 %.1fpx)" % [moved_after_cut16, base_spd16 * 0.2])
+	# 숲 군락: 한 그루만 베어도 그 나무의 외곽 감속 범위가 즉시 사라진다
+	var f0t0: Dictionary = main.trees[0]
+	var edge_x16 := float(f0t0["x"]) - rad16 + 2.0
+	var edge_before16: float = main.get_tree_slow_mult_at(edge_x16)
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.king_coins = 20
+	main.king_x = float(main.forests[0]["sign_x"])
+	main.dropped_coins.clear()
+	main._spawn_unit(main.Job.BUILDER, float(main.forests[0]["sign_x"]))
+	main.drop_coin()
+	for _i16 in range(30):
+		main.step_simulation(0.1)
+	_assert(int(main.forests[0]["trees_left"]) == 11 and not bool(f0t0.get("alive", true)) and bool(main.trees[1].get("alive", false)), "S16: 숲 군락 벌목 1건 → 첫 나무 1그루만 벌목(남은 11그루)")
+	_assert(is_equal_approx(edge_before16, 0.55) and is_equal_approx(main.get_tree_slow_mult_at(edge_x16), 1.0), "S16: 숲 군락은 한 그루 벌목 시 그 나무 외곽 감속 범위만 즉시 제거 (%.2f → %.2f)" % [edge_before16, main.get_tree_slow_mult_at(edge_x16)])
+
+	# --- 16-6. 나무 상태 세이브 라운드트립 + 구버전(v5) 세이브 호환 ---
+	main._autosave("s16_trees_roundtrip")
+	main.restart_game()
+	_assert(bool(main.trees[0]["alive"]) and bool(_tree_by_id(main, disp1_id).get("alive", false)) and int(main.forests[0]["trees_left"]) == 12, "S16: restart_game 후 모든 나무 살아 있는 초기 상태")
+	_assert(main.load_game() == true and not bool(main.trees[0]["alive"]) and bool(main.trees[1]["alive"]) and not bool(_tree_by_id(main, disp1_id).get("alive", true)) and int(main.forests[0]["trees_left"]) == 11, "S16: 벌목된 나무 상태(분산 + 숲 군락) 세이브 복원")
+	var legacy5: Dictionary = main._serialize_state()
+	legacy5.erase("trees_state")
+	legacy5["version"] = 5
+	for sf5 in (legacy5["forests"] as Array):
+		if str(sf5.get("id", "")) == "forest_w":
+			sf5["trees_left"] = 5
+			sf5["gone"] = false
+	var lf5 := FileAccess.open("user://save.json", FileAccess.WRITE)
+	lf5.store_string(JSON.stringify(legacy5))
+	lf5.close()
+	_assert(main.load_game() == true and int(main.forests[0]["trees_left"]) == 5 and bool(main.trees[4]["alive"]) and not bool(main.trees[5]["alive"]) and bool(_tree_by_id(main, disp1_id).get("alive", false)), "S16: 구버전 v5 세이브 호환 — trees_state 없이 숲 trees_left에서 나무 상태 동기화")
 	main.queue_free()
 
 	if failures.is_empty():
@@ -2179,6 +2358,13 @@ func _init() -> void:
 			printerr("FAIL: %s" % f)
 		printerr("SUMMARY: %d passed, %d failed" % [passed, failures.size()])
 		quit(1)
+
+
+func _tree_by_id(main: Node, tid: String) -> Dictionary:
+	for t in main.trees:
+		if str(t.get("id", "")) == tid:
+			return t
+	return {}
 
 
 func _assert(cond: bool, label: String) -> void:

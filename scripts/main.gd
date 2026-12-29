@@ -430,6 +430,9 @@ var sapsal_bark_timer := 0.0
 var counter_wave_banner_shown := false
 # ---------------- Sprint 14 보강(seq 80): 숲·기력 지점·밤 노출·목수 작업 ----------------
 var forests: Array[Dictionary] = []
+# ---------------- Sprint 16 (seq 88): 전 구간 분산 나무 + 나무별 자연 방벽 감속 ----------------
+var trees: Array[Dictionary] = []
+var tree_cfg: Dictionary = {}
 var stamina_spots: Array[Dictionary] = []
 var exposure_timer := 0.0
 var exposure_spawns := 0
@@ -680,6 +683,35 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 			"near_kind": str(fc0.get("near_kind", "")), "near_label": str(fc0.get("near_label", "")),
 			"near_x": float(fc0.get("near_x", 0.0)), "cut_orders": 0, "cut_work": 0.0,
 			"warned": false, "gone": false,
+		})
+	# Sprint 16 (seq 88): 모든 벌목 가능 나무를 개별 트리 목록으로 관리 — 숲 군락(2×12) + 맵 전 구간 분산 나무
+	tree_cfg = balance.data.get("trees", {}) if balance.data.get("trees", {}) is Dictionary else {}
+	trees.clear()
+	var tree_rad := float(tree_cfg.get("radius", 68.0))
+	var tree_slow := float(tree_cfg.get("slow_mult", 0.55))
+	for f in forests:
+		var total_t := int(f.get("trees", 12))
+		var spread := float(f["radius"]) * float(f.get("spread_ratio", 0.78))
+		for ti in range(total_t):
+			var frac := 0.0 if total_t <= 1 else (-1.0 + 2.0 * float(ti) / float(total_t - 1))
+			var tx := float(f["x"]) + frac * spread
+			trees.append({
+				"id": "%s_t%d" % [str(f["id"]), ti], "x": tx, "radius": tree_rad, "slow_mult": tree_slow,
+				"group": str(f["id"]), "zone": str(f.get("zone", "중심 마을")), "label": str(f["label"]),
+				"alive": true, "cut_orders": 0, "cut_work": 0.0,
+				"phase": float(ti) * 0.73 + float(f["x"]) * 0.01,
+				"height_mult": 0.90 + 0.20 * float((ti * 37 + absi(int(f["x"]))) % 7) / 6.0,
+			})
+	for dc in (balance.data.get("dispersed_trees", []) as Array):
+		if not (dc is Dictionary):
+			continue
+		var dx := float(dc.get("x", 0.0))
+		trees.append({
+			"id": str(dc.get("id", "dt_%d" % trees.size())), "x": dx, "radius": tree_rad, "slow_mult": tree_slow,
+			"group": "", "zone": str(dc.get("zone", "")), "label": str(dc.get("label", "들소나무")),
+			"alive": true, "cut_orders": 0, "cut_work": 0.0,
+			"phase": float(trees.size()) * 0.61,
+			"height_mult": 0.88 + 0.24 * float((absi(int(dx)) / 10) % 7) / 6.0,
 		})
 	stamina_spots.clear()
 	var stam_cfg: Dictionary = balance.data.get("stamina", {})
@@ -1567,6 +1599,15 @@ func _get_context_action() -> Dictionary:
 			if int(f.get("cut_orders", 0)) < max_o:
 				return {"id": "lumber", "label": "벌목 지시 (%d엽전 · 남은 소나무 %d)" % [1, int(f["trees_left"])], "enabled": king_coins >= 1}
 			return {"id": "lumber", "label": "벌목 대기 밀림 (%d/%d)" % [int(f.get("cut_orders", 0)), max_o], "enabled": false}
+	# Sprint 16: 분산 나무 가까이에서도 엽전 1닢으로 벌목 지시
+	var near_tree_i := get_tree_at(king_x, 0.0, true)
+	if near_tree_i != -1:
+		var nt: Dictionary = trees[near_tree_i]
+		if bool(nt.get("alive", true)):
+			var max_ot := int(balance.get_value("builder_work", "max_cut_orders", 2))
+			if int(nt.get("cut_orders", 0)) < max_ot:
+				return {"id": "lumber", "label": "나무 벌목 지시 (1엽전 · 목재 +1)", "enabled": king_coins >= 1}
+			return {"id": "lumber", "label": "벌목 대기 밀림 (%d/%d)" % [int(nt.get("cut_orders", 0)), max_ot], "enabled": false}
 	if not dice_board.is_empty() and absf(king_x - float(dice_board.get("x", 680.0))) <= 90.0:
 		return {"id": "dice", "label": "주사위 굴리기 (%d엽전)" % int(dice_board.get("cost", 2)), "enabled": can_roll_dice()}
 	var near_site := _get_near_mount_site(100.0)
@@ -2582,11 +2623,30 @@ func is_camp_displaced(idx: int) -> bool:
 
 
 # ---------------- Sprint 14 seq 80: 숲(완충·벌목) · 기력 지점 · 밤 노출 · 후퇴선 ----------------
-func get_forest_slow_mult_at(x: float) -> float:
-	for f in forests:
-		if not bool(f.get("gone", false)) and int(f.get("trees_left", 0)) > 0 and absf(x - float(f["x"])) <= float(f["radius"]):
-			return float(f.get("slow_mult", 0.6))
+# ---------------- Sprint 16 (seq 88): 나무별 자연 방벽 감속(0.55, 비중첩) · 벌목 즉시 제거 ----------------
+func get_tree_slow_mult_at(x: float) -> float:
+	# 살아 있는 나무의 줄기/수관 감속 범위 안이면 slow_mult(0.55)를 1회만 적용한다.
+	# 나무 여러 그루의 범위가 겹쳐도 곱하지 않으므로 감속이 중첩되지 않는다.
+	for t in trees:
+		if bool(t.get("alive", true)) and absf(x - float(t["x"])) <= float(t.get("radius", 68.0)):
+			return float(t.get("slow_mult", 0.55))
 	return 1.0
+
+
+func get_tree_at(x: float, margin: float = 0.0, dispersed_only: bool = false) -> int:
+	# 가까운(감속 범위 안) 나무 인덱스 — 분산 나무 상호작용·안내용
+	for i in range(trees.size()):
+		var t: Dictionary = trees[i]
+		if dispersed_only and str(t.get("group", "")) != "":
+			continue
+		if absf(x - float(t["x"])) <= float(t.get("radius", 68.0)) + margin:
+			return i
+	return -1
+
+
+func get_forest_slow_mult_at(x: float) -> float:
+	# 호환용 별칭: 이제 감속은 숲 반경이 아니라 살아 있는 나무마다의 범위로 계산한다
+	return get_tree_slow_mult_at(x)
 
 
 func get_forest_at(x: float, margin: float = 0.0) -> int:
@@ -2601,12 +2661,55 @@ func get_forest_guide_text(idx: int) -> String:
 		return ""
 	var f: Dictionary = forests[idx]
 	if bool(f.get("gone", false)):
-		return "%s — 벌목되어 사라짐 · 숲 완충 없음(적 이동 빨라짐) · %s 떠남" % [str(f["label"]), str(f.get("near_label", ""))]
+		return "%s — 벌목되어 사라짐 · 나무 감속 범위 없음(적 이동 빨라짐) · %s 떠남" % [str(f["label"]), str(f.get("near_label", ""))]
 	var bw := float(balance.get_value("builder_work", "cut_time_per_tree", 2.0))
-	return "%s — 소나무 %d그루 · 숲 완충: 이 구역의 지상 도깨비 이동 x%.2f (%.0f%% 감속)\n[엽전 떨어뜨리기]로 벌목 지시 (1닢=1그루, 목수 1명당 %.1f초/그루) · 모두 베면 %s 떠남!" % [
-		str(f["label"]), int(f.get("trees_left", 0)), float(f.get("slow_mult", 0.6)), (1.0 - float(f.get("slow_mult", 0.6))) * 100.0,
+	return "%s — 소나무 %d그루 · 각 나무 곁의 지상 도깨비 이동 x%.2f (%.0f%% 감속, 여러 나무가 겹쳐도 1회만)\n[엽전 떨어뜨리기]로 벌목 지시 (1닢=1그루, 목수 1명당 %.1f초/그루) · 베어낸 나무는 그루터기만 남고 감속 범위도 사라짐 · 모두 베면 %s 떠남!" % [
+		str(f["label"]), int(f.get("trees_left", 0)), float(f.get("slow_mult", 0.55)), (1.0 - float(f.get("slow_mult", 0.55))) * 100.0,
 		bw, str(f.get("near_label", "")),
 	]
+
+
+func get_tree_guide_text(t: Dictionary) -> String:
+	if t.is_empty():
+		return ""
+	if not bool(t.get("alive", true)):
+		return "그루터기 — 벌목된 %s (감속 범위 없음)" % str(t.get("label", "소나무"))
+	return "%s — 자연 방벽: 이 나무 곁의 지상 도깨비 이동 x%.2f (%.0f%% 감속 · 날도깨비 제외)\n[엽전 떨어뜨리기]로 벌목 지시 (1닢 → 목재 +1, 베면 감속 범위 즉시 소멸)" % [
+		str(t.get("label", "들소나무")), float(t.get("slow_mult", 0.55)), (1.0 - float(t.get("slow_mult", 0.55))) * 100.0,
+	]
+
+
+func _cut_next_tree_in_group(group_id: String) -> Dictionary:
+	# 숲 군락에서 다음 살아 있는 나무 1그루를 베어낸다 — 그 나무의 감속 범위가 즉시 사라진다
+	for t in trees:
+		if str(t.get("group", "")) == group_id and bool(t.get("alive", true)):
+			t["alive"] = false
+			t["cut_orders"] = 0
+			t["cut_work"] = 0.0
+			return t
+	return {}
+
+
+func _cut_tree(t: Dictionary) -> void:
+	# 분산 나무 1그루 벌목 완료: 목재 +1, 주문 엽전 1닢 회수, 감속 범위 즉시 제거(그루터기 표시)
+	if not bool(t.get("alive", true)):
+		return
+	t["alive"] = false
+	t["cut_orders"] = 0
+	t["cut_work"] = 0.0
+	var wood_cfg: Dictionary = balance.get_value("resources", "wood", {}) if balance.get_value("resources", "wood", {}) is Dictionary else {}
+	var per_tree := int(wood_cfg.get("per_tree", 1))
+	wood_stock += per_tree
+	wood_earned_total += per_tree
+	var refund := int(wood_cfg.get("coin_refund_per_tree", 1))
+	if refund > 0:
+		var added_c := add_yeopjeon(refund)
+		if refund - added_c > 0:
+			vault_coins += refund - added_c
+	_spawn_particles("build", float(t["x"]), 8)
+	play_sfx("build")
+	add_banner("%s 벌목 완료 — 목재 +%d (비축 %d) · 그루터기만 남아 감속 범위가 사라졌습니다" % [str(t.get("label", "들소나무")), per_tree, wood_stock], 2.4)
+	_autosave("tree_%s_cut" % str(t.get("id", "")))
 
 
 func _on_forest_tree_cut(f: Dictionary) -> void:
@@ -2625,6 +2728,11 @@ func _on_forest_tree_cut(f: Dictionary) -> void:
 		f["gone"] = true
 		f["trees_left"] = 0
 		f["cut_orders"] = 0
+		for t in trees:
+			if str(t.get("group", "")) == str(f.get("id", "")):
+				t["alive"] = false
+				t["cut_orders"] = 0
+				t["cut_work"] = 0.0
 		add_banner("%s가 사라졌습니다! 숲 완충이 없어져 적이 더 빨리 다가옵니다" % str(f["label"]), 4.0)
 		play_sfx("alert")
 		if str(f.get("near_kind", "")) == "peddler":
@@ -2854,6 +2962,15 @@ func get_exploration_summary_text() -> String:
 		f_notes.append("%s %d그루%s" % [str(f["label"]).substr(0, 3), int(f.get("trees_left", 0)), "(사라짐)" if bool(f.get("gone", false)) else ""])
 	if not f_notes.is_empty():
 		line3 += "\n숲 완충: " + " · ".join(PackedStringArray(f_notes))
+	var dt_alive := 0
+	var dt_total := 0
+	for t in trees:
+		if str(t.get("group", "")) == "":
+			dt_total += 1
+			if bool(t.get("alive", true)):
+				dt_alive += 1
+	if dt_total > 0:
+		line3 += "\n분산 나무 %d/%d그루 생존 (곁의 지상 도깨비 x%.2f)" % [dt_alive, dt_total, float(tree_cfg.get("slow_mult", 0.55))]
 	line3 += "\n목재 비축 %d (벌목 +%d · 사용 %d) · 석재 기술 %s · 보석 상자 %d/%d 개방" % [
 		wood_stock, wood_earned_total, wood_spent_total, "해금" if has_quarry_tech else "미해금",
 		_opened_chests_count(), jade_chests.size(),
@@ -3621,6 +3738,10 @@ func get_nearby_guide_text() -> String:
 	for fi in range(forests.size()):
 		if absf(king_x - float(forests[fi].get("sign_x", forests[fi]["x"]))) <= 70.0:
 			return get_forest_guide_text(fi)
+	# Sprint 16: 분산 나무 안내(감속 범위 안) — 벌목 전에는 자연 방벽, 베이면 그루터기
+	var nti := get_tree_at(king_x, 0.0, true)
+	if nti != -1:
+		return get_tree_guide_text(trees[nti])
 	for si2 in range(stamina_spots.size()):
 		var spd := stamina_spots[si2]
 		if absf(king_x - float(spd["x"])) <= float(spd.get("radius", 90.0)):
@@ -4584,6 +4705,21 @@ func _resolve_coin_interaction(idx: int) -> void:
 			add_banner("%s 벌목 지시 — 목수가 나무를 벱니다 (남은 소나무 %d그루 · 대기 %d)\n모두 베면 완충 소멸 + %s 떠남!" % [str(f["label"]), int(f["trees_left"]), int(f["cut_orders"]), str(f.get("near_label", ""))], 3.0)
 			return
 
+	# --- Sprint 16 (seq 88): 분산 나무 벌목 지시 — 엽전 1닢 → 목재 +1, 베면 그 나무의 감속 범위 소멸 ---
+	for t in trees:
+		if str(t.get("group", "")) == "" and bool(t.get("alive", true)) and absf(float(t["x"]) - cx) <= 55.0:
+			coin["claimed"] = true
+			var max_orders_t := int(balance.get_value("builder_work", "max_cut_orders", 2))
+			if int(t.get("cut_orders", 0)) >= max_orders_t:
+				king_coins = mini(king_max_coins, king_coins + 1)
+				add_banner("나무: 벌목 주문이 밀려 있습니다 — 목수를 더 확보하세요 (대기 %d)" % int(t.get("cut_orders", 0)), 2.5)
+				return
+			t["cut_orders"] = int(t.get("cut_orders", 0)) + 1
+			play_sfx("coin")
+			_spawn_particles("coin", cx, 2)
+			add_banner("%s 벌목 지시 — 목수가 베러 갑니다 (목재 +1 · 베면 이 나무의 감속 범위 소멸)" % str(t.get("label", "들소나무")), 2.8)
+			return
+
 	# --- Sprint 14: 뇌물 — 건설/모집 지점이 아닌 빈 바닥에 던진 엽전 근처의 도깨비를 잠시 물러나게 한다 ---
 	if _try_bribe_with_coin(cx, coin):
 		return
@@ -5461,8 +5597,24 @@ func _update_units(delta: float) -> void:
 									f["cut_work"] = float(f["cut_work"]) - cut_time
 									f["trees_left"] = int(f["trees_left"]) - 1
 									f["cut_orders"] = int(f["cut_orders"]) - 1
-									_spawn_particles("build", fsx, 6)
+									var cut_t_obj := _cut_next_tree_in_group(str(f.get("id", "")))
+									_spawn_particles("build", float(cut_t_obj.get("x", fsx)), 6)
 									_on_forest_tree_cut(f)
+							busy = true
+							break
+				if not busy:
+					# ③-b Sprint 16: 분산 나무 벌목 (나무별 cut_orders)
+					for t in trees:
+						if str(t.get("group", "")) == "" and int(t.get("cut_orders", 0)) > 0 and bool(t.get("alive", true)):
+							var trx := float(t["x"])
+							u["x"] = move_toward(ux, trx, speed * delta)
+							if absf(float(u["x"]) - trx) < 35.0:
+								var cut_time_t := float(balance.get_value("builder_work", "cut_time_per_tree", 2.0))
+								t["cut_work"] = float(t.get("cut_work", 0.0)) + delta
+								while float(t["cut_work"]) >= cut_time_t and int(t.get("cut_orders", 0)) > 0 and bool(t.get("alive", true)):
+									t["cut_work"] = float(t["cut_work"]) - cut_time_t
+									t["cut_orders"] = int(t["cut_orders"]) - 1
+									_cut_tree(t)
 							busy = true
 							break
 				if not busy:
@@ -5843,10 +5995,11 @@ func _update_dokkaebis(delta: float) -> void:
 			e["stagger_timer"] = maxf(0.0, float(e["stagger_timer"]) - delta)
 			continue
 		# Sprint 14: 숲이 적 접근을 늦추는 완충 + 일차에 따른 성벽 피해 증가
+		# Sprint 16 (seq 88): 살아 있는 나무의 감속 범위 안이면 지상 이동 x0.55(비중첩, 범위 밖 즉시 복귀). 날도깨비(flying)는 아래에서 spd를 그대로 사용해 제외된다.
 		var cd := base_cd * float(e.get("cd_mult", 1.0))
 		var spd := base_spd * float(e.get("speed_mult", 1.0))
-		var fc_slow := get_forest_slow_mult_at(float(e["x"]))
-		var ground_spd := spd * fc_slow
+		var tree_slow := get_tree_slow_mult_at(float(e["x"]))
+		var ground_spd := spd * tree_slow
 		var wall_day_scale := 1.0 + float(maxi(0, day - 1)) * float(balance.get_value("dokkaebi", "wall_damage_per_day", 0.06))
 		var dmg := base_dmg * float(e.get("damage_mult", 1.0))
 		var wall_dmg := dmg * float(e.get("wall_damage_mult", 1.0)) * wall_day_scale
@@ -6039,7 +6192,7 @@ func _enter_day() -> void:
 
 func _serialize_state() -> Dictionary:
 	return {
-		"version": 5,
+		"version": 6,
 		"region_idx": region_idx,
 		"day": day,
 		"phase": int(phase),
@@ -6103,6 +6256,7 @@ func _serialize_state() -> Dictionary:
 		"bribes_used": bribes_used,
 		"dokkaebis_bribed": dokkaebis_bribed,
 		"forests": forests,
+		"trees_state": _serialize_trees_state(),
 		"peddler_departed": peddler_departed,
 		"wood_stock": wood_stock,
 		"wood_earned_total": wood_earned_total,
@@ -6117,6 +6271,24 @@ func _serialize_state() -> Dictionary:
 		"jade_chests": jade_chests,
 		"jade_stolen_total": jade_stolen_total,
 	}
+
+
+func _serialize_trees_state() -> Array:
+	var out: Array = []
+	for t in trees:
+		out.append({"id": str(t.get("id", "")), "alive": bool(t.get("alive", true)), "cut_orders": int(t.get("cut_orders", 0)), "cut_work": float(t.get("cut_work", 0.0))})
+	return out
+
+
+func _sync_group_trees(group_id: String, trees_left: int, gone: bool) -> void:
+	var idx_in_group := 0
+	for t in trees:
+		if str(t.get("group", "")) == group_id:
+			t["alive"] = (not gone) and idx_in_group < trees_left
+			if not bool(t["alive"]):
+				t["cut_orders"] = 0
+				t["cut_work"] = 0.0
+			idx_in_group += 1
 
 
 func _autosave(reason: String) -> void:
@@ -6323,6 +6495,19 @@ func load_game() -> bool:
 						f["cut_work"] = float(sf.get("cut_work", 0.0))
 						f["warned"] = bool(sf.get("warned", false))
 						f["gone"] = bool(sf.get("gone", false))
+						_sync_group_trees(str(f.get("id", "")), int(f["trees_left"]), bool(f["gone"]))
+	# Sprint 16 (seq 88): 나무별 상태(살아 있음/벌목) 복원 — 구버전 세이브에는 없으므로 위 숲 동기화 기본값 사용
+	if d.get("trees_state", []) is Array:
+		for st_t in (d.get("trees_state", []) as Array):
+			if not (st_t is Dictionary):
+				continue
+			var tid_s := str(st_t.get("id", ""))
+			for t in trees:
+				if str(t.get("id", "")) == tid_s:
+					t["alive"] = bool(st_t.get("alive", true))
+					t["cut_orders"] = int(st_t.get("cut_orders", 0))
+					t["cut_work"] = float(st_t.get("cut_work", 0.0))
+					break
 	# Sprint 15: 목재·옥·석재 기술·새 POI 복원 (구버전은 안전 기본값)
 	wood_stock = int(d.get("wood_stock", 0))
 	wood_earned_total = int(d.get("wood_earned_total", 0))
@@ -9192,6 +9377,10 @@ func _draw_fish_jumps() -> void:
 
 func _draw_forests() -> void:
 	var gy := ground_y
+	# ① Sprint 16 (seq 88): 모든 벌목 가능 나무(숲 군락 24 + 분산 16)를 개별 렌더
+	for t in trees:
+		_draw_tree(t, gy)
+	# ② 숲(군락) 표식·팻말 — 캠프/보부상 트레이드오프 정보
 	for f in forests:
 		var fx := float(f["x"])
 		var rad := float(f["radius"])
@@ -9200,33 +9389,6 @@ func _draw_forests() -> void:
 		var gone := bool(f.get("gone", false))
 		if not gone:
 			draw_rect(Rect2(fx - rad * 0.9, gy - 2.0, rad * 1.8, 4.0), Color(0.16, 0.24, 0.16, 0.55))
-		var offsets := [-0.74, -0.44, -0.14, 0.18, 0.48, 0.78]
-		for ti in range(total):
-			var tx := fx + float(offsets[ti % offsets.size()]) * rad + float((ti * 17) % 21 - 10)
-			var skip := false
-			for s in shops:
-				if absf(float(s["x"]) - tx) < 34.0:
-					skip = true
-			if absf(float(peddler["x"]) - tx) < 34.0 or absf(float(dice_board["x"]) - tx) < 34.0:
-				skip = true
-			if absf(float(farm_plots[1]["x"]) - tx) < 34.0 or absf(float(fire_carts[1]["x"]) - tx) < 34.0:
-				skip = true
-			if absf(float(hidden_tree["x"]) - tx) < 46.0:
-				skip = true
-			if skip:
-				tx += 46.0
-			if ti < trees_left:
-				var th := 84.0 + float((ti * 13) % 26)
-				draw_rect(Rect2(tx - 4.0, gy - 34.0, 8.0, 34.0), Color(0.34, 0.24, 0.14))
-				draw_rect(Rect2(tx - 4.0, gy - 34.0, 3.0, 34.0), Color(0.24, 0.16, 0.09))
-				draw_colored_polygon(PackedVector2Array([Vector2(tx - 30.0, gy - 28.0), Vector2(tx, gy - th), Vector2(tx + 30.0, gy - 28.0)]), Color(0.18, 0.42, 0.24))
-				draw_colored_polygon(PackedVector2Array([Vector2(tx - 23.0, gy - 46.0), Vector2(tx, gy - th - 12.0), Vector2(tx + 23.0, gy - 46.0)]), Color(0.22, 0.50, 0.28))
-				draw_colored_polygon(PackedVector2Array([Vector2(tx - 15.0, gy - 62.0), Vector2(tx, gy - th - 22.0), Vector2(tx + 15.0, gy - 62.0)]), Color(0.28, 0.58, 0.32))
-				draw_rect(Rect2(tx - 8.0, gy - 36.0, 16.0, 3.0), Color(0.30, 0.20, 0.12))
-			else:
-				draw_rect(Rect2(tx - 7.0, gy - 8.0, 14.0, 8.0), Color(0.42, 0.32, 0.20))
-				draw_rect(Rect2(tx - 7.0, gy - 9.0, 14.0, 3.0), Color(0.74, 0.62, 0.42))
-				draw_circle(Vector2(tx, gy - 8.0), 3.0, Color(0.56, 0.44, 0.28))
 		var sx := float(f.get("sign_x", fx))
 		draw_rect(Rect2(sx - 2.0, gy - 48.0, 4.0, 48.0), Color(0.36, 0.26, 0.16))
 		draw_rect(Rect2(sx - 32.0, gy - 66.0, 64.0, 20.0), Color(0.56, 0.42, 0.24))
@@ -9249,6 +9411,61 @@ func _draw_forests() -> void:
 		if not gone and trees_left > 0:
 			var buf_w := rad * 1.5
 			draw_rect(Rect2(fx - buf_w * 0.5, gy + 4.0, buf_w, 2.0), Color(0.56, 0.86, 0.52, 0.30 + 0.08 * sin(anim_time * 2.0)))
+
+
+func _draw_tree(t: Dictionary, gy: float) -> void:
+	var tx := float(t["x"])
+	var rad := float(t.get("radius", 68.0))
+	var alive := bool(t.get("alive", true))
+	if not alive:
+		# 벌목된 그루터기 — 감속 범위 없음. 밝은 나이테와 작은 톱자국으로 베인 나무임을 표시
+		draw_rect(Rect2(tx - rad, gy + 3.0, rad * 2.0, 1.0), Color(0.40, 0.32, 0.24, 0.18))
+		draw_rect(Rect2(tx - 8.0, gy - 9.0, 16.0, 9.0), Color(0.42, 0.32, 0.20))
+		draw_rect(Rect2(tx - 8.0, gy - 10.0, 16.0, 3.0), Color(0.78, 0.66, 0.44))
+		draw_circle(Vector2(tx, gy - 9.0), 3.0, Color(0.58, 0.45, 0.28))
+		draw_rect(Rect2(tx - 1.0, gy - 22.0, 2.0, 12.0), Color(0.52, 0.42, 0.28))
+		draw_rect(Rect2(tx - 5.0, gy - 25.0, 10.0, 5.0), Color(0.66, 0.66, 0.70))
+		return
+	# 도깨비가 감속 범위 안을 지나가면 잎이 더 크게 흔들린다
+	var rustle := 0.0
+	for e in dokkaebis:
+		if not bool(e.get("flying", false)) and not bool(e.get("bribed", false)) and absf(float(e["x"]) - tx) <= rad:
+			rustle = 1.0
+			break
+	var sway_speed := float(tree_cfg.get("sway_speed", 2.4))
+	var sway_amp := float(tree_cfg.get("sway_amp", 3.0)) * (1.0 + rustle * 2.2)
+	var ph := float(t.get("phase", 0.0))
+	var sway := sin(anim_time * sway_speed + ph) * sway_amp
+	var sway2 := sin(anim_time * sway_speed * 1.7 + ph + 0.8) * sway_amp * 1.4
+	var hm := float(t.get("height_mult", 1.0))
+	var th := 84.0 * hm
+	# 감속 범위 표시(지면 옅은 초록선) — 살아 있는 나무만
+	draw_rect(Rect2(tx - rad, gy + 3.0, rad * 2.0, 2.0), Color(0.56, 0.86, 0.52, 0.20 + 0.06 * sin(anim_time * 2.0 + ph)))
+	# 줄기
+	draw_rect(Rect2(tx - 4.0, gy - 34.0, 8.0, 34.0), Color(0.34, 0.24, 0.14))
+	draw_rect(Rect2(tx - 4.0, gy - 34.0, 3.0, 34.0), Color(0.24, 0.16, 0.09))
+	# 수관 3단 — 윗단일수록 흔들림이 크다
+	draw_colored_polygon(PackedVector2Array([Vector2(tx - 30.0 + sway * 0.35, gy - 28.0), Vector2(tx + sway * 0.5, gy - th), Vector2(tx + 30.0 + sway * 0.35, gy - 28.0)]), Color(0.18, 0.42, 0.24))
+	draw_colored_polygon(PackedVector2Array([Vector2(tx - 23.0 + sway * 0.75, gy - 46.0), Vector2(tx + sway, gy - th - 12.0), Vector2(tx + 23.0 + sway * 0.75, gy - 46.0)]), Color(0.22, 0.50, 0.28))
+	draw_colored_polygon(PackedVector2Array([Vector2(tx - 15.0 + sway2, gy - 62.0), Vector2(tx + sway2 * 1.15, gy - th - 22.0), Vector2(tx + 15.0 + sway2, gy - 62.0)]), Color(0.28, 0.58, 0.32))
+	draw_rect(Rect2(tx - 8.0, gy - 36.0, 16.0, 3.0), Color(0.30, 0.20, 0.12))
+	if rustle > 0.0:
+		# 통과 중 흔들림 표시: 잎이 튀는 작은 점
+		var flick := fmod(anim_time * 3.0 + ph, 1.0)
+		draw_circle(Vector2(tx - 12.0 + sway2, gy - th - 26.0 - flick * 6.0), 2.0, Color(0.72, 0.96, 0.52, 0.85 * (1.0 - flick * 0.6)))
+		draw_circle(Vector2(tx + 14.0 + sway, gy - th - 16.0 - (1.0 - flick) * 6.0), 2.0, Color(0.72, 0.96, 0.52, 0.85 * (0.4 + flick * 0.5)))
+	# 분산 나무: 벌목 주문 진행 바 + 가까이 있을 때 이름표
+	var grp := str(t.get("group", ""))
+	if grp == "":
+		if int(t.get("cut_orders", 0)) > 0:
+			var bw2 := 40.0
+			var cut_t2 := float(balance.get_value("builder_work", "cut_time_per_tree", 2.0))
+			var prog2 := clampf(float(t.get("cut_work", 0.0)) / maxf(0.1, cut_t2), 0.0, 1.0)
+			draw_rect(Rect2(tx - bw2 * 0.5, gy - th - 44.0, bw2, 5.0), Color(0.10, 0.08, 0.08, 0.8))
+			draw_rect(Rect2(tx - bw2 * 0.5, gy - th - 44.0, bw2 * prog2, 5.0), Color(0.86, 0.64, 0.32))
+			_draw_nameplate(tx, gy - th - 52.0, "벌목 대기 %d · 목수 작업" % int(t.get("cut_orders", 0)), Color(1.0, 0.86, 0.58))
+		elif absf(king_x - tx) <= rad:
+			_draw_nameplate(tx, gy - th - 30.0, "%s · 감속 x%.2f" % [str(t.get("label", "들소나무")), float(t.get("slow_mult", 0.55))], Color(0.82, 1.0, 0.78))
 
 
 func _draw_stamina_spots() -> void:

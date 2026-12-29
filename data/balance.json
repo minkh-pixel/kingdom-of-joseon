@@ -1093,10 +1093,11 @@
       "sign_x": -1150.0,
       "trees": 12,
       "warn_at": 2,
-      "slow_mult": 0.85,
+      "slow_mult": 0.55,
       "near_kind": "camp",
       "near_label": "서쪽 방랑자 캠프",
-      "near_x": -1840.0
+      "near_x": -1840.0,
+      "spread_ratio": 0.78
     },
     {
       "id": "forest_e",
@@ -1106,10 +1107,117 @@
       "sign_x": 2530.0,
       "trees": 12,
       "warn_at": 2,
-      "slow_mult": 0.85,
+      "slow_mult": 0.55,
       "near_kind": "peddler",
       "near_label": "보부상",
-      "near_x": 2070.0
+      "near_x": 2070.0,
+      "spread_ratio": 0.78
+    }
+  ],
+  "trees": {
+    "slow_mult": 0.55,
+    "radius": 68.0,
+    "min_poi_clearance": 100.0,
+    "min_spacing": 100.0,
+    "sway_speed": 2.4,
+    "sway_amp": 3.0
+  },
+  "dispersed_trees": [
+    {
+      "id": "dt_w_gwimun",
+      "x": -6220.0,
+      "zone": "서쪽 먼 유적",
+      "label": "서쪽 귀문 앞 소나무"
+    },
+    {
+      "id": "dt_w_far1",
+      "x": -5515.0,
+      "zone": "서쪽 먼 유적",
+      "label": "서쪽 먼 유적 소나무"
+    },
+    {
+      "id": "dt_w_quarry1",
+      "x": -4460.0,
+      "zone": "서쪽 먼 유적",
+      "label": "채석장 앞 소나무"
+    },
+    {
+      "id": "dt_w_quarry2",
+      "x": -4160.0,
+      "zone": "서쪽 먼 유적",
+      "label": "채석장 앞 소나무"
+    },
+    {
+      "id": "dt_w_outer",
+      "x": -3565.0,
+      "zone": "서쪽 외곽 숲",
+      "label": "서쪽 외곽 소나무"
+    },
+    {
+      "id": "dt_w_inner1",
+      "x": -2645.0,
+      "zone": "서쪽 내곽",
+      "label": "서쪽 내곽 소나무"
+    },
+    {
+      "id": "dt_w_inner2",
+      "x": -1955.0,
+      "zone": "서쪽 내곽",
+      "label": "서쪽 들판 소나무"
+    },
+    {
+      "id": "dt_w_wall",
+      "x": -1035.0,
+      "zone": "중심 마을",
+      "label": "서쪽 성벽 앞 소나무"
+    },
+    {
+      "id": "dt_e_wall",
+      "x": 1035.0,
+      "zone": "중심 마을",
+      "label": "동쪽 성벽 앞 소나무"
+    },
+    {
+      "id": "dt_e_village",
+      "x": 1955.0,
+      "zone": "중심 마을",
+      "label": "동쪽 논가 소나무"
+    },
+    {
+      "id": "dt_e_inner1",
+      "x": 3565.0,
+      "zone": "동쪽 내곽",
+      "label": "동쪽 내곽 소나무"
+    },
+    {
+      "id": "dt_e_inner2",
+      "x": 4025.0,
+      "zone": "동쪽 내곽",
+      "label": "동쪽 조선소 앞 소나무"
+    },
+    {
+      "id": "dt_e_outer",
+      "x": 4485.0,
+      "zone": "동쪽 외곽 숲",
+      "label": "동쪽 외곽 소나무"
+    },
+    {
+      "id": "dt_e_far1",
+      "x": 5405.0,
+      "zone": "동쪽 먼 유적",
+      "label": "동쪽 먼 유적 소나무"
+    },
+    {
+      "id": "dt_e_far2",
+      "x": 5865.0,
+      "zone": "동쪽 먼 유적",
+      "label": "봉화대 앞 소나무"
+    },
+    {
+      "id": "dt_e_gwimun",
+      "x": 6325.0,
+      "zone": "동쪽 먼 유적",
+      "label": "동쪽 귀문 앞 소나무"
     }
   ],
   "builder_work": {
@@ -1151,12 +1259,12 @@
     "wall_tier_3": 0,
     "tower_tier_1": 1,
     "tower_tier_2": 0,
-    "fire_cart_tier_1": 2,
-    "fire_cart_tier_2": 2,
-    "town_tier_2": 2,
-    "town_tier_3": 3,
+    "fire_cart_tier_1": 3,
+    "fire_cart_tier_2": 4,
+    "town_tier_2": 4,
+    "town_tier_3": 6,
     "farm_plot": 0,
-    "outpost": 2,
+    "outpost": 4,
     "hidden_shrine_cost": 0
   },
   "resources": {
