@@ -22,7 +22,14 @@ cfg['wasmGzSize']=gzsize
 cfg['wasmGzMirrors']=['https://cdn.jsdelivr.net/gh/minkh-pixel/kingdom-of-joseon@9b97ddd/index.wasm.gz','https://fastly.jsdelivr.net/gh/minkh-pixel/kingdom-of-joseon@9b97ddd/index.wasm.gz','https://gcore.jsdelivr.net/gh/minkh-pixel/kingdom-of-joseon@9b97ddd/index.wasm.gz','https://raw.githubusercontent.com/minkh-pixel/kingdom-of-joseon/9b97ddd/index.wasm.gz']
 cfg['pckMirrors']=[]
 s=s[:m.start()]+'const GODOT_CONFIG = '+json.dumps(cfg,ensure_ascii=False,separators=(',',':'))+';'+s[m.end():]
-lines=["\t\t\t'mainPack': 'index.pck?v=%d&h=%s',"%(psize,h) if "'mainPack'" in ln else ln for ln in s.split('\n')]
+lines=[]
+for ln in s.split('\n'):
+    if "'mainPack'" in ln:
+        lines.append("\t\t\t'mainPack': 'index.pck?v=%d&h=%s'," % (psize, h))
+    else:
+        if ln.strip() == "'onProgress': function (current, total) {" and not any("'mainPack'" in x for x in lines):
+            lines.append("\t\t\t'mainPack': 'index.pck?v=%d&h=%s'," % (psize, h))
+        lines.append(ln)
 open(p,'w',encoding='utf-8').write('\n'.join(lines))
 print('PCK',psize,h,'GZ',gzsize)
 PY
