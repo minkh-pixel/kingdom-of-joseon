@@ -3678,7 +3678,7 @@ func get_nearby_guide_text() -> String:
 # ---------------- Sprint 13: 디버그 단축 (F9) ----------------
 func toggle_debug_mode() -> bool:
 	debug_mode = not debug_mode
-	add_banner(("개발자 모드 ON — 좌표·웨이브·디버그 키 표시 (N 밤/낮 · R 비 · 0~9 이동 · C 엽전)" if debug_mode else "유저 모드로 전환했습니다"), 2.5)
+	add_banner(("개발자 모드 ON — 좌표·웨이브·디버그 키 표시 (N 밤/낮 · R 비 · C 엽전 · W 목재 · E 성벽 · B 전투)" if debug_mode else "유저 모드로 전환했습니다"), 2.5)
 	if btn_dev != null:
 		btn_dev.text = "개발자 모드: 켬 (F1)" if debug_mode else "개발자 모드: 끔 (F1)"
 	if debug_label != null:
@@ -3706,6 +3706,9 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_Q: action = "quarry"
 		KEY_H: action = "hermit"
 		KEY_J: action = "jade"
+		KEY_W: action = "wood"
+		KEY_E: action = "wall"
+		KEY_B: action = "battle"
 	if action == "":
 		return false
 	return apply_debug_action(action)
@@ -3796,6 +3799,32 @@ func apply_debug_action(action: String) -> bool:
 		"statue":
 			if not stone_statues.is_empty():
 				king_x = float(stone_statues[0]["x"])
+			return true
+		"wood":
+			wood_stock += 5
+			king_coins = mini(king_max_coins, king_coins + 5)
+			add_banner("디버그: 목재 +5 · 엽전 +5", 1.5)
+			return true
+		"wall":
+			if not walls.is_empty():
+				king_x = float(walls[0]["x"])
+			return true
+		"battle":
+			# 야간 전투 테스트: 밤으로 전환하고 성벽 앞에 도깨비를 배치
+			if phase != Phase.NIGHT:
+				_enter_night()
+			wave_spawn_queue = 0
+			wave_spawn_index = 0
+			tonight_wave_plan.clear()
+			dokkaebis.clear()
+			for side0 in [-1, 1]:
+				var wxi := 0 if side0 < 0 else 1
+				var wxp := float(walls[wxi]["x"])
+				_spawn_dokkaebi(side0, "normal")
+				dokkaebis[dokkaebis.size() - 1]["x"] = wxp + float(side0) * 220.0
+				night_dokkaebi_spawned += 1
+			phase_timer = maxf(phase_timer, 60.0)
+			add_banner("디버그: 야간 전투 테스트 — 성벽 앞 도깨비 2마리", 2.0)
 			return true
 	return false
 
@@ -6522,7 +6551,7 @@ func _get_debug_status_text() -> String:
 	var fc_tiers: Array = []
 	for fc in fire_carts:
 		fc_tiers.append(str(int(fc["tier"])))
-	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 목재 %d · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · 0~9 이동" % [
+	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 목재 %d · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · W 목재/엽전 · E 성벽 · B 전투 · Q/H/J 먼 구역" % [
 		king_x, get_sector_name_at(king_x), rng.x, rng.y,
 		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(),
 		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),
