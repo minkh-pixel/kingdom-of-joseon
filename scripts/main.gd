@@ -3820,15 +3820,15 @@ func apply_debug_action(action: String) -> bool:
 			var side0 := -1 if king_x < 0.0 else 1
 			var wxi := 0 if side0 < 0 else 1
 			var wxp := float(walls[wxi]["x"])
-			for k in range(3):
+			for k in range(2):
 				_spawn_dokkaebi(side0, "normal")
 				var de: Dictionary = dokkaebis[dokkaebis.size() - 1]
-				de["x"] = wxp + float(side0) * (140.0 + 70.0 * float(k))
-				de["hp"] = 8.0
-				de["max_hp"] = 8.0
+				de["x"] = wxp + float(side0) * (260.0 + 90.0 * float(k))
+				de["hp"] = 12.0
+				de["max_hp"] = 12.0
 				night_dokkaebi_spawned += 1
 			phase_timer = maxf(phase_timer, 60.0)
-			add_banner("디버그: 야간 전투 테스트 — 세자 쪽 성벽 앞 도깨비 3마리", 2.0)
+			add_banner("디버그: 야간 전투 테스트 — 세자 쪽 성벽 앞 도깨비 2마리", 2.0)
 			return true
 	return false
 
