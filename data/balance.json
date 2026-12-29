@@ -1512,7 +1512,7 @@
   "small_gates": {
     "hp_ratio_to_big": 0.5,
     "guard_count": 2,
-    "guard_hp_mult": 0.8,
+    "guard_hp_mult": 1.5,
     "guard_aggro_radius": 230.0,
     "guard_home_offset": 55.0,
     "reward_coins": 6,

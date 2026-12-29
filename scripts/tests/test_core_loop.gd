@@ -2462,10 +2462,10 @@ func _init() -> void:
 	for e17g in main.dokkaebis:
 		if str(e17g.get("role", "")) == "gate_guard":
 			guard_cnt17 += 1
-			if not (int(e17g.get("gate_guard_side", 0)) == -1 or int(e17g.get("gate_guard_side", 0)) == 1) or float(e17g["hp"]) > 2.5:
+			if not (int(e17g.get("gate_guard_side", 0)) == -1 or int(e17g.get("gate_guard_side", 0)) == 1) or float(e17g["hp"]) > 4.6:
 				guard_ok17 = false
 	main._ensure_small_gate_guards()
-	_assert(guard_cnt17 == 4 and guard_ok17 and main.dokkaebis.size() == 4, "S17: 작은 귀문마다 수비 도깨비 2마리(총 4) · 체력 x0.8 · 중복 소환 없음")
+	_assert(guard_cnt17 == 4 and guard_ok17 and main.dokkaebis.size() == 4, "S17: 작은 귀문마다 수비 도깨비 2마리(총 4) · 체력 x1.5(4.5) · 중복 소환 없음")
 	# 활성화 시점: 첫 붉은 달(5일차 밤) 다음 날 밤 = 6일차 밤부터
 	_assert(main.get_big_gate_activation_day() == 6 and main.is_big_gate_active(5) == false and main.is_big_gate_active(6) == true, "S17: 큰 귀문 활성화 시점 = 첫 붉은 달(5일차) 다음 날인 6일차 밤부터")
 	# 활성화 전에는 작은 귀문에서 스폰
