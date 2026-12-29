@@ -5397,7 +5397,7 @@ func _update_units(delta: float) -> void:
 							u["x"] = move_toward(ux, wx, speed * 0.85 * delta)
 					else:
 						var side := -1.0 if i % 2 == 0 else 1.0
-						u["x"] = move_toward(ux, side * 420.0, speed * 0.7 * delta)
+						u["x"] = move_toward(ux, side * 820.0, speed * 0.7 * delta)
 				else:
 					var dside := -1.0 if i % 2 == 0 else 1.0
 					# Sprint 14: 활잡이가 1명뿐이면(초반) 본진 중앙에서 양쪽을 모두 수비
