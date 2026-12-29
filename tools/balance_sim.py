@@ -1510,3 +1510,52 @@ if __name__ == "__main__":
     print("  · 한계: 이 시뮬은 왕이 밤에 성벽 밖으로 나가지 않고, 주민 뱉기·물리 엽전 회수 지연(주민 보유 상한·세자 접근 필요)을 100% 회수로 가정한다 — 실제 초반 수입은 표보다 다소 낮을 수 있다")
     print("  · 한계 2: 돌진 공격은 성벽이 뚫린 뒤 세자·주민에게만 적용되는데, 시뮬은 피격 빈도만 모델링하고 회피(예비 동작 중 이동)는 넣지 않았다 (보수적)")
 
+
+    # =========================================================
+    # S19: 보석(옥)·탈것 배치 비대칭 · 도달 시간 · 영수 후반 획득
+    # =========================================================
+    print("\n" + "=" * 70)
+    print("[S19] 보석·탈것 오른쪽 끝 배치 비대칭 · 도달 시간 · 영수 후반 획득")
+    ev_jade = [e for e in B["exploration_events"]["events"] if e.get("kind") == "jade_chest"]
+    def ev_jades(e):
+        bd = max(0, min(3, int((abs(float(e["x"])) - 6500.0) / 6500.0)))
+        return int(e.get("jades_base", 0)) + int(e.get("jades_per_band", 0)) * bd
+    chest_x = sorted(float(c["x"]) for c in JADE_CHESTS)
+    evj_x = sorted(float(e["x"]) for e in ev_jade)
+    ha_x = float(MOUNT_SITES["haetae"]["x"]); cr_x = float(MOUNT_SITES["cheongryong"]["x"]); stb_x = float(LAYOUT["mount_stable_x"])
+    print("■ 옥·탈것 요소 좌/우 배치 (왼쪽 x<0 / 오른쪽 x>0)")
+    print("구분 | 왼쪽 | 오른쪽 | 좌표(오른쪽)")
+    print(f"- 보석 상자 {len(JADE_CHESTS)}곳 | {sum(1 for x in chest_x if x < 0)} | {sum(1 for x in chest_x if x > 0)} | " + ", ".join(f"{x:,.0f}" for x in chest_x))
+    print(f"- 탐험 옥 상자 {len(evj_x)}곳 | {sum(1 for x in evj_x if x < 0)} | {sum(1 for x in evj_x if x > 0)} | " + ", ".join(f"{x:,.0f}" for x in evj_x))
+    print(f"- 영수 제단 2곳 | {sum(1 for x in (ha_x, cr_x) if x < 0)} | {sum(1 for x in (ha_x, cr_x) if x > 0)} | 해태 {ha_x:,.0f} · 청룡 {cr_x:,.0f}")
+    print(f"- 탈것 마구간 1곳 | {1 if stb_x < 0 else 0} | {1 if stb_x > 0 else 0} | {stb_x:,.0f}")
+    print(f"- 합계 보석원 {len(JADE_CHESTS) + len(evj_x)}곳: 왼쪽 {sum(1 for x in chest_x + evj_x if x < 0)} · 오른쪽 {sum(1 for x in chest_x + evj_x if x > 0)}")
+    print(f"- 옥 총량: 보석 상자 {sum(int(c['jades']) for c in JADE_CHESTS)} + 탐험 옥 상자 {sum(ev_jades(e) for e in ev_jade)} + 작은 귀문 {B['small_gates'].get('reward_jade', 1)}×2 = {sum(int(c['jades']) for c in JADE_CHESTS) + sum(ev_jades(e) for e in ev_jade) + 2} vs 해금 비용 {jade_costs} → 여유 {sum(int(c['jades']) for c in JADE_CHESTS) + sum(ev_jades(e) for e in ev_jade) + 2 - jade_costs}")
+
+    print("\n■ 본진(0) 기준 도달 시간 — 기본 말(260 px/s: 걷기 130 · 달리기 260 · 전력질주 390) / 해태(310) / 청룡(350)")
+    print("지점 | x | 말 걷기 | 말 달리기 | 말 전력질주 | 해태 달리기 | 해태 전력질주 | 청룡 달리기")
+    rows19 = [
+        ("동쪽 작은 귀문", float(B["world"]["small_gate_right_x"])),
+        ("보석 상자 e1 (동쪽 황무지)", chest_x[0]),
+        ("보석 상자 e2", chest_x[1]),
+        ("해태 석상 제단", ha_x),
+        ("보석 상자 e3 (동쪽 끝자락)", chest_x[2]),
+        ("보석 상자 e4", chest_x[3]),
+        ("보석 상자 e5", chest_x[4]),
+        ("청룡 연못 (동쪽 끝)", cr_x),
+        ("보석 상자 e6 (끝)", chest_x[5]),
+        ("맵 끝", float(B["world"]["max_x"])),
+    ]
+    for nm19, d19 in rows19:
+        print(f"- {nm19} | {d19:,.0f} | {d19 / (h * 0.5):.1f}초 | {d19 / h:.1f}초 | {d19 / (h * 1.5):.1f}초 | {d19 / ha:.1f}초 | {d19 / (ha * 1.5):.1f}초 | {d19 / ch:.1f}초")
+    print(f"  · 말 전력질주 지속 {100 / 12.0:.1f}초 = {h * 1.5 * (100 / 12.0):,.0f}px → 해태 제단(19,055px) 전력질주 4.9회분(기력 회복 지점 2곳 경유) · 해태 달리기 편도 {ha_x / ha:.1f}초(<낮 120초) · 청룡 연못은 해태 달리기 {cr_x / ha:.1f}초(<낮 120초)로 하루 안 편도 가능")
+
+    print("\n■ 영수 후반 획득 구조 (시작 이동 수단 = 기본 말 · 해태/청룡 미발견·미해금)")
+    for mid19 in ("haetae", "cheongryong"):
+        s19 = MOUNT_SITES[mid19]; m19 = B["mounts"][mid19]
+        print(f"- {m19['label']} (x={float(s19['x']):,.0f} · 스타일 {s19.get('appear_style')} '{s19.get('appear_banner')}' · 이벤트 {float(s19.get('appear_sec', 3.0)):.1f}초):")
+        print(f"  발견 반경 {float(s19['discover_radius']):.0f}px · 본진 {int(s19.get('required_town_tier', 0))}단계 · 작은 귀문 {int(s19.get('required_small_gate_breached', 0))}곳 봉쇄 · 옥 {int(s19.get('jade_cost', 0))}개(1개씩 슬롯 봉헌) → 강림 이벤트 완료 시 자동 탑승")
+        print(f"  탑승 성능: 속도 {m19['speed']:.0f} · 기력 {m19['max_stamina']:.0f} · 특수능력 {m19['special']}")
+    print("- 획득 전 기본 이동 수단: 기본 말 (속도 260 · 기력 100 · 전력질주 8.3초=3,250px)")
+    print("- 예상 도달 시점: 해태 — 동쪽 외곽 보석 2~3곳(7,160~16,995, 상자당 엽전 2닢)+무관 승급 4엽전 → 대략 3~5일차 도달(말 달리기 편도 73.3초 · 전력질주 48.9초)")
+    print("  청룡 — 본진 2단계(12엽전)+옥 4개+해태로 31,900px(달리기 102.9초, 하루 안 편도) → 대략 7~10일차 도달(말 달리기 편도 122.7초로 낮 120초 초과)")

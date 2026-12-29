@@ -856,6 +856,15 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 				"discover_radius": float(mc.get("discover_radius", 105.0)),
 				"cost": int(mc.get("unlock_cost", balance.get_value("costs", "mount_" + str(mid), 4))),
 				"required_town_tier": int(mc.get("required_town_tier", 0)),
+				# Sprint 19: 영수 후반 획득 — 작은 귀문 봉쇄 조건 + 옥 슬롯 채우기 + 등장 이벤트
+				"required_small_gate_breached": int(mc.get("required_small_gate_breached", 1)),
+				"paid_jades": 0,
+				"appear_style": str(mc.get("appear_style", "emerge")),
+				"appear_sec": float(mc.get("appear_sec", 3.0)),
+				"appear_banner": str(mc.get("appear_banner", "영수 강림!")),
+				"appearing": false,
+				"appear_t": 0.0,
+				"fx_stage": 0,
 				"coins": 0,
 			})
 
@@ -1193,10 +1202,10 @@ func _spawn_coin_burst(amount: int, x: float, spread_px: float = 120.0, kind: St
 		_spawn_single_coin(cx, vx, kind, hh)
 
 
-func _spawn_slot_fly(from_x: float, to_x: float, count: int = 1) -> void:
-	# 지불된 엽전이 세자 → 대상 머리 위 비용 슬롯으로 날아가는 연출
+func _spawn_slot_fly(from_x: float, to_x: float, count: int = 1, kind: String = "coin") -> void:
+	# 지불된 엽전(또는 옥)이 세자 → 대상 머리 위 비용 슬롯으로 날아가는 연출
 	for i in range(maxi(1, count)):
-		slot_fly_fx.append({"from_x": from_x, "to_x": to_x, "age": -0.05 * float(i), "life": 0.36})
+		slot_fly_fx.append({"from_x": from_x, "to_x": to_x, "age": -0.05 * float(i), "life": 0.36, "kind": kind})
 	if slot_fly_fx.size() > 48:
 		slot_fly_fx = slot_fly_fx.slice(slot_fly_fx.size() - 48)
 
@@ -2515,8 +2524,14 @@ func _get_context_action() -> Dictionary:
 	var near_site := _get_near_mount_site(100.0)
 	if not near_site.is_empty() and not _is_mount_unlocked(str(near_site["id"])):
 		var sid := str(near_site["id"])
-		var rem := _get_mount_site_remaining(sid)
-		return {"id": "mount_site", "label": "%s 봉헌 (옥 %d)" % [str(near_site["label"]), rem], "enabled": _can_pay_mount_site(sid)}
+		if bool(near_site.get("appearing", false)):
+			return {"id": "mount_site", "label": "%s — 영수 강림 중…" % str(near_site["label"]), "enabled": false}
+		var lock_txt := get_mount_site_lock_reason(sid)
+		if lock_txt != "":
+			return {"id": "mount_site", "label": "%s — %s" % [str(near_site["label"]), lock_txt], "enabled": false}
+		var paid := int(near_site.get("paid_jades", 0))
+		var total := int(near_site.get("cost", 0))
+		return {"id": "mount_site", "label": "%s 봉헌 (%d/%d · 옥 1개)" % [str(near_site["label"]), paid, total], "enabled": _can_offer_jade_at_mount_site(sid)}
 	if not hermit.is_empty() and not hermit_unlocked and absf(king_x - float(hermit["x"])) <= 95.0:
 		var hcost := int(hermit.get("cost", 3))
 		return {"id": "hermit", "label": "은둔자 장수 청하기 (옥 %d)" % hcost, "enabled": get_total_jades() >= hcost}
@@ -2595,7 +2610,7 @@ func _do_context_action() -> void:
 		"mount_site":
 			var ns := _get_near_mount_site(100.0)
 			if not ns.is_empty():
-				_pay_mount_site(str(ns["id"]))
+				offer_jade_to_mount_site(str(ns["id"]))
 		"hermit":
 			recruit_hermit()
 		"signpost":
@@ -2906,6 +2921,7 @@ func step_simulation(delta: float) -> void:
 			stamina_tired = false
 			add_banner("탈것의 기력이 돌아왔습니다 — 다시 전력질주할 수 있습니다", 2.0)
 	_check_mount_discoveries()
+	_update_mount_appearances(delta)
 
 	if royal_seal_dropped:
 		royal_seal_age += delta
@@ -4009,10 +4025,21 @@ func get_world_map_summary_text() -> String:
 	]
 
 
+func _mount_user_status(mount_id: String) -> String:
+	if _is_mount_unlocked(mount_id):
+		return "탑승"
+	var ms := _get_mount_site_runtime(mount_id)
+	if ms.is_empty() or not _is_mount_discovered(mount_id):
+		return "미발견"
+	if bool(ms.get("appearing", false)):
+		return "강림 중"
+	return "발견 (옥 %d/%d)" % [int(ms.get("paid_jades", 0)), int(ms.get("cost", 0))]
+
+
 func get_exploration_summary_text() -> String:
 	var stages: Array = shipyard.get("stages", [])
-	var h_txt := "해태: " + ("탑승" if haetae_unlocked else ("발견" if haetae_discovered else "미발견"))
-	var c_txt := "청룡: " + ("탑승" if cheongryong_unlocked else ("발견" if cheongryong_discovered else "미발견"))
+	var h_txt := "해태: " + _mount_user_status("haetae")
+	var c_txt := "청룡: " + _mount_user_status("cheongryong")
 	var s_txt := "삽살개: " + ("동반" if has_sapsal else ("발견" if companion_discovered else "미발견"))
 	var line3 := "%s · %s · %s" % [h_txt, c_txt, s_txt]
 	if shrine_blessing:
@@ -4227,7 +4254,9 @@ func _check_mount_discoveries() -> void:
 			continue
 		if absf(king_x - float(ms["x"])) <= float(ms.get("discover_radius", 105.0)):
 			_set_mount_discovered(mid, true)
-			add_banner("%s 발견! 옥 %d개를 바치면 %s 탑승 가능 (좌하단 [봉헌] 버튼)" % [str(ms["label"]), int(ms["cost"]), _mount_label(mid)], 3.5)
+			var req_gate_d := int(ms.get("required_small_gate_breached", 0))
+			var gate_txt_d := " · 작은 귀문 %d곳 봉쇄" % req_gate_d if req_gate_d > 0 else ""
+			add_banner("%s 발견! 옥 %d개를 바치면 %s 강림%s (좌하단 [봉헌] 버튼)" % [str(ms["label"]), int(ms["cost"]), _mount_label(mid), gate_txt_d], 3.8)
 			play_sfx("gong_dawn")
 			_spawn_particles("spark", float(ms["x"]), 16)
 			_autosave("discover_%s" % mid)
@@ -4280,23 +4309,160 @@ func _try_bribe_with_coin(cx: float, coin: Dictionary) -> bool:
 	return false
 
 
+func get_small_gates_destroyed_count() -> int:
+	var c := 0
+	for g in small_gates:
+		if bool(g.get("destroyed", false)):
+			c += 1
+	return c
+
+
 func _get_mount_site_remaining(mount_id: String) -> int:
-	# Sprint 15: 탈것 해금 비용은 옥(jade)이다
+	# Sprint 19: 남은 봉헌 옥 수 (슬롯 채우기) = cost - paid_jades
 	var ms := _get_mount_site_runtime(mount_id)
 	if ms.is_empty():
 		return 0
-	return maxi(0, int(ms.get("cost", 0)))
+	return maxi(0, int(ms.get("cost", 0)) - int(ms.get("paid_jades", 0)))
 
 
-func _can_pay_mount_site(mount_id: String) -> bool:
+func get_mount_site_lock_reason(mount_id: String) -> String:
+	# Sprint 19: 영수 후반 획득 조건 — 발견 + 본진 단계 + 작은 귀문 봉쇄
+	var ms := _get_mount_site_runtime(mount_id)
+	if ms.is_empty():
+		return ""
+	if not _is_mount_discovered(mount_id):
+		return "발견 전"
+	var req_tier := int(ms.get("required_town_tier", 0))
+	if get_town_tier() < req_tier:
+		return "본진 %d단계 필요" % req_tier
+	var req_gate := int(ms.get("required_small_gate_breached", 0))
+	var breached := get_small_gates_destroyed_count()
+	if breached < req_gate:
+		return "작은 귀문 %d곳 봉쇄 필요 (현재 %d곳)" % [req_gate, breached]
+	return ""
+
+
+func _can_offer_jade_at_mount_site(mount_id: String) -> bool:
 	var ms := _get_mount_site_runtime(mount_id)
 	if ms.is_empty():
 		return false
 	if not _is_mount_discovered(mount_id) or _is_mount_unlocked(mount_id):
 		return false
-	if get_town_tier() < int(ms.get("required_town_tier", 0)):
+	if bool(ms.get("appearing", false)):
 		return false
-	return get_total_jades() >= _get_mount_site_remaining(mount_id)
+	if get_mount_site_lock_reason(mount_id) != "":
+		return false
+	return get_total_jades() >= 1 and _get_mount_site_remaining(mount_id) > 0
+
+
+func _can_pay_mount_site(mount_id: String) -> bool:
+	return _can_offer_jade_at_mount_site(mount_id)
+
+
+func offer_jade_to_mount_site(mount_id: String) -> bool:
+	# Sprint 19: 옥 1개를 제단 슬롯에 채운다 (빈 옥 슬롯 → 옥 결정, 슬롯 비행 연출 재활용)
+	var ms := _get_mount_site_runtime(mount_id)
+	if ms.is_empty():
+		return false
+	if not _can_offer_jade_at_mount_site(mount_id):
+		return false
+	if not spend_jades(1):
+		return false
+	ms["paid_jades"] = int(ms.get("paid_jades", 0)) + 1
+	var mx := float(ms.get("x", king_x))
+	_spawn_slot_fly(king_x, mx, 1, "jade")
+	_spawn_particles("jade", mx, 8)
+	play_sfx("coin")
+	var paid := int(ms["paid_jades"])
+	var cost := int(ms.get("cost", 0))
+	if paid >= cost:
+		_begin_mount_appearance(mount_id)
+	else:
+		add_banner("%s 봉헌 %d/%d — 옥 슬롯이 채워집니다 (남은 옥 %d개)" % [str(ms.get("label", "")), paid, cost, cost - paid], 2.4)
+		_autosave("offer_%s_%d" % [mount_id, paid])
+	return true
+
+
+func _begin_mount_appearance(mount_id: String) -> void:
+	# Sprint 19: 등장 이벤트 시작 — 해태는 땅이 갈라지며 솟아오름(emerge), 청룡은 하늘에서 내려옴(descend)
+	var ms := _get_mount_site_runtime(mount_id)
+	if ms.is_empty():
+		return
+	ms["appearing"] = true
+	ms["appear_t"] = 0.0
+	ms["fx_stage"] = 0
+	ms["appear_sec"] = maxf(0.5, float(ms.get("appear_sec", 3.0)))
+	var mx := float(ms.get("x", king_x))
+	var style := str(ms.get("appear_style", "emerge"))
+	shake_timer = maxf(shake_timer, 0.6)
+	play_sfx("gong_dawn")
+	if style == "descend":
+		_spawn_particles("cloud", mx, 18)
+		add_banner("%s — 하늘이 어두워지고 구름이 몰려듭니다…" % str(ms.get("label", "")), 1.8)
+	else:
+		_spawn_particles("dust", mx, 18)
+		_spawn_particles("rock", mx, 10)
+		add_banner("%s — 제단 아래 땅이 갈라지기 시작합니다…" % str(ms.get("label", "")), 1.8)
+
+
+func _update_mount_appearances(delta: float) -> void:
+	for ms in _mount_sites_runtime:
+		if not bool(ms.get("appearing", false)):
+			continue
+		var mid := str(ms["id"])
+		var mx := float(ms.get("x", 0.0))
+		var dur := maxf(0.5, float(ms.get("appear_sec", 3.0)))
+		ms["appear_t"] = float(ms.get("appear_t", 0.0)) + delta
+		var t := float(ms["appear_t"])
+		var p := clampf(t / dur, 0.0, 1.0)
+		var style := str(ms.get("appear_style", "emerge"))
+		var stage := int(ms.get("fx_stage", 0))
+		if style == "descend":
+			if stage == 0 and p >= 0.22:
+				ms["fx_stage"] = 1
+				play_sfx("cannon")
+				_spawn_particles("spark", mx, 14)
+				add_banner("천둥이 칩니다! 구름을 가르고 무언가 내려옵니다…", 1.8)
+				shake_timer = maxf(shake_timer, 0.35)
+			elif stage == 1 and p >= 0.55:
+				ms["fx_stage"] = 2
+				_spawn_particles("cloud", mx, 14)
+				play_sfx("hit")
+				shake_timer = maxf(shake_timer, 0.3)
+			elif stage == 2 and p >= 0.82:
+				ms["fx_stage"] = 3
+				_spawn_particles("spark", mx, 26)
+				play_sfx("gong_dawn")
+		else:
+			if stage == 0 and p >= 0.22:
+				ms["fx_stage"] = 1
+				play_sfx("build")
+				_spawn_particles("rock", mx, 16)
+				_spawn_particles("dust", mx, 16)
+				add_banner("땅이 갈라지고 돌조각이 튀어 오릅니다!", 1.8)
+				shake_timer = maxf(shake_timer, 0.35)
+			elif stage == 1 and p >= 0.55:
+				ms["fx_stage"] = 2
+				_spawn_particles("dust", mx, 18)
+				play_sfx("hit")
+				shake_timer = maxf(shake_timer, 0.3)
+			elif stage == 2 and p >= 0.82:
+				ms["fx_stage"] = 3
+				_spawn_particles("spark", mx, 26)
+				play_sfx("gong_dawn")
+		if t >= dur:
+			_finish_mount_appearance(mid)
+
+
+func _finish_mount_appearance(mount_id: String) -> void:
+	var ms := _get_mount_site_runtime(mount_id)
+	if ms.is_empty():
+		return
+	ms["appearing"] = false
+	ms["appear_t"] = 0.0
+	ms["fx_stage"] = 0
+	ms["coins"] = 0
+	_unlock_mount(mount_id)
 
 
 func _unlock_mount(mount_id: String) -> void:
@@ -4305,24 +4471,35 @@ func _unlock_mount(mount_id: String) -> void:
 	elif mount_id == "cheongryong":
 		cheongryong_unlocked = true
 	var ms := _get_mount_site_runtime(mount_id)
+	var mx := float(ms.get("x", king_x)) if not ms.is_empty() else king_x
 	if not ms.is_empty():
 		ms["coins"] = 0
-	add_banner("%s 해금! 탈것 마구간(본진 서쪽)이나 좌하단 버튼으로 교체하세요" % _mount_label(mount_id), 3.5)
-	_spawn_particles("spark", float(ms.get("x", king_x)) if not ms.is_empty() else king_x, 20)
+	# Sprint 19: 등장 이벤트 완료 → 해금과 동시에 자동 탑승
+	_apply_mount_stats(mount_id)
+	shake_timer = maxf(shake_timer, 0.4)
+	_spawn_particles("spark", mx, 30)
+	var sp_txt := str(balance.data.get("mounts", {}).get(mount_id, {}).get("special", "특수능력"))
+	add_banner("%s 세자가 %s에 올라탔습니다 — 특수능력: %s" % [str(ms.get("appear_banner", "영수 강림!")), _mount_label(mount_id), sp_txt], 4.2)
 	play_sfx("win")
 	_autosave("unlock_%s" % mount_id)
 
 
 func _pay_mount_site(mount_id: String) -> bool:
-	if not _can_pay_mount_site(mount_id):
+	# Sprint 19: 남은 옥 슬롯을 한 번에 채워 봉헌 (한 개씩은 offer_jade_to_mount_site)
+	var ms := _get_mount_site_runtime(mount_id)
+	if ms.is_empty():
+		return false
+	if not _can_offer_jade_at_mount_site(mount_id):
 		return false
 	var rem := _get_mount_site_remaining(mount_id)
-	if not spend_jades(rem):
+	if get_total_jades() < rem:
 		return false
-	var ms := _get_mount_site_runtime(mount_id)
-	ms["coins"] = int(ms.get("cost", 0))
-	_unlock_mount(mount_id)
-	return true
+	for _i in range(rem):
+		if not offer_jade_to_mount_site(mount_id):
+			break
+		if bool(ms.get("appearing", false)):
+			return true
+	return bool(ms.get("appearing", false)) or _is_mount_unlocked(mount_id)
 
 
 func recruit_hermit() -> bool:
@@ -4688,13 +4865,15 @@ func get_mount_site_guide_text(mount_id: String) -> String:
 	var label := str(ms["label"])
 	var mlabel := _mount_label(mount_id)
 	if _is_mount_unlocked(mount_id):
-		return "%s — %s 탑승 가능! 탈것 마구간(본진 서쪽)이나 좌하단 버튼으로 교체" % [label, mlabel]
+		return "%s — %s 탑승 가능! 탈것 마구간(본진 동쪽)이나 좌하단 버튼으로 교체" % [label, mlabel]
 	if not _is_mount_discovered(mount_id):
 		return ""
-	var req := int(ms.get("required_town_tier", 0))
-	if get_town_tier() < req:
-		return "%s — %s의 석상이 잠겨 있습니다 (본진 %d단계 필요)" % [label, mlabel, req]
-	return "%s — %s 해금: 옥 %d개 봉헌 (가진 옥 %d·금고 %d)\n좌하단 [봉헌] 버튼으로 옥을 바치세요" % [label, mlabel, _get_mount_site_remaining(mount_id), king_jades, vault_jades]
+	if bool(ms.get("appearing", false)):
+		return "%s — %s 강림 중! 땅과 하늘이 갈라지는 이벤트가 끝나면 자동으로 탑승합니다" % [label, mlabel]
+	var lock_txt := get_mount_site_lock_reason(mount_id)
+	if lock_txt != "":
+		return "%s — %s의 룬이 잠겨 있습니다 (%s)\n영수는 게임을 진행한 뒤 동쪽 제단에서 옥을 바쳐 강림시킵니다" % [label, mlabel, lock_txt]
+	return "%s — %s 해금: 옥 %d개 봉헌 (슬롯 %d/%d · 가진 옥 %d·금고 %d)\n좌하단 [봉헌] 버튼으로 옥 1개씩 채우세요 — 다 채우면 영수 등장 이벤트" % [label, mlabel, int(ms.get("cost", 0)), int(ms.get("paid_jades", 0)), int(ms.get("cost", 0)), king_jades, vault_jades]
 
 
 func _landmark_reward_text(reward: String) -> String:
@@ -4869,7 +5048,7 @@ func get_nearby_guide_text() -> String:
 		var names: Array = []
 		for mid in _get_unlocked_mount_ids():
 			names.append(_mount_label(str(mid)))
-		return "탈것 마구간 — 보유: %s · 해태(서쪽 제단)·청룡(동쪽 연못)은 탐험으로 발견해야 합니다" % ", ".join(PackedStringArray(names))
+		return "탈것 마구간 — 보유: %s · 해태·청룡(영수)은 게임을 진행한 뒤 동쪽 끝 제단에서 옥을 바쳐 강림시킵니다" % ", ".join(PackedStringArray(names))
 	return ""
 
 
@@ -4909,6 +5088,8 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_W: action = "coin_drop"
 		KEY_E: action = "wall"
 		KEY_B: action = "battle"
+		KEY_Z: action = "jades"
+		KEY_X: action = "break_gate"
 	if action == "":
 		return false
 	return apply_debug_action(action)
@@ -4960,10 +5141,10 @@ func apply_debug_action(action: String) -> bool:
 			king_x = float(hidden_shrine.get("x", 920.0))
 			return true
 		"haetae":
-			king_x = float(_get_mount_site_runtime("haetae").get("x", -2450.0))
+			king_x = float(_get_mount_site_runtime("haetae").get("x", 19055.0))
 			return true
 		"cheongryong":
-			king_x = float(_get_mount_site_runtime("cheongryong").get("x", 1900.0))
+			king_x = float(_get_mount_site_runtime("cheongryong").get("x", 29835.0))
 			return true
 		"beacon":
 			king_x = float(_get_landmark("beacon").get("x", 2400.0))
@@ -5013,6 +5194,18 @@ func apply_debug_action(action: String) -> bool:
 		"coin_drop":
 			_spawn_coin_burst(5, king_x + 40.0, 70.0, "burst")
 			add_banner("디버그: 엽전 5닢 드롭", 1.5)
+			return true
+		"jades":
+			grant_jades(5)
+			add_banner("디버그: 옥 5개 (소지 %d · 금고 %d)" % [king_jades, vault_jades], 1.5)
+			return true
+		"break_gate":
+			var broken := 0
+			for gi_d in range(small_gates.size()):
+				if not bool(small_gates[gi_d].get("destroyed", false)):
+					if damage_small_gate(gi_d, 9999.0):
+						broken += 1
+			add_banner("디버그: 작은 귀문 %d곳 봉쇄 (누적 %d곳)" % [broken, get_small_gates_destroyed_count()], 1.5)
 			return true
 		"wall":
 			if not walls.is_empty():
@@ -5552,11 +5745,15 @@ func _resolve_coin_interaction(idx: int) -> void:
 			coin["claimed"] = true
 			if not _is_mount_discovered(mid):
 				_set_mount_discovered(mid, true)
-				add_banner("%s 발견! 옥 %d개를 바치면 %s 탑승 (좌하단 [봉헌] 버튼)" % [str(ms["label"]), int(ms["cost"]), _mount_label(mid)], 3.5)
+				add_banner("%s 발견! 옥 %d개를 바치면 %s 강림 (좌하단 [봉헌] 버튼)" % [str(ms["label"]), int(ms["cost"]), _mount_label(mid)], 3.5)
 				_autosave("discover_%s" % mid)
 			king_coins = mini(king_max_coins, king_coins + 1)
 			if not _is_mount_unlocked(mid):
-				add_banner("%s — 봉헌에 옥 %d개가 필요합니다 (가진 옥 %d·금고 %d)" % [str(ms["label"]), int(ms["cost"]), king_jades, vault_jades], 2.5)
+				var lock_txt_c := get_mount_site_lock_reason(mid)
+				if lock_txt_c != "":
+					add_banner("%s — %s" % [str(ms["label"]), lock_txt_c], 2.5)
+				else:
+					add_banner("%s — 봉헌 %d/%d (가진 옥 %d·금고 %d) · 좌하단 [봉헌] 버튼으로 옥 1개씩" % [str(ms["label"]), int(ms.get("paid_jades", 0)), int(ms["cost"]), king_jades, vault_jades], 2.8)
 			return
 
 	# 탐험 랜드마크 (폐허 / 약수터 / 봉화대 / 뱃길 등대)
@@ -6632,6 +6829,26 @@ func _spawn_particles(kind: String, x: float, count: int) -> void:
 				spd = 22.0 + float((i * 7) % 22)
 				life = 0.8
 				size = 2.5
+			"jade":
+				col = Color(0.42, 0.96, 0.72) if i % 2 == 0 else Color(0.82, 1.0, 0.92)
+				spd = 30.0 + float((i * 9) % 26)
+				life = 0.7
+				size = 3.2
+			"dust":
+				col = Color(0.76, 0.66, 0.50) if i % 2 == 0 else Color(0.62, 0.52, 0.38)
+				spd = 24.0 + float((i * 15) % 34)
+				life = 0.9
+				size = 5.5
+			"rock":
+				col = Color(0.54, 0.50, 0.44) if i % 2 == 0 else Color(0.40, 0.36, 0.32)
+				spd = 54.0 + float((i * 21) % 44)
+				life = 0.75
+				size = 4.5
+			"cloud":
+				col = Color(0.82, 0.86, 0.92) if i % 2 == 0 else Color(0.66, 0.72, 0.82)
+				spd = 18.0 + float((i * 11) % 30)
+				life = 1.0
+				size = 7.0
 		particles.append({
 			"x": x + cos(ang) * 6.0,
 			"y": ground_y - 26.0 - float((i * 5) % 18),
@@ -7674,7 +7891,7 @@ func _enter_day() -> void:
 
 func _serialize_state() -> Dictionary:
 	return {
-		"version": 8,
+		"version": 9,
 		"small_gates": small_gates,
 		"exploration_events": exploration_events,
 		"cleared_lots": cleared_lots,
@@ -7982,7 +8199,18 @@ func load_game() -> bool:
 				var smid := str(sm.get("id", ""))
 				var rts := _get_mount_site_runtime(smid)
 				if not rts.is_empty():
-					rts["coins"] = int(sm.get("coins", 0))
+					rts["coins"] = 0
+					# Sprint 19: 옥 봉헌 슬롯 진행도 복원 · 봉헌은 끝났는데 강림 이벤트 전에 저장된 경우 이어서 강림
+					rts["paid_jades"] = clampi(int(sm.get("paid_jades", 0)), 0, int(rts.get("cost", 0)))
+					if _is_mount_unlocked(smid):
+						rts["paid_jades"] = int(rts.get("cost", 0))
+						rts["appearing"] = false
+						rts["appear_t"] = 0.0
+						rts["fx_stage"] = 0
+					elif int(rts["paid_jades"]) >= int(rts.get("cost", 0)):
+						rts["appearing"] = true
+						rts["appear_t"] = 0.0
+						rts["fx_stage"] = 0
 	_apply_mount_stats(current_mount)
 	mount_stamina = clampf(float(d.get("mount_stamina", mount_max_stamina)), 0.0, mount_max_stamina)
 	# Sprint 13: 조선소/랜드마크/월드맵/날씨/탐험 진행 복원 (신규 필드는 모두 기본값 폴백)
@@ -8266,8 +8494,8 @@ func get_hud_summary_text() -> String:
 
 func get_user_exploration_text() -> String:
 	# 유저 모드용 탐험 요약 (px·좌표·테스트 문구 없음)
-	var h_txt := "해태 " + ("탑승" if haetae_unlocked else ("발견" if haetae_discovered else "미발견"))
-	var c_txt := "청룡 " + ("탑승" if cheongryong_unlocked else ("발견" if cheongryong_discovered else "미발견"))
+	var h_txt := "해태 " + _mount_user_status("haetae")
+	var c_txt := "청룡 " + _mount_user_status("cheongryong")
 	var s_txt := "삽살개 " + ("동반" if has_sapsal else ("발견" if companion_discovered else "미발견"))
 	var st_parts: Array = []
 	for stq in stone_statues:
@@ -8300,7 +8528,7 @@ func jade_stage_text() -> String:
 		if _is_mount_discovered(str(ms["id"])):
 			unlocked.append(str(ms["label"]))
 	if unlocked.is_empty():
-		return "보석 상자 %d개 남음 — 먼 유적에서 옥을 찾아보세요" % rem
+		return "보석 상자 %d개 남음 — 동쪽 끝 유적에서 옥을 찾아 영수를 강림시키세요" % rem
 	return "보석 상자 %d개 남음" % rem
 
 
@@ -8324,7 +8552,7 @@ func _get_debug_status_text() -> String:
 	var fc_tiers: Array = []
 	for fc in fire_carts:
 		fc_tiers.append(str(int(fc["tier"])))
-	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · E 성벽 · B 전투 · Q/H/J 먼 구역" % [
+	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · E 성벽 · B 전투 · Q/H/J/2/3 먼 구역" % [
 		king_x, get_sector_name_at(king_x), rng.x, rng.y,
 		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(),
 		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),
@@ -8823,6 +9051,33 @@ func _draw_cost_pips(x: float, y: float, paid: int, total: int) -> void:
 		_draw_nameplate(x, y - 10, "%d/%d" % [paid, total], prog_col)
 
 
+func _draw_jade_gem(pos: Vector2, r: float = 6.5) -> void:
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(pos.x, pos.y - r), Vector2(pos.x + r * 0.72, pos.y), Vector2(pos.x, pos.y + r), Vector2(pos.x - r * 0.72, pos.y),
+	]), Color(0.34, 0.92, 0.66))
+	draw_rect(Rect2(pos.x - r * 0.28, pos.y - r * 0.34, r * 0.34, r * 0.34), Color(0.84, 1.0, 0.94))
+
+
+func _draw_jade_pips(x: float, y: float, paid: int, total: int) -> void:
+	# Sprint 19: 제단 옥 슬롯 — 빈 다이아 링 → 채워지면 옥 결정 (비용 슬롯 연출의 옥 버전)
+	if total <= 0:
+		return
+	var need := maxi(0, total - paid)
+	var affordable := get_total_jades() >= need
+	var spacing := 15.0
+	var start_x := x - float(total - 1) * spacing * 0.5
+	for i in range(total):
+		var px := start_x + float(i) * spacing
+		if i < paid:
+			_draw_jade_gem(Vector2(px, y), 6.5)
+		else:
+			var ring_col := Color(0.52, 0.96, 0.80) if affordable else Color(0.96, 0.40, 0.40)
+			draw_arc(Vector2(px, y), 5.5, 0.0, TAU, 4, ring_col, 2.0)
+	if paid > 0 or absf(king_x - x) < 220.0:
+		var prog_col := Color(0.76, 1.0, 0.90) if affordable else Color(1.0, 0.45, 0.45)
+		_draw_nameplate(x, y - 10.0, "옥 %d/%d" % [paid, total], prog_col)
+
+
 func _draw() -> void:
 	var cam_x: float = cam.position.x if cam != null else king_x
 	var view_l := cam_x - 780.0
@@ -9289,6 +9544,7 @@ func _draw() -> void:
 	_draw_landmarks()
 	_draw_shipyard()
 	_draw_mount_sites()
+	_draw_mount_appearances()
 	_draw_signposts()
 	# 3m3. Sprint 14: 외곽 전초기지 · 삽살개 바위굴
 	_draw_outposts()
@@ -9330,8 +9586,12 @@ func _draw() -> void:
 		var s_prog := clampf(s_age / maxf(0.05, float(sf.get("life", 0.36))), 0.0, 1.0)
 		var s_x := lerpf(float(sf["from_x"]), float(sf["to_x"]), s_prog)
 		var s_y := ground_y - 72.0 - sin(s_prog * PI) * 46.0
-		draw_circle(Vector2(s_x, s_y), 11.0, Color(1.0, 0.88, 0.42, 0.16))
-		_draw_yeopjeon(Vector2(s_x, s_y), 7.0)
+		if str(sf.get("kind", "coin")) == "jade":
+			draw_circle(Vector2(s_x, s_y), 12.0, Color(0.42, 0.96, 0.72, 0.20))
+			_draw_jade_gem(Vector2(s_x, s_y), 8.5)
+		else:
+			draw_circle(Vector2(s_x, s_y), 11.0, Color(1.0, 0.88, 0.42, 0.16))
+			_draw_yeopjeon(Vector2(s_x, s_y), 7.0)
 	for sb in slot_burst_fx:
 		var b_prog := clampf(float(sb.get("age", 0.0)) / maxf(0.05, float(sb.get("life", 0.55))), 0.0, 1.0)
 		var b_x := float(sb["x"])
@@ -9881,27 +10141,19 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 	_draw_nameplate(ex, gy - h - horn_w * 2.0 - 10.0, label, Color(0.86, 0.72, 1.0) if variant == "swift" else Color(1.0, 0.58, 0.58))
 
 
-func _draw_crown_prince_and_mount() -> void:
-	var kx := king_x
-	var gy := ground_y
-	var facing := 1.0 if king_facing >= 0.0 else -1.0
-	var moving := king_moving
-	var gallop := sin(ride_cycle)
+func _draw_mount_sprite(mount_id: String, kx: float, gy: float, facing: float, moving: bool, cycle: float) -> void:
+	var gallop := sin(cycle)
 	var bob := (absf(gallop) * 2.2) if moving else sin(anim_time * 2.2) * 0.8
 	var saddle_y := gy - 30.0
 	var hy := gy - bob * 0.35
-	# 접지 그림자
-	draw_rect(Rect2(kx - 34.0, gy - 4.0, 68.0, 4.0), Color(0.05, 0.04, 0.04, 0.32))
-
-	# ---------------- Mount ----------------
-	if current_mount == "cheongryong":
+	if mount_id == "cheongryong":
 		# 청룡: 비늘·뿔·수염·등지느러미·긴 꼬리
 		var body_col := Color(0.14, 0.44, 0.62)
 		var dark := Color(0.08, 0.28, 0.44)
 		var light := Color(0.34, 0.72, 0.86)
 		var scale_col := Color(0.20, 0.56, 0.72)
 		# 꼬리 (구불)
-		var tail_w := sin(anim_time * 4.0 + ride_cycle) * 6.0
+		var tail_w := sin(anim_time * 4.0 + cycle) * 6.0
 		draw_colored_polygon(PackedVector2Array([
 			Vector2(kx - facing * 22.0, hy - 26.0),
 			Vector2(kx - facing * 54.0, hy - 38.0 - gallop * 4.0 + tail_w * 0.4),
@@ -9945,7 +10197,7 @@ func _draw_crown_prince_and_mount() -> void:
 		draw_rect(Rect2(kx - 14.0, saddle_y - bob * 0.2, 28.0, 6.0), Color(0.58, 0.18, 0.20))
 		draw_rect(Rect2(kx - 14.0, saddle_y - bob * 0.2, 28.0, 2.0), Color(0.94, 0.78, 0.34))
 		draw_rect(Rect2(kx - 4.0, saddle_y - bob * 0.2, 8.0, 6.0), Color(0.86, 0.68, 0.28))
-	elif current_mount == "haetae":
+	elif mount_id == "haetae":
 		# 해태: 비늘·갈기·뿔·방울·꼬리
 		var body_col := Color(0.22, 0.62, 0.62)
 		var dark := Color(0.14, 0.42, 0.46)
@@ -10012,6 +10264,21 @@ func _draw_crown_prince_and_mount() -> void:
 		draw_rect(Rect2(kx - 14.0, saddle_y - bob * 0.2, 28.0, 2.0), Color(0.94, 0.78, 0.34))
 		draw_rect(Rect2(kx - 5.0, saddle_y - bob * 0.2 + 2.0, 10.0, 4.0), Color(0.94, 0.78, 0.34))
 		draw_line(Vector2(kx + facing * 17.0, hy - 40.0), Vector2(kx + facing * 27.0, hy - 45.0), Color(0.18, 0.12, 0.08), 1.5)
+
+
+func _draw_crown_prince_and_mount() -> void:
+	var kx := king_x
+	var gy := ground_y
+	var facing := 1.0 if king_facing >= 0.0 else -1.0
+	var moving := king_moving
+	var gallop := sin(ride_cycle)
+	var bob := (absf(gallop) * 2.2) if moving else sin(anim_time * 2.2) * 0.8
+	var saddle_y := gy - 30.0
+	var hy := gy - bob * 0.35
+	# 접지 그림자
+	draw_rect(Rect2(kx - 34.0, gy - 4.0, 68.0, 4.0), Color(0.05, 0.04, 0.04, 0.32))
+
+	_draw_mount_sprite(current_mount, kx, gy, facing, moving, ride_cycle)
 
 	# ---------------- Crown Prince (세자) riding pose ----------------
 	var body_y := gy - 30.0 - bob
@@ -10321,6 +10588,99 @@ func _draw_landmarks() -> void:
 					_draw_cost_pips(lx, gy - 98.0, int(lm["coins"]), int(lm["cost"]))
 
 
+func _draw_mount_appearances() -> void:
+	# Sprint 19: 영수 등장 이벤트 연출 — 해태는 땅이 갈라지며 솟아오르고(emerge), 청룡은 하늘에서 내려온다(descend)
+	for ms in _mount_sites_runtime:
+		if not bool(ms.get("appearing", false)):
+			continue
+		var mid := str(ms["id"])
+		var mx := float(ms["x"])
+		if not _is_in_draw_view(mx, 420.0):
+			continue
+		var dur := maxf(0.5, float(ms.get("appear_sec", 3.0)))
+		var p := clampf(float(ms.get("appear_t", 0.0)) / dur, 0.0, 1.0)
+		var gy := ground_y
+		var style := str(ms.get("appear_style", "emerge"))
+		var banner_txt := str(ms.get("appear_banner", "영수 강림!"))
+		# 화면 섬광 (강림 중반에 가장 밝게)
+		var flash_a := 0.26 * (1.0 - absf(p - 0.55) * 2.0)
+		if flash_a > 0.01:
+			draw_rect(Rect2(mx - 320.0, gy - 360.0, 640.0, 360.0), Color(0.82, 0.96, 1.0, flash_a))
+		if style == "descend":
+			# 1) 하늘 구름 소용돌이
+			var sw := sin(anim_time * 3.0) * 14.0
+			for ci in range(7):
+				var cxp := mx + float(ci - 3) * 36.0 + sw * (1.0 if ci % 2 == 0 else -1.0) * 0.4
+				var cyp := gy - 300.0 - float((ci * 7) % 26) + sin(anim_time * 2.2 + float(ci)) * 6.0
+				draw_circle(Vector2(cxp, cyp), 32.0 - float(ci % 3) * 5.0, Color(0.14, 0.18, 0.32, 0.86))
+				draw_circle(Vector2(cxp + 12.0, cyp - 9.0), 23.0, Color(0.24, 0.30, 0.48, 0.82))
+			# 2) 빛기둥 (구름 → 연못)
+			var beam_a := 0.16 + 0.10 * sin(anim_time * 9.0) + p * 0.20
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(mx - 24.0, gy - 316.0), Vector2(mx + 24.0, gy - 316.0),
+				Vector2(mx + 58.0, gy), Vector2(mx - 58.0, gy),
+			]), Color(0.66, 0.90, 1.0, clampf(beam_a, 0.0, 0.62)))
+			# 3) 번개 지그재그
+			if p >= 0.20 and p < 0.92:
+				var bolt_vis := 0.55 + 0.45 * sin(anim_time * 30.0)
+				var bx := mx + 46.0 * (1.0 if int(anim_time * 6.0) % 2 == 0 else -1.0)
+				var pts := PackedVector2Array([Vector2(bx, gy - 306.0), Vector2(bx - 16.0, gy - 232.0), Vector2(bx + 10.0, gy - 220.0), Vector2(bx - 12.0, gy - 150.0), Vector2(bx + 8.0, gy - 118.0)])
+				for bi in range(pts.size() - 1):
+					draw_line(pts[bi], pts[bi + 1], Color(0.86, 0.96, 1.0, 0.78 * bolt_vis), 3.0)
+			# 4) 청룡 하강 (p 0.20~0.88 동안 gy-300 → gy, ease-in)
+			var land_p := clampf((p - 0.20) / 0.68, 0.0, 1.0)
+			var y_off := -300.0 * (1.0 - land_p * land_p)
+			if p >= 0.16:
+				draw_circle(Vector2(mx, gy + y_off - 30.0), 72.0, Color(0.40, 0.86, 1.0, 0.16))
+				_draw_mount_sprite("cheongryong", mx, gy + y_off, 1.0, true, anim_time * 9.0)
+				for ti in range(5):
+					var ty := gy + y_off + 10.0 + float(ti) * 26.0 - fmod(anim_time * 160.0, 26.0)
+					if ty < gy:
+						draw_circle(Vector2(mx + sin(anim_time * 11.0 + float(ti)) * 16.0, ty), 5.0 - float(ti) * 0.6, Color(0.60, 0.92, 1.0, 0.36))
+			# 5) 착지 충격파
+			if p >= 0.88:
+				var lp := clampf((p - 0.88) / 0.12, 0.0, 1.0)
+				draw_circle(Vector2(mx, gy - 16.0), 46.0 + lp * 90.0, Color(0.82, 0.96, 1.0, 0.34 * (1.0 - lp)))
+				draw_arc(Vector2(mx, gy - 10.0), 30.0 + lp * 120.0, 0.0, TAU, 26, Color(0.72, 0.96, 1.0, 1.0 - lp), 5.0)
+		else:
+			# 해태: 지면 균열 → 땅에서 솟아오름
+			var crack_p := clampf(p / 0.35, 0.0, 1.0)
+			var split := 10.0 + crack_p * 52.0
+			draw_circle(Vector2(mx, gy), split * 1.6, Color(0.36, 0.94, 0.86, 0.16 + 0.08 * sin(anim_time * 10.0)))
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(mx - split, gy + 2.0), Vector2(mx - split * 0.5, gy - 7.0), Vector2(mx + split * 0.4, gy - 6.0),
+				Vector2(mx + split, gy + 2.0), Vector2(mx + split * 0.4, gy + 14.0), Vector2(mx - split * 0.5, gy + 14.0),
+			]), Color(0.06, 0.05, 0.05, 0.94))
+			for ci2 in range(5):
+				var cx2 := mx + float(ci2 - 2) * split * 0.5
+				var dir2 := -1.0 if ci2 < 2 else 1.0
+				draw_line(Vector2(cx2, gy), Vector2(cx2 + dir2 * (18.0 + crack_p * 26.0), gy + 12.0), Color(0.04, 0.04, 0.04, 0.88), 3.0)
+			# 균열에서 새어 나오는 옥빛
+			for gi in range(4):
+				var gx := mx + float(gi - 1) * split * 0.55
+				draw_line(Vector2(gx, gy + 1.0), Vector2(gx, gy - 10.0 - crack_p * 26.0 - sin(anim_time * 12.0 + float(gi)) * 6.0), Color(0.44, 0.98, 0.82, 0.70 * crack_p), 2.5)
+			# 해태 솟아오름 (p 0.22~0.90 동안 gy+88 → gy, smoothstep)
+			var rise_p := clampf((p - 0.22) / 0.68, 0.0, 1.0)
+			var smooth := rise_p * rise_p * (3.0 - 2.0 * rise_p)
+			var rise_off := 88.0 * (1.0 - smooth)
+			if p >= 0.16:
+				draw_circle(Vector2(mx, gy + rise_off - 34.0), 68.0, Color(0.36, 0.94, 0.84, 0.18))
+				_draw_mount_sprite("haetae", mx, gy + rise_off, 1.0, false, anim_time * 8.0)
+				# 땅 아래 부분은 흙 단면으로 가려 '땅에서 솟는' 모습
+				if rise_off > 1.0:
+					draw_rect(Rect2(mx - 110.0, gy, 220.0, 96.0), Color(0.30, 0.23, 0.16, 1.0))
+					draw_rect(Rect2(mx - 110.0, gy, 220.0, 4.0), Color(0.34, 0.48, 0.28, 1.0))
+			# 솟아오른 뒤 충격파
+			if p >= 0.88:
+				var lp2 := clampf((p - 0.88) / 0.12, 0.0, 1.0)
+				draw_arc(Vector2(mx, gy - 10.0), 30.0 + lp2 * 110.0, 0.0, TAU, 24, Color(0.60, 1.0, 0.86, 1.0 - lp2), 5.0)
+		# 강림 배너 — 놓치지 않게 크게
+		draw_rect(Rect2(mx - 215.0, gy - 244.0, 430.0, 46.0), Color(0.04, 0.06, 0.10, 0.84))
+		draw_rect(Rect2(mx - 215.0, gy - 244.0, 430.0, 3.0), Color(0.62, 0.96, 1.0, 0.85))
+		draw_string(KOREAN_FONT, Vector2(mx - 205.0, gy - 213.0), banner_txt, HORIZONTAL_ALIGNMENT_CENTER, 410, 15, Color(0.90, 1.0, 0.96))
+		_draw_nameplate(mx, gy - 258.0, "영수 강림 이벤트 %d%%" % int(p * 100.0), Color(1.0, 0.94, 0.66))
+
+
 func _draw_mount_sites() -> void:
 	var gy := ground_y
 	for ms in _mount_sites_runtime:
@@ -10330,6 +10690,9 @@ func _draw_mount_sites() -> void:
 		var mid := str(ms["id"])
 		var disc := _is_mount_discovered(mid)
 		var unl := _is_mount_unlocked(mid)
+		var appearing := bool(ms.get("appearing", false))
+		var paid_j := int(ms.get("paid_jades", 0))
+		var cost_j := int(ms.get("cost", 0))
 		if mid == "haetae":
 			# 해태 석상 제단
 			draw_rect(Rect2(mx - 44.0, gy - 12.0, 88.0, 12.0), Color(0.42, 0.42, 0.44))
@@ -10343,21 +10706,23 @@ func _draw_mount_sites() -> void:
 			draw_rect(Rect2(mx + 8.0, gy - 40.0, 3.0, 8.0), Color(0.86, 0.30, 0.24))
 			if unl:
 				draw_circle(Vector2(mx, gy - 52.0), 54.0, Color(0.36, 0.90, 0.84, 0.12 + 0.04 * sin(anim_time * 5.0)))
-			elif disc:
+			elif disc and not appearing:
 				draw_circle(Vector2(mx + 20.0, gy - 66.0 + sin(anim_time * 2.4) * 4.0), 3.5, Color(0.70, 1.0, 0.78))
 			var h_lbl := str(ms["label"])
 			if unl:
 				h_lbl += " — 해태(탑승)"
+			elif appearing:
+				h_lbl += " — 해태 강림 중!"
 			elif disc:
-				h_lbl += " (%d/%d)" % [int(ms.get("coins", 0)), int(ms["cost"])]
+				h_lbl += " (옥 %d/%d)" % [paid_j, cost_j]
 			else:
-				h_lbl += " (발견 전)"
+				h_lbl += " (발견 전 · 동쪽 외곽)"
 			_draw_nameplate(mx, gy - 82.0, h_lbl, Color(0.72, 1.0, 0.94) if unl else Color(0.84, 0.94, 0.92))
-			if disc and not unl:
-				if get_town_tier() >= int(ms.get("required_town_tier", 0)):
-					_draw_cost_pips(mx, gy - 112.0, int(ms.get("coins", 0)), int(ms["cost"]))
-				else:
-					_draw_nameplate(mx, gy - 106.0, "본진 %d단계 필요" % int(ms.get("required_town_tier", 0)), Color(0.90, 0.62, 0.56))
+			if disc and not unl and not appearing:
+				_draw_jade_pips(mx, gy - 112.0, paid_j, cost_j)
+				var lock_s := get_mount_site_lock_reason(mid)
+				if lock_s != "":
+					_draw_nameplate(mx, gy - 132.0, lock_s, Color(0.98, 0.68, 0.56))
 		else:
 			# 청룡 연못
 			var pond_col := Color(0.14, 0.44, 0.56) if not is_winter() else Color(0.66, 0.80, 0.88)
@@ -10373,21 +10738,23 @@ func _draw_mount_sites() -> void:
 				draw_rect(Rect2(mx - 34.0 + float(r) * 14.0, gy - 24.0, 3.0, 22.0), Color(0.30, 0.56, 0.30))
 			if unl:
 				draw_circle(Vector2(mx + 10.0, gy - 44.0), 60.0, Color(0.36, 0.86, 0.96, 0.12 + 0.04 * sin(anim_time * 5.0)))
-			elif disc:
+			elif disc and not appearing:
 				draw_circle(Vector2(mx + 34.0, gy - 66.0 + sin(anim_time * 2.4) * 4.0), 3.5, Color(0.70, 1.0, 0.96))
 			var c_lbl := str(ms["label"])
 			if unl:
 				c_lbl += " — 청룡(탑승)"
+			elif appearing:
+				c_lbl += " — 청룡 강림 중!"
 			elif disc:
-				c_lbl += " (%d/%d)" % [int(ms.get("coins", 0)), int(ms["cost"])]
+				c_lbl += " (옥 %d/%d)" % [paid_j, cost_j]
 			else:
-				c_lbl += " (발견 전)"
+				c_lbl += " (발견 전 · 동쪽 끝자락)"
 			_draw_nameplate(mx, gy - 98.0, c_lbl, Color(0.72, 0.96, 1.0) if unl else Color(0.84, 0.94, 0.98))
-			if disc and not unl:
-				if get_town_tier() >= int(ms.get("required_town_tier", 0)):
-					_draw_cost_pips(mx, gy - 128.0, int(ms.get("coins", 0)), int(ms["cost"]))
-				else:
-					_draw_nameplate(mx, gy - 122.0, "본진 %d단계 필요" % int(ms.get("required_town_tier", 0)), Color(0.90, 0.62, 0.56))
+			if disc and not unl and not appearing:
+				_draw_jade_pips(mx, gy - 128.0, paid_j, cost_j)
+				var lock_c := get_mount_site_lock_reason(mid)
+				if lock_c != "":
+					_draw_nameplate(mx, gy - 148.0, lock_c, Color(0.98, 0.68, 0.56))
 
 
 func _draw_signposts() -> void:

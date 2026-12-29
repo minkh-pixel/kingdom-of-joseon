@@ -230,7 +230,15 @@ func _init() -> void:
 	main.step_simulation(0.1)
 	_assert(main.haetae_discovered == true, "S5: Haetae altar discovered by approaching (Sprint 13)")
 	main.king_jades = 3
-	_assert(main._pay_mount_site("haetae") == true and main.king_jades == 0, "S5: Unlocked Haetae by offering 3 jade (Sprint 15 옥 비용)")
+	_assert(main._pay_mount_site("haetae") == false and main.king_jades == 3 and main.haetae_unlocked == false, "S5/S19: Haetae offering blocked before a small gate is breached (jades kept)")
+	main.phase = main.Phase.DAY
+	main.phase_timer = 110.0
+	main.damage_small_gate(1, 999.0)
+	main.king_jades = 3
+	main.vault_jades = 0
+	_assert(main._pay_mount_site("haetae") == true and main.king_jades == 0 and main.haetae_unlocked == false, "S5/S19: Haetae offering 3 jade starts emergence event (not unlocked yet)")
+	_wait_mount_appearance(main, "haetae")
+	_assert(main.haetae_unlocked == true and main.current_mount == "haetae", "S5/S19: Haetae unlocked and auto-mounted after emergence event")
 	_assert(main.switch_mount("haetae") == true, "S5: Switched to Haetae after offering")
 	_assert(main.king_speed > 260.0 and main.mount_max_stamina > 100.0, "S5: Haetae is faster and has higher stamina")
 	main.dokkaebis.append({"side": 1, "x": main.king_x + 50.0, "hp": 3.0, "max_hp": 3.0, "attack_timer": 1.0})
@@ -805,7 +813,13 @@ func _init() -> void:
 	main.king_jades = 4
 	_assert(main._pay_mount_site("cheongryong") == false and main.king_jades == 4 and main.cheongryong_unlocked == false, "S12: Cheongryong blocked before town tier 2 (jades kept)")
 	main.town_center["tier"] = 2
-	_assert(main._pay_mount_site("cheongryong") == true and main.cheongryong_unlocked == true and main.king_jades == 0, "S12: Cheongryong unlocked at town tier 2 (4 jade)")
+	_assert(main._pay_mount_site("cheongryong") == false and main.king_jades == 4 and main.cheongryong_unlocked == false, "S19: Cheongryong still blocked at tier 2 until a small gate is breached (jades kept)")
+	main.damage_small_gate(1, 999.0)
+	main.king_jades = 4
+	var cr_ms12: Dictionary = main._get_mount_site_runtime("cheongryong")
+	_assert(main._pay_mount_site("cheongryong") == true and main.cheongryong_unlocked == false and main.king_jades == 0 and bool(cr_ms12.get("appearing", false)) and str(cr_ms12.get("appear_style", "")) == "descend", "S12/S19: Cheongryong 4 jade offering starts sky descent event (descend)")
+	_wait_mount_appearance(main, "cheongryong")
+	_assert(main.cheongryong_unlocked == true and main.current_mount == "cheongryong", "S12/S19: Cheongryong unlocked and auto-mounted after descent event")
 	_assert(main.switch_mount("cheongryong") == true, "S12: Switched to Cheongryong after unlock")
 	_assert(is_equal_approx(main.king_speed, 350.0) and is_equal_approx(main.mount_max_stamina, 160.0), "S12: Cheongryong speed 350 / stamina 160")
 	main.king_x = 0.0
@@ -905,7 +919,7 @@ func _init() -> void:
 	_assert(world_w >= 4800.0 and world_w >= 2400.0 * 2.0, "S13: World width widened to %.0fpx (>=2x original 2400)" % world_w)
 	_assert(main.world_min_x <= -3000.0 and main.world_max_x >= 3000.0, "S13: Exploration zones extend past ±3000")
 	_assert(main.landmarks.size() == 5 and float(main._get_landmark("ruins")["x"]) < -1500.0 and float(main._get_landmark("beacon")["x"]) > 2000.0, "S13: 5 distant landmarks placed (폐허·약수터·봉화대·등대·보물)")
-	_assert(float(main._get_mount_site_runtime("haetae")["x"]) < -2000.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) > 1500.0, "S13: Mount discovery sites far left/right (해태 -2450 / 청룡 1900)")
+	_assert(float(main._get_mount_site_runtime("haetae")["x"]) > 18000.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) > 30000.0, "S13/S19: Mount discovery sites on the east outer/end (해태 19,055 / 청룡 31,900)")
 	_assert(main.signposts.size() >= 3 and absf(float(main.signposts[0]["x"])) > 1400.0, "S13: Signposts placed mid-way for quick night return (%d개)" % main.signposts.size())
 	_assert(main.get_exploration_summary_text().contains("배 수리"), "S13: Exploration HUD summary shows ship/mount progress")
 	main.king_coins = 20
@@ -913,9 +927,14 @@ func _init() -> void:
 	main.king_x = float(main._get_mount_site_runtime("haetae")["x"])
 	main.step_simulation(0.1)
 	_assert(main.haetae_discovered == true and main.haetae_unlocked == false, "S13: Approaching 해태 석상 제단 discovers it")
-	_assert(main.get_mount_site_guide_text("haetae").contains("해금"), "S13: Mount site guide explains unlock after discovery")
+	_assert(main.get_mount_site_guide_text("haetae").contains("작은 귀문"), "S13/S19: Mount site guide explains the late-game gate requirement after discovery")
 	main.king_jades = 3
-	_assert(main._pay_mount_site("haetae") == true and main.king_jades == 0 and main.haetae_unlocked == true, "S13: Haetae unlocked at altar with 3 jade")
+	_assert(main._pay_mount_site("haetae") == false and main.haetae_unlocked == false and main.king_jades == 3, "S13/S19: Haetae offering blocked until a small gate is breached")
+	main.damage_small_gate(1, 999.0)
+	main.king_jades = 3
+	_assert(main._pay_mount_site("haetae") == true and main.king_jades == 0 and main.haetae_unlocked == false, "S19: Haetae 3 jade offering starts emerge event")
+	_wait_mount_appearance(main, "haetae")
+	_assert(main.haetae_unlocked == true and main.current_mount == "haetae", "S13/S19: Haetae unlocked and auto-mounted at altar with 3 jade")
 	_assert(main.switch_mount("haetae") == true and main.current_mount == "haetae", "S13: Unlocked haetae can be switched")
 	main.king_x = main.mount_stable_x
 	_assert(str(main._get_context_action().get("id", "")) == "mount" and str(main._get_context_action().get("label", "")).contains("기본 말"), "S13: Stable context button cycles only unlocked mounts")
@@ -1854,11 +1873,11 @@ func _init() -> void:
 	main.town_center["tier"] = 3
 	_assert(main.is_sector_unlocked_at(-4710.0) == true and main.is_sector_unlocked_at(6420.0) == true and is_equal_approx(main.get_unlocked_x_range().y, main.world_max_x) and is_equal_approx(main.get_unlocked_x_range().x, main.world_min_x), "S17: 본진 3단계 = 맵 끝까지 전 구역 해금")
 	# 먼 구역 POI 분산
-	_assert(main.jade_chests.size() == 6 and main.jade_chests[0]["x"] < -5000.0 and main.jade_chests[5]["x"] > 5000.0, "S15: 보석 상자 6곳이 먼 유적(좌 -5860~-5400 / 우 4830~5290)에 분산")
+	_assert(main.jade_chests.size() == 6 and main.jade_chests[0]["x"] > 15000.0 and main.jade_chests[5]["x"] > 32000.0, "S15/S19: 보석 상자 6곳이 오른쪽 끝 탐험 보상(동쪽 황무지~끝자락 15,595~32,200)에 배치")
 	_assert(not main.quarry.is_empty() and main.quarry["x"] < -3500.0 and not main.hermit.is_empty() and main.hermit["x"] < -4500.0, "S15: 채석장(외곽 서쪽) · 은둔자 장수(먼 유적) 배치")
 	_assert(main.stone_statues.size() == 2 and main.stone_statues[0]["x"] < -3000.0 and main.stone_statues[1]["x"] > 4000.0, "S15: 석상 2곳(호위 -3450 / 풍요 4600) 배치")
 	_assert(float(main.companion_site["x"]) < -4500.0 and float(main._get_landmark("treasure")["x"]) > 6000.0 and main.signposts.size() >= 3, "S15: 삽살개·보물·이정표(%d곳) 먼 구역 배치" % main.signposts.size())
-	_assert(float(main._get_mount_site_runtime("haetae")["x"]) < -4500.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) > 5000.0, "S15: 탈것 발견 지대(해태 -4940 / 청룡 5520) 먼 구역")
+	_assert(float(main._get_mount_site_runtime("haetae")["x"]) > 18000.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) > 30000.0, "S15/S19: 탈것 발견 지대(해태 19,055 / 청룡 31,900) 동쪽 외곽·끝자락")
 
 	# --- 15-2. 옥(보석): 보석 상자 유한 획득·자동 저장·재획득 불가 ---
 	main.restart_game()
@@ -1939,7 +1958,13 @@ func _init() -> void:
 	_assert(main._pay_mount_site("haetae") == false and main.haetae_unlocked == false, "S15: 해태 봉헌은 옥이 없으면 불가")
 	main.king_jades = 3
 	var coins_before_m: int = main.king_coins
-	_assert(main._pay_mount_site("haetae") == true and main.haetae_unlocked == true and main.king_jades == 0 and main.king_coins == coins_before_m, "S15: 해태 해금은 옥 3개 소모 (엽전 아님)")
+	_assert(main._pay_mount_site("haetae") == false and main.haetae_unlocked == false and main.king_jades == 3, "S19: 해태 봉헌은 작은 귀문 봉쇄 전에는 불가 (옥 유지)")
+	main.damage_small_gate(1, 999.0)
+	main.king_jades = 3
+	main.vault_jades = 0
+	_assert(main._pay_mount_site("haetae") == true and main.haetae_unlocked == false and main.king_jades == 0 and main.king_coins == coins_before_m, "S15/S19: 해태 해금 봉헌은 옥 3개 소모 → 등장 이벤트 시작 (엽전 아님)")
+	_wait_mount_appearance(main, "haetae")
+	_assert(main.haetae_unlocked == true and main.current_mount == "haetae" and main.king_coins == coins_before_m and main.vault_jades == 0, "S15/S19: 등장 이벤트 종료 후 해태 해금·자동 탑승")
 	# 은둔자 장수: 옥 3개 → 궁장 각성(사거리 +80·공격력 x1.6)
 	main.restart_game()
 	main.phase = main.Phase.DAY
@@ -3389,7 +3414,174 @@ func _init() -> void:
 	main.merchant["first_gift_done"] = false
 	main.merchant["trip_count"] = 0
 	_assert(main.load_game() == true and int(main.merchant.get("trip_count", 0)) == 2 and main.merchant.get("first_gift_done", false) == true and main.cleared_lots.size() == 1 and bool(main.cleared_lots[0].get("built", false)) == true and int(main.units[0].get("carry_coins", 0)) == 3, "S18-PT: 세이브 v8 라운드트립 — 벌목 터·보부상 상태·주민 보유 엽전 복원")
-	_assert(int(main._serialize_state().get("version", 0)) == 8 and not main._serialize_state().has("wood_stock"), "S18-PT: 세이브 버전 v8 · 목재 필드 없음")
+	_assert(int(main._serialize_state().get("version", 0)) == 9 and not main._serialize_state().has("wood_stock"), "S18-PT/S19: 세이브 버전 v9 · 목재 필드 없음")
+
+	# =========================================================
+	# [Sprint 19] 보석(옥) 오른쪽 끝 배치 · 영수 등장 이벤트 · 후반 획득
+	# =========================================================
+	# --- 19-1. 배치: 옥은 전부 오른쪽(동쪽 외곽·끝자락), 영수 제단도 오른쪽, 왼쪽 0 ---
+	main.restart_game()
+	var left_gem19 := 0
+	var right_gem19 := 0
+	for ev19 in main.exploration_events:
+		if str(ev19["kind"]) == "jade_chest":
+			if float(ev19["x"]) < 0.0:
+				left_gem19 += 1
+			else:
+				right_gem19 += 1
+	var chest_left19 := 0
+	for jc19 in main.jade_chests:
+		if float(jc19["x"]) < 0.0:
+			chest_left19 += 1
+	_assert(left_gem19 == 0 and right_gem19 == 8 and chest_left19 == 0 and main.jade_chests.size() == 6, "S19: 옥 보상 14곳(상자 6 + 탐험 옥 상자 8) 전부 오른쪽(동쪽) — 왼쪽 0곳")
+	_assert(float(main.jade_chests[0]["x"]) >= 15595.0 and float(main.jade_chests[5]["x"]) >= 32000.0 and float(main._get_mount_site_runtime("haetae")["x"]) >= 19000.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) >= 30000.0, "S19: 보석 상자 15,595~32,200 · 해태 제단 19,055 · 청룡 연못 31,900 (오른쪽 끝)")
+	_assert(main.mount_stable_x > 0.0, "S19: 탈것 마구간(x=+230)도 본진 동쪽 — 탈것 요소 왼쪽 0곳")
+	var pts19: Array = main.get_layout_points()
+	pts19.sort_custom(func(a, b): return float(a["x"]) < float(b["x"]))
+	var min_gap19 := INF
+	var overlap19 := 0
+	for i19 in range(1, pts19.size()):
+		var g19 := float(pts19[i19]["x"]) - float(pts19[i19 - 1]["x"])
+		min_gap19 = minf(min_gap19, g19)
+		if g19 < 200.0:
+			overlap19 += 1
+	_assert(pts19.size() == 117 and overlap19 == 0 and min_gap19 >= 200.0, "S19: 전체 POI %d곳 최소 간격 %.0fpx (≥200) · 겹침 %d건" % [pts19.size(), min_gap19, overlap19])
+	var ha19 := float(main._get_mount_site_runtime("haetae")["x"])
+	var cr19 := float(main._get_mount_site_runtime("cheongryong")["x"])
+	var ch6x19 := float(main.jade_chests[5]["x"])
+	_assert(absf(ha19 / 130.0 - 146.6) < 0.2 and absf(ha19 / 260.0 - 73.3) < 0.2 and absf(ha19 / 390.0 - 48.9) < 0.2, "S19: 본진→해태 제단(19,055px) 말 걷기 %.1f초 · 달리기 %.1f초 · 전력질주 %.1f초" % [ha19 / 130.0, ha19 / 260.0, ha19 / 390.0])
+	_assert(absf(cr19 / 130.0 - 245.4) < 0.2 and absf(cr19 / 260.0 - 122.7) < 0.2 and absf(cr19 / 390.0 - 81.8) < 0.2, "S19: 본진→청룡 연못(31,900px) 말 걷기 %.1f초 · 달리기 %.1f초 · 전력질주 %.1f초" % [cr19 / 130.0, cr19 / 260.0, cr19 / 390.0])
+	_assert(absf(ch6x19 / 260.0 - 123.8) < 0.2 and absf(ch6x19 / 310.0 - 103.9) < 0.2, "S19: 본진→끝 보석 상자(32,200px) 말 달리기 %.1f초 · 해태 달리기 %.1f초" % [ch6x19 / 260.0, ch6x19 / 310.0])
+
+	# --- 19-2. 획득 전 기본 이동 수단 = 기본 말 (영수는 처음부터 없음) ---
+	main.restart_game()
+	_assert(main.current_mount == "horse" and main.haetae_unlocked == false and main.cheongryong_unlocked == false and main.haetae_discovered == false and main.cheongryong_discovered == false, "S19: 시작 이동 수단은 기본 말 — 해태·청룡은 미발견·미해금")
+	_assert(main.switch_mount("haetae") == false and main.switch_mount("cheongryong") == false, "S19: 획득 전 영수 탑승 불가")
+
+	# --- 19-3. 보석 획득 → 제단 발견 → 봉헌 슬롯(옥 1개씩) → 등장 이벤트 → 해금·탑승 한 흐름 ---
+	main.phase = main.Phase.DAY
+	main.phase_timer = 110.0
+	main.dokkaebis.clear()
+	main.wave_spawn_queue = 0
+	main.king_coins = 10
+	main.king_jades = 0
+	main.vault_jades = 0
+	var chest6: Dictionary = main.jade_chests[5]
+	main.king_x = float(chest6["x"])
+	main.dropped_coins.clear()
+	main.drop_coin()
+	main.drop_coin()
+	_assert(bool(chest6["opened"]) and main.get_total_jades() == int(chest6["jades"]) and main.autosave_events.has("open_jade_e6"), "S19: 오른쪽 끝 보석 상자(32,200) 개방 → 옥 %d개 획득" % int(chest6["jades"]))
+	var jade_before19: int = main.get_total_jades()
+	main.king_x = ha19
+	main.step_simulation(0.1)
+	_assert(main.haetae_discovered == true and main.get_mount_site_guide_text("haetae").contains("작은 귀문"), "S19: 해태 제단 발견 — 안내에 작은 귀문 봉쇄 조건 표시")
+	var ctx19: Dictionary = main._get_context_action()
+	_assert(str(ctx19.get("id", "")) == "mount_site" and bool(ctx19.get("enabled", false)) == false, "S19: 작은 귀문 봉쇄 전에는 해태 봉헌 버튼 잠김")
+	_assert(main.offer_jade_to_mount_site("haetae") == false and main.get_total_jades() == jade_before19, "S19: 조건 미충족 봉헌 거부 (옥 유지)")
+	main.damage_small_gate(1, 999.0)
+	main.king_jades = 4
+	main.vault_jades = 0
+	main.king_coins = 10
+	var jade_slot0: int = main.get_total_jades()
+	_assert(main.get_mount_site_lock_reason("haetae") == "", "S19: 작은 귀문 1곳 봉쇄 → 해태 제단 봉헌 조건 해제")
+	main._do_context_action()
+	var ms_ha19: Dictionary = main._get_mount_site_runtime("haetae")
+	_assert(int(ms_ha19.get("paid_jades", 0)) == 1 and main.get_total_jades() == jade_slot0 - 1 and bool(ms_ha19.get("appearing", false)) == false, "S19: [봉헌] 버튼 1회 = 옥 1개 → 슬롯 1/3 채움 (아직 등장 전)")
+	main._do_context_action()
+	_assert(int(ms_ha19.get("paid_jades", 0)) == 2 and main.get_total_jades() == jade_slot0 - 2 and bool(ms_ha19.get("appearing", false)) == false, "S19: 봉헌 2/3 — 옥 슬롯 2개 채움")
+	main._do_context_action()
+	_assert(int(ms_ha19.get("paid_jades", 0)) == 3 and bool(ms_ha19.get("appearing", false)) == true and main.haetae_unlocked == false, "S19: 봉헌 3/3 → 해태 등장 이벤트(솟아오름) 시작 · 해금은 이벤트 종료 후")
+	_assert(str(ms_ha19.get("appear_style", "")) == "emerge" and main.banner_override_text.contains("땅이 갈라지기"), "S19: 해태 등장 스타일 emerge(땅 솟아오름) · 배너 안내")
+	var max_particles19: int = 0
+	for _i19 in range(14):
+		main.step_simulation(0.1)
+		max_particles19 = maxi(max_particles19, main.particles.size())
+		if int(ms_ha19.get("fx_stage", 0)) >= 1:
+			break
+	_assert(max_particles19 > 0 and int(ms_ha19.get("fx_stage", 0)) >= 1 and bool(ms_ha19.get("appearing", false)) == true and main.haetae_unlocked == false, "S19: 등장 이벤트 진행 — 돌조각·먼지 파티클/단계 진행 (아직 탑승 전)")
+	for _i19b in range(60):
+		if not bool(ms_ha19.get("appearing", false)):
+			break
+		main.step_simulation(0.1)
+	_assert(main.haetae_unlocked == true and main.current_mount == "haetae" and is_equal_approx(main.king_speed, 310.0) and main.mount_max_stamina >= 130.0, "S19: 등장 이벤트 종료 → 해태 해금 + 자동 탑승 (속도 310·기력 130)")
+	_assert(main.banner_override_text.contains("해태 강림") and main.autosave_events.has("unlock_haetae"), "S19: 강림 완료 배너 · 자동 저장")
+	main.king_x = 19000.0
+	main.move_input_override = 1.0
+	main.speed_tier_override = 1
+	for _i19c in range(3):
+		main.step_simulation(0.1)
+	var x19a: float = main.king_x
+	main.step_simulation(0.1)
+	main.move_input_override = 0.0
+	main.speed_tier_override = -1
+	_assert(absf((main.king_x - x19a) - 31.0) < 1.0, "S19: 해태 탑승 후 달리기 310px/s → 0.1초 %.1fpx" % (main.king_x - x19a))
+
+	# --- 19-4. 청룡: 하늘에서 내려오는(descend) 등장 이벤트 + 후반 조건(본진 2단계·작은 귀문·옥 4) ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 110.0
+	main.dokkaebis.clear()
+	main.king_coins = 20
+	main.town_center["tier"] = 2
+	main.king_jades = 4
+	main.king_x = cr19
+	main.step_simulation(0.1)
+	_assert(main.cheongryong_discovered == true and main._pay_mount_site("cheongryong") == false and main.king_jades == 4, "S19: 청룡 연못 발견 — 작은 귀문 봉쇄 전에는 봉헌 불가")
+	main.damage_small_gate(0, 999.0)
+	main.king_jades = 4
+	var cr_pay_ok: bool = main._pay_mount_site("cheongryong")
+	var ms_cr19: Dictionary = main._get_mount_site_runtime("cheongryong")
+	_assert(cr_pay_ok and bool(ms_cr19.get("appearing", false)) and str(ms_cr19.get("appear_style", "")) == "descend" and main.cheongryong_unlocked == false, "S19: 청룡 봉헌 4/4 → 하늘 강림(descend) 이벤트 시작")
+	for _i19d in range(70):
+		if not bool(ms_cr19.get("appearing", false)):
+			break
+		main.step_simulation(0.1)
+	_assert(main.cheongryong_unlocked == true and main.current_mount == "cheongryong" and is_equal_approx(main.king_speed, 350.0), "S19: 청룡 강림 완료 → 해금 + 자동 탑승 (속도 350)")
+	_assert(main.banner_override_text.contains("청룡 강림"), "S19: 청룡 강림 배너 표시")
+
+	# --- 19-5. 세이브 v9: 봉헌 슬롯 진행도·강림 재개·구버전 마이그레이션 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 110.0
+	main.town_center["tier"] = 2
+	main.damage_small_gate(1, 999.0)
+	main.king_jades = 4
+	main.king_x = ha19
+	main.step_simulation(0.1)
+	main._do_context_action()
+	main._do_context_action()
+	main._autosave("s19_paid2")
+	main.restart_game()
+	_assert(main.load_game() == true and int(main._get_mount_site_runtime("haetae").get("paid_jades", 0)) == 2 and bool(main._get_mount_site_runtime("haetae").get("appearing", false)) == false, "S19-PT: 세이브 v9 — 봉헌 슬롯 2/3 진행도 복원")
+	main._do_context_action()
+	main._autosave("s19_mid_appear")
+	main.restart_game()
+	_assert(main.load_game() == true and bool(main._get_mount_site_runtime("haetae").get("appearing", false)) == true and main.haetae_unlocked == false, "S19-PT: 강림 이벤트 도중 저장 → 불러오면 이벤트 재개")
+	for _i19e in range(60):
+		if not bool(main._get_mount_site_runtime("haetae").get("appearing", false)):
+			break
+		main.step_simulation(0.1)
+	_assert(main.haetae_unlocked == true and main.current_mount == "haetae", "S19-PT: 복원된 강림 이벤트 완료 → 해태 해금·탑승")
+	_assert(int(main._serialize_state().get("version", 0)) == 9, "S19-PT: 세이브 버전 v9")
+	var legacy8: Dictionary = main._serialize_state()
+	legacy8["version"] = 8
+	for sm8 in (legacy8.get("mount_sites", []) as Array):
+		sm8.erase("paid_jades")
+		sm8.erase("appearing")
+		sm8.erase("appear_t")
+		sm8.erase("appear_sec")
+		sm8.erase("appear_style")
+		sm8.erase("appear_banner")
+		sm8.erase("fx_stage")
+		sm8.erase("required_small_gate_breached")
+	legacy8["haetae_unlocked"] = false
+	legacy8["haetae_discovered"] = true
+	legacy8["current_mount"] = "horse"
+	var lf8 := FileAccess.open("user://save.json", FileAccess.WRITE)
+	lf8.store_string(JSON.stringify(legacy8))
+	lf8.close()
+	_assert(main.load_game() == true and main.haetae_unlocked == false and int(main._get_mount_site_runtime("haetae").get("paid_jades", 0)) == 0 and bool(main._get_mount_site_runtime("haetae").get("appearing", false)) == false and main.current_mount == "horse", "S19-PT: 구버전 v8 세이브 호환 — 봉헌 진행도·강림 상태는 안전 기본값(0·꺼짐)")
 
 
 	main.queue_free()
@@ -3409,6 +3601,15 @@ func _finish_builds(main: Node) -> void:
 	for sn in main._get_construction_sites():
 		sn["build_work"] = float(sn.get("build_sec", 1.0))
 		main._complete_construction(sn)
+
+
+func _wait_mount_appearance(main: Node, mount_id: String) -> void:
+	# Sprint 19: 영수 등장 이벤트(강림/솟아오름)가 끝날 때까지 시뮬레이션 진행
+	for _i in range(90):
+		var ms: Dictionary = main._get_mount_site_runtime(mount_id)
+		if not bool(ms.get("appearing", false)):
+			break
+		main.step_simulation(0.1)
 
 
 func _tree_by_id(main: Node, tid: String) -> Dictionary:

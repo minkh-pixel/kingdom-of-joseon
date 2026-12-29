@@ -730,20 +730,28 @@
   },
   "mount_sites": {
     "haetae": {
-      "x": -4940.0,
-      "label": "해태 석상 제단",
+      "x": 19055.0,
+      "label": "해태 석상 제단 (동쪽 황무지)",
       "discover_radius": 105.0,
       "unlock_cost": 3,
       "required_town_tier": 0,
-      "jade_cost": 3
+      "required_small_gate_breached": 1,
+      "jade_cost": 3,
+      "appear_style": "emerge",
+      "appear_sec": 3.4,
+      "appear_banner": "해태 강림! 땅이 갈라지며 솟아오릅니다!"
     },
     "cheongryong": {
-      "x": 5520.0,
-      "label": "청룡 연못",
+      "x": 31900.0,
+      "label": "청룡 연못 (동쪽 끝자락)",
       "discover_radius": 105.0,
       "unlock_cost": 4,
       "required_town_tier": 2,
-      "jade_cost": 4
+      "required_small_gate_breached": 1,
+      "jade_cost": 4,
+      "appear_style": "descend",
+      "appear_sec": 3.8,
+      "appear_banner": "청룡 강림! 구름을 가르고 하늘에서 내려옵니다!"
     }
   },
   "signposts": [
@@ -1877,44 +1885,44 @@
   ],
   "jade_chests": [
     {
-      "id": "jade_w1",
-      "label": "보석 상자 (서쪽 유적)",
-      "x": -5860.0,
-      "jades": 3,
-      "cost": 2
-    },
-    {
-      "id": "jade_w2",
-      "label": "보석 상자 (서쪽 유적)",
-      "x": -5630.0,
-      "jades": 4,
-      "cost": 2
-    },
-    {
-      "id": "jade_w3",
-      "label": "보석 상자 (서쪽 유적)",
-      "x": -5400.0,
-      "jades": 3,
-      "cost": 2
-    },
-    {
       "id": "jade_e1",
-      "label": "보석 상자 (동쪽 유적)",
-      "x": 4830.0,
+      "label": "보석 상자 (동쪽 황무지 유적)",
+      "x": 15595.0,
       "jades": 3,
       "cost": 2
     },
     {
       "id": "jade_e2",
-      "label": "보석 상자 (동쪽 유적)",
-      "x": 5060.0,
+      "label": "보석 상자 (동쪽 황무지 유적)",
+      "x": 16995.0,
       "jades": 4,
       "cost": 2
     },
     {
       "id": "jade_e3",
-      "label": "보석 상자 (동쪽 유적)",
-      "x": 5290.0,
+      "label": "보석 상자 (동쪽 끝자락 유적)",
+      "x": 22145.0,
+      "jades": 3,
+      "cost": 2
+    },
+    {
+      "id": "jade_e4",
+      "label": "보석 상자 (동쪽 끝자락 유적)",
+      "x": 25355.0,
+      "jades": 4,
+      "cost": 2
+    },
+    {
+      "id": "jade_e5",
+      "label": "보석 상자 (동쪽 끝자락 유적)",
+      "x": 28805.0,
+      "jades": 3,
+      "cost": 2
+    },
+    {
+      "id": "jade_e6",
+      "label": "보석 상자 (동쪽 끝자락 유적)",
+      "x": 32200.0,
       "jades": 4,
       "cost": 2
     }
@@ -1972,12 +1980,12 @@
     "events": [
       {
         "id": "exp_w_01",
-        "kind": "jade_chest",
-        "label": "옥 상자 (서쪽 변경)",
+        "kind": "resource_node",
+        "label": "자원 노드: 마른 장작 창고 (서쪽 변경)",
         "x": -6920.0,
         "cost": 2,
-        "jades_base": 1,
-        "jades_per_band": 1
+        "coins_base": 4,
+        "coins_per_band": 1
       },
       {
         "id": "exp_w_02",
@@ -2025,12 +2033,12 @@
       },
       {
         "id": "exp_w_07",
-        "kind": "jade_chest",
-        "label": "옥 상자 (서쪽 황무지)",
+        "kind": "abandoned_shrine",
+        "label": "폐사찰 터 (서쪽 황무지)",
         "x": -13820.0,
-        "cost": 2,
-        "jades_base": 1,
-        "jades_per_band": 1
+        "cost": 3,
+        "coins_base": 8,
+        "talisman_from_band": 2
       },
       {
         "id": "exp_w_08",
@@ -2078,12 +2086,11 @@
       },
       {
         "id": "exp_w_13",
-        "kind": "jade_chest",
-        "label": "옥 상자 (서쪽 끝자락)",
+        "kind": "peddler_camp",
+        "label": "보부상이 남긴 짐 (서쪽 끝자락)",
         "x": -20360.0,
-        "cost": 2,
-        "jades_base": 1,
-        "jades_per_band": 1
+        "cost": 3,
+        "coins_base": 7
       },
       {
         "id": "exp_w_14",
@@ -2131,12 +2138,12 @@
       },
       {
         "id": "exp_w_19",
-        "kind": "jade_chest",
-        "label": "옥 상자 (서쪽 끝자락)",
+        "kind": "abandoned_shrine",
+        "label": "버려진 봉수대 터 (서쪽 끝자락)",
         "x": -26540.0,
-        "cost": 2,
-        "jades_base": 1,
-        "jades_per_band": 1
+        "cost": 3,
+        "coins_base": 8,
+        "talisman_from_band": 2
       },
       {
         "id": "exp_w_20",
@@ -2219,11 +2226,12 @@
       },
       {
         "id": "exp_e_05",
-        "kind": "peddler_camp",
-        "label": "보부상이 남긴 짐 (동쪽 변경)",
+        "kind": "jade_chest",
+        "label": "옥 상자 (동쪽 변경)",
         "x": 11280.0,
-        "cost": 3,
-        "coins_base": 7
+        "cost": 2,
+        "jades_base": 1,
+        "jades_per_band": 1
       },
       {
         "id": "exp_e_06",
@@ -2255,12 +2263,12 @@
       },
       {
         "id": "exp_e_09",
-        "kind": "resource_node",
-        "label": "자원 노드: 오래된 숯가마 (동쪽)",
+        "kind": "jade_chest",
+        "label": "옥 상자 (동쪽 황무지)",
         "x": 16480.0,
         "cost": 2,
-        "coins_base": 4,
-        "coins_per_band": 1
+        "jades_base": 1,
+        "jades_per_band": 1
       },
       {
         "id": "exp_e_10",
@@ -2317,11 +2325,12 @@
       },
       {
         "id": "exp_e_16",
-        "kind": "npc_help",
-        "label": "도움 필요한 은둔 화공 (동쪽)",
+        "kind": "jade_chest",
+        "label": "옥 상자 (동쪽 끝자락)",
         "x": 23810.0,
-        "cost": 1,
-        "coins_base": 4
+        "cost": 2,
+        "jades_base": 1,
+        "jades_per_band": 1
       },
       {
         "id": "exp_e_17",
@@ -2370,11 +2379,12 @@
       },
       {
         "id": "exp_e_22",
-        "kind": "npc_help",
-        "label": "도움 필요한 은둔 화공 (동쪽)",
+        "kind": "jade_chest",
+        "label": "옥 상자 (동쪽 끝자락)",
         "x": 30350.0,
-        "cost": 1,
-        "coins_base": 4
+        "cost": 2,
+        "jades_base": 1,
+        "jades_per_band": 1
       },
       {
         "id": "exp_e_23",
