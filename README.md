@@ -43,6 +43,9 @@ Godot 4.8 기반 모바일 가로 화면(1280x720) 횡형 디펜스 전략 게�
 ```
 누적 회귀 테스트 **287/287 PASS** (v0·S3~S13).
 
+## 웹 로더 참고 (Sprint 13)
+- 라이브 `build/web/index.js`는 Godot 기본 로더에 **대용량 파일용 Range 청크 분할 + 재시도 로더**를 추가했습니다. `index.wasm.gz`(9.55MB)를 GitHub Pages·raw·jsDelivr 미러에서 32KB 청크로 나눠 받아 브라우저에서 gzip 해제하며, 느리거나 끊기는 회선에서도 32MB wasm을 안정적으로 불러옵니다. `index.pck`(1.27MB)도 동일한 청크 로더를 씁니다.
+
 ## 웹 빌드 / 배포
 ```bash
 /workspace/tools/godot/godot4 --headless --path . --export-release "Web" build/web/index.html
