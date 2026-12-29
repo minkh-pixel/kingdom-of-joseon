@@ -4904,7 +4904,7 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_J: action = "jade"
 		KEY_G: action = "small_gate"
 		KEY_T: action = "explore_event"
-		KEY_W: action = "wood"
+		KEY_W: action = "coin_drop"
 		KEY_E: action = "wall"
 		KEY_B: action = "battle"
 	if action == "":
@@ -5008,7 +5008,7 @@ func apply_debug_action(action: String) -> bool:
 			if not stone_statues.is_empty():
 				king_x = float(stone_statues[0]["x"])
 			return true
-		"coins":
+		"coin_drop":
 			_spawn_coin_burst(5, king_x + 40.0, 70.0, "burst")
 			add_banner("디버그: 엽전 5닢 드롭", 1.5)
 			return true
