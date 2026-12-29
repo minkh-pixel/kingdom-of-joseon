@@ -27,7 +27,7 @@
     "coin_slots": 1,
     "jade_slots": 3,
     "hit_drop_coins": 2,
-    "vault_x": -75.0,
+    "vault_x": -110.0,
     "jade_allowed_from_day": 2
   },
   "cycle": {
@@ -87,12 +87,17 @@
       0,
       1.4,
       1.1
-    ]
+    ],
+    "field_bonus": {
+      "hunt_bonus_per_tier": 0.25,
+      "archer_range_bonus_per_tier": 45.0,
+      "radius": 420.0
+    }
   },
   "fire_cart": {
     "sites": [
-      -980.0,
-      600.0
+      -750.0,
+      820.0
     ],
     "tier_costs": [
       0,
@@ -205,7 +210,7 @@
   },
   "fire_master": {
     "name": "화포장",
-    "post_x": -230.0,
+    "post_x": -300.0,
     "cost": 8,
     "required_town_tier": 2,
     "speed": 120.0,
@@ -215,7 +220,7 @@
     "attack_cooldown_sec": 2.6
   },
   "peddler": {
-    "x": 520.0,
+    "x": 910.0,
     "cost": 3,
     "daily_limit": 3,
     "cooldown_sec": 15.0,
@@ -256,7 +261,7 @@
     "coins": 0
   },
   "dice_board": {
-    "x": 680.0,
+    "x": 1010.0,
     "label": "저잣거리 주사위",
     "cost": 2,
     "daily_limit": 5,
@@ -302,13 +307,15 @@
     ]
   },
   "hidden_shrine": {
-    "x": 920.0,
+    "x": 1110.0,
     "cost": 5,
     "hint": "성황당",
     "permanent_damage_mult": 1.1,
     "permanent_cooldown_mult": 0.9,
     "morale_sec": 15.0,
-    "morale_cooldown_mult": 0.7
+    "morale_cooldown_mult": 0.7,
+    "archer_damage_mult": 1.1,
+    "builder_repair_mult": 1.25
   },
   "walls": {
     "hp_by_tier": [
@@ -344,7 +351,7 @@
   },
   "dokkaebi": {
     "base_hp": 3,
-    "hp_per_day": 0.5,
+    "hp_per_day": 0.65,
     "speed_ratio_to_king": 0.6,
     "speed": 156.0,
     "attack_damage": 6,
@@ -361,7 +368,7 @@
         "cd_mult": 1.0,
         "wall_damage_mult": 1.0,
         "from_day": 1,
-        "weight": 70
+        "weight": 56
       },
       "swift": {
         "label": "잡귀",
@@ -371,19 +378,74 @@
         "cd_mult": 0.75,
         "wall_damage_mult": 1.0,
         "from_day": 2,
-        "weight": 30
+        "weight": 24
+      },
+      "flyer": {
+        "label": "날도깨비",
+        "hp_mult": 0.9,
+        "speed_mult": 1.4,
+        "damage_mult": 0.5,
+        "cd_mult": 1.0,
+        "wall_damage_mult": 0.0,
+        "from_day": 3,
+        "weight": 20,
+        "flying": true,
+        "target": "units",
+        "steal_tool": true,
+        "counter_tower_tier": 2,
+        "tower_damage_mult": 2.2,
+        "fire_damage_mult": 0.6,
+        "archer_damage_mult": 0.0
       },
       "brute": {
         "label": "거대 도깨비",
-        "hp_mult": 2.6,
-        "speed_mult": 0.6,
+        "hp_mult": 3.0,
+        "speed_mult": 0.55,
         "damage_mult": 1.5,
         "cd_mult": 1.3,
-        "wall_damage_mult": 2.0,
+        "wall_damage_mult": 2.5,
         "from_day": 4,
-        "weight": 18
+        "weight": 16,
+        "rock_interval_sec": 5.0,
+        "rock_range": 380.0,
+        "rock_damage": 16.0,
+        "rock_windup_sec": 0.6,
+        "tower_disrupt_sec": 3.0,
+        "summon_interval_sec": 8.0,
+        "summon_count": 2,
+        "summon_variant": "swift",
+        "summon_cap": 36,
+        "fire_damage_mult": 1.75,
+        "stagger_sec": 0.7
+      },
+      "thief": {
+        "label": "어보도둑",
+        "hp_mult": 1.6,
+        "speed_mult": 1.45,
+        "damage_mult": 0.0,
+        "cd_mult": 1.0,
+        "wall_damage_mult": 0.0,
+        "from_day": 4,
+        "weight": 12,
+        "leap_walls": true,
+        "target": "king",
+        "steal_seal": true,
+        "steal_windup_sec": 0.9,
+        "steal_escape_dist": 70.0,
+        "coin_steal": 2,
+        "tower_damage_mult": 1.2,
+        "bribe_immune": true,
+        "max_per_night": 1
       }
-    }
+    },
+    "spawn_variant_weights_order": [
+      "normal",
+      "swift",
+      "flyer",
+      "brute",
+      "thief"
+    ],
+    "wall_damage_per_day": 0.06
   },
   "blood_moon": {
     "every_days": 5,
@@ -392,7 +454,15 @@
     "hp_mult": 1.25,
     "next_day_bonus_coins": 3,
     "rest_day_day_sec_bonus": 20.0,
-    "rest_day_wave_reduction": 2
+    "rest_day_wave_reduction": 2,
+    "eve_music_from_ratio": 0.5,
+    "eve_crow_count": 7,
+    "eve_sky_tint": [
+      0.42,
+      0.22,
+      0.3
+    ],
+    "eve_banner": true
   },
   "regions": [
     {
@@ -683,11 +753,365 @@
       "x": 2900.0,
       "cost": 4,
       "reward": "lighthouse"
+    },
+    {
+      "id": "treasure",
+      "label": "숨겨진 보물 상자",
+      "x": 2200.0,
+      "cost": 5,
+      "reward": "treasure"
     }
   ],
   "world_map": {
     "canvas_w": 1120.0,
     "canvas_h": 520.0,
     "island_radius": 54.0
+  },
+  "layout": {
+    "vault_x": -110.0,
+    "mount_stable_x": -230.0,
+    "walls": [
+      {
+        "id": "wall_L",
+        "x": -620.0,
+        "side": -1
+      },
+      {
+        "id": "wall_R",
+        "x": 620.0,
+        "side": 1
+      }
+    ],
+    "tower_sites": [
+      {
+        "id": "tower_L",
+        "x": -540.0,
+        "side": -1,
+        "field": false
+      },
+      {
+        "id": "tower_R",
+        "x": 540.0,
+        "side": 1,
+        "field": false
+      },
+      {
+        "id": "tower_W",
+        "x": -1130.0,
+        "side": -1,
+        "field": true
+      },
+      {
+        "id": "tower_E",
+        "x": 1680.0,
+        "side": 1,
+        "field": true
+      }
+    ],
+    "shops": [
+      {
+        "id": "shop_bow",
+        "x": 290.0
+      },
+      {
+        "id": "shop_hammer",
+        "x": 370.0
+      },
+      {
+        "id": "shop_scythe",
+        "x": 450.0
+      }
+    ],
+    "farm_plots": [
+      {
+        "x": -330.0,
+        "side": -1
+      },
+      {
+        "x": 720.0,
+        "side": 1
+      }
+    ],
+    "fire_cart_sites": [
+      -750.0,
+      820.0
+    ],
+    "hidden_tree_x": -900.0,
+    "hidden_shrine_x": 1110.0,
+    "dice_x": 1010.0,
+    "peddler_x": 910.0,
+    "starter_vagrants": [
+      -400.0,
+      -1300.0,
+      1450.0
+    ],
+    "starter_wildlife": [
+      {
+        "kind": "rabbit",
+        "zone": 0,
+        "offset": -70.0
+      },
+      {
+        "kind": "rabbit",
+        "zone": 0,
+        "offset": 40.0
+      },
+      {
+        "kind": "deer",
+        "zone": 1,
+        "offset": -40.0
+      },
+      {
+        "kind": "rabbit",
+        "zone": 1,
+        "offset": 90.0
+      }
+    ]
+  },
+  "wave_scaling": {
+    "base_by_day": [
+      2,
+      4,
+      6,
+      8,
+      10,
+      12,
+      15,
+      17,
+      18,
+      18,
+      18,
+      18,
+      18,
+      18,
+      18,
+      18
+    ],
+    "base_cap": 20,
+    "scaled_cap": 28,
+    "portal_destroyed_bonus": 0.2,
+    "expansion": {
+      "wall_tier": 0.03,
+      "tower_tier": 0.02,
+      "farm_plot": 0.03,
+      "fire_cart_tier": 0.03,
+      "outpost": 0.06,
+      "town_tier": 0.05,
+      "max_bonus": 0.6
+    },
+    "dual_pressure": {
+      "from_day": 3
+    },
+    "spawn_interval": {
+      "base": 1.6,
+      "from_day": 3,
+      "reduce_per_day": 0.1,
+      "min": 0.85
+    },
+    "retaliation": {
+      "count_base": 3,
+      "count_per_day_after_2": 1,
+      "count_cap": 8,
+      "brute_from_day": 4,
+      "thief_from_day": 5,
+      "sky_red_sec": 7.0,
+      "warn_sec": 1.2,
+      "queue_interval": 0.45
+    },
+    "guarantees": {
+      "flyer_from_day": 3,
+      "flyer_min": 1,
+      "flyer_min_wave": 6,
+      "flyer_share": 0.12,
+      "brute_from_day": 4,
+      "brute_min": 1,
+      "brute_min_wave": 7,
+      "brute_share": 0.08,
+      "thief_from_day": 4,
+      "thief_min": 1,
+      "thief_min_wave": 6,
+      "blood_moon_brute_extra": 1,
+      "blood_moon_thief_extra": 1
+    }
+  },
+  "bribe": {
+    "radius": 170.0,
+    "max_targets": 2,
+    "retreat_sec": 6.0,
+    "retreat_speed_mult": 1.15,
+    "thief_immune": true
+  },
+  "wall_defense": {
+    "collapse_retreat_sec": 8.0,
+    "emergency_rebuild_sec": 3.0,
+    "emergency_rebuild_hp_ratio": 0.5,
+    "builder_rush_mult": 1.6,
+    "builder_repair_shrine_mult": 1.25
+  },
+  "hunting_grounds": [
+    {
+      "id": "west_plain",
+      "name": "서쪽 들판",
+      "x": -1300.0,
+      "radius": 270.0,
+      "max_wildlife": 2,
+      "camp_x": -1300.0,
+      "camp_block_radius": 120.0,
+      "building_capacity_cost": 1,
+      "hunt_search_range": 1400.0
+    },
+    {
+      "id": "east_plain",
+      "name": "동쪽 들판",
+      "x": 1550.0,
+      "radius": 250.0,
+      "max_wildlife": 2,
+      "camp_x": 1430.0,
+      "camp_block_radius": 120.0,
+      "building_capacity_cost": 1,
+      "hunt_search_range": 1400.0
+    }
+  ],
+  "outposts": [
+    {
+      "id": "outpost_w",
+      "label": "서쪽 전초기지",
+      "x": -1410.0,
+      "cost": 6,
+      "required_town_tier": 2,
+      "range": 320.0,
+      "damage": 1.4,
+      "cooldown_sec": 1.3
+    },
+    {
+      "id": "outpost_e",
+      "label": "동쪽 전초기지",
+      "x": 1780.0,
+      "cost": 6,
+      "required_town_tier": 2,
+      "range": 320.0,
+      "damage": 1.4,
+      "cooldown_sec": 1.3
+    }
+  ],
+  "companion_site": {
+    "id": "sapsal",
+    "label": "삽살개 바위굴",
+    "x": -2150.0,
+    "cost": 4,
+    "discover_radius": 100.0,
+    "bark_cooldown_sec": 20.0
+  },
+  "sectors": {
+    "min_spacing": 70.0,
+    "list": [
+      {
+        "id": "center",
+        "name": "본진 구역",
+        "x_min": -260.0,
+        "x_max": 260.0,
+        "unlock_town_tier": 1
+      },
+      {
+        "id": "west_inner",
+        "name": "서쪽 농경 구역",
+        "x_min": -1000.0,
+        "x_max": -260.0,
+        "unlock_town_tier": 1
+      },
+      {
+        "id": "east_inner",
+        "name": "동쪽 저잣거리 구역",
+        "x_min": 260.0,
+        "x_max": 1300.0,
+        "unlock_town_tier": 1
+      },
+      {
+        "id": "west_plain",
+        "name": "서쪽 들판",
+        "x_min": -3200.0,
+        "x_max": -1000.0,
+        "unlock_town_tier": 2
+      },
+      {
+        "id": "east_plain",
+        "name": "동쪽 들판",
+        "x_min": 1300.0,
+        "x_max": 3200.0,
+        "unlock_town_tier": 2
+      }
+    ]
+  },
+  "background": {
+    "parallax_layers": 5,
+    "god_rays": true,
+    "fish_jump_min_sec": 3.5,
+    "fish_jump_max_sec": 8.0,
+    "fish_jump_life": 0.9,
+    "ambient_birds": true,
+    "ambient_butterflies": true,
+    "crow_count": 7,
+    "tile_variation_seed": 1447
+  },
+  "forests": [
+    {
+      "id": "forest_w",
+      "label": "서쪽 숲",
+      "x": -900.0,
+      "radius": 170.0,
+      "sign_x": -1020.0,
+      "trees": 6,
+      "warn_at": 2,
+      "slow_mult": 0.85,
+      "near_kind": "camp",
+      "near_label": "서쪽 방랑자 캠프",
+      "near_x": -1300.0
+    },
+    {
+      "id": "forest_e",
+      "label": "동쪽 숲(보부상 숲)",
+      "x": 890.0,
+      "radius": 160.0,
+      "sign_x": 1190.0,
+      "trees": 6,
+      "warn_at": 2,
+      "slow_mult": 0.85,
+      "near_kind": "peddler",
+      "near_label": "보부상",
+      "near_x": 910.0
+    }
+  ],
+  "builder_work": {
+    "cut_time_per_tree": 2.0,
+    "outpost_build_sec": 5.0,
+    "max_cut_orders": 2
+  },
+  "stamina": {
+    "base_regen_per_sec": 2.5,
+    "spot_regen_per_sec": 30.0,
+    "spot_radius": 90.0,
+    "spots": [
+      {
+        "id": "meadow_w",
+        "label": "들풀 쉼터",
+        "x": -1480.0
+      },
+      {
+        "id": "meadow_e",
+        "label": "들풀 쉼터",
+        "x": 1480.0
+      },
+      {
+        "id": "spring",
+        "label": "약수터",
+        "x": -2900.0
+      }
+    ]
+  },
+  "night_exposure": {
+    "spawn_interval_sec": 6.0,
+    "variant": "swift",
+    "outside_margin": 60.0,
+    "banner": "⚠ 성벽 밖 노출! 어둠 속 도깨비가 세자를 노립니다"
   }
 }

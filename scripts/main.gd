@@ -404,6 +404,38 @@ var sailing_anim_from := 0
 var sailing_anim_to := 0
 var debug_mode := false
 
+# ---------------- Sprint 14: 긴장감 · 분산 배치 · 탐험 동반자 · 생동감 ----------------
+var tonight_wave_plan: Array[Dictionary] = []
+var wave_spawn_index := 0
+var retaliation_timer := 0.0
+var retaliation_side := 0
+var retreat_warning_timer := 0.0
+var emergency_wall_idx := -1
+var tools_stolen := 0
+var bribes_used := 0
+var dokkaebis_bribed := 0
+var thief_warned_tonight := false
+var flyer_warned_tonight := false
+var thief_spawned_tonight := 0
+var brute_summon_warned := false
+var hunting_grounds: Array[Dictionary] = []
+var outposts: Array[Dictionary] = []
+var companion_site: Dictionary = {}
+var has_sapsal := false
+var companion_discovered := false
+var fish_jumps: Array[Dictionary] = []
+var fish_jump_timer := 3.0
+var blood_moon_eve_announced := false
+var sapsal_bark_timer := 0.0
+var counter_wave_banner_shown := false
+# ---------------- Sprint 14 보강(seq 80): 숲·기력 지점·밤 노출·목수 작업 ----------------
+var forests: Array[Dictionary] = []
+var stamina_spots: Array[Dictionary] = []
+var exposure_timer := 0.0
+var exposure_spawns := 0
+var exposure_warned := false
+var peddler_departed := false
+
 
 func _ready() -> void:
 	balance = BalanceScript.load_from_file()
@@ -537,16 +569,27 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	hit_flash_timer = 0.0
 	shake_timer = 0.0
 
-	# Fixed-slot walls (흙더미 -> 나무 성벽 -> 석벽)
-	walls = [
-		{"id": "wall_L", "x": -340.0, "tier": 0, "hp": 0.0, "max_hp": 0.0, "coins": 0, "side": -1},
-		{"id": "wall_R", "x": 340.0, "tier": 0, "hp": 0.0, "max_hp": 0.0, "coins": 0, "side": 1},
-	]
-	# Watchtowers (망루: 3)
-	towers = [
-		{"id": "tower_L", "x": -270.0, "tier": 0, "coins": 0, "side": -1, "attack_timer": 0.0},
-		{"id": "tower_R", "x": 270.0, "tier": 0, "coins": 0, "side": 1, "attack_timer": 0.0},
-	]
+	# Sprint 14: 분산 배치 — data/balance.json layout 기준 (최소 간격 70px, 좌우 구역 역할 분산)
+	var layout: Dictionary = balance.data.get("layout", {})
+	walls = []
+	var wall_cfg: Array = layout.get("walls", [
+		{"id": "wall_L", "x": -620.0, "side": -1},
+		{"id": "wall_R", "x": 620.0, "side": 1},
+	])
+	for wc in wall_cfg:
+		var wside := int(wc.get("side", -1 if float(wc.get("x", 0.0)) < 0.0 else 1))
+		walls.append({"id": str(wc.get("id", "wall_L" if wside < 0 else "wall_R")), "x": float(wc.get("x", 0.0)), "tier": 0, "hp": 0.0, "max_hp": 0.0, "coins": 0, "side": wside, "collapsed": false, "emergency_work": 0.0})
+	# Watchtowers (망루: 3 / Lv.2 4) — Sprint 14: 들판 망루 2곳 추가 (tower_W / tower_E)
+	towers = []
+	var tower_cfg: Array = layout.get("tower_sites", [
+		{"id": "tower_L", "x": -540.0, "side": -1, "field": false},
+		{"id": "tower_R", "x": 540.0, "side": 1, "field": false},
+		{"id": "tower_W", "x": -1130.0, "side": -1, "field": true},
+		{"id": "tower_E", "x": 1680.0, "side": 1, "field": true},
+	])
+	for tc in tower_cfg:
+		var tside := int(tc.get("side", -1 if float(tc.get("x", 0.0)) < 0.0 else 1))
+		towers.append({"id": str(tc.get("id", "tower_L")), "x": float(tc.get("x", 0.0)), "tier": 0, "coins": 0, "side": tside, "field": bool(tc.get("field", false)), "attack_timer": 0.0, "disrupted_timer": 0.0})
 	# Town center (본진: 모닥불 -> 궁궐 문 -> 궁궐)
 	town_center = {
 		"x": float(balance.get_value("town_center", "x", 0.0)),
@@ -556,7 +599,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	}
 	# Fire cart sites (화차 -> 신기전)
 	fire_carts.clear()
-	var fc_sites: Array = balance.get_value("fire_cart", "sites", [-480.0, 580.0])
+	var fc_sites: Array = layout.get("fire_cart_sites", balance.get_value("fire_cart", "sites", [-750.0, 820.0]))
 	for si in range(fc_sites.size()):
 		fire_carts.append({
 			"id": "fire_cart_%d" % si,
@@ -566,21 +609,103 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 			"attack_timer": 0.0,
 			"side": -1 if float(fc_sites[si]) < 0.0 else 1,
 		})
-	# Tool shops (활 2, 망치 3, 낫 2)
-	shops = [
-		{"id": "shop_bow", "label": "활 상점(2)", "x": -110.0, "job": Job.ARCHER, "cost": int(balance.get_value("costs", "tool_bow", 2)), "stock": 0},
-		{"id": "shop_hammer", "label": "망치 상점(3)", "x": 110.0, "job": Job.BUILDER, "cost": int(balance.get_value("costs", "tool_hammer", 3)), "stock": 0},
-		{"id": "shop_scythe", "label": "낫 상점(2)", "x": 190.0, "job": Job.FARMER, "cost": int(balance.get_value("costs", "tool_scythe", 2)), "stock": 0},
-	]
-	# Farmlands (논: 건설 3, 수입 1/20s/칸)
-	farm_plots = [
-		{"x": -190.0, "side": -1, "built": false, "coins": 0},
-		{"x": 450.0, "side": 1, "built": false, "coins": 0},
-	]
-	camps = [
-		{"x": -700.0},
-		{"x": 780.0},
-	]
+	# Tool shops (활 2, 망치 3, 낫 2) — 동쪽 저잣거리 구역
+	shops = []
+	var shop_cfg: Array = layout.get("shops", [
+		{"id": "shop_bow", "x": 290.0}, {"id": "shop_hammer", "x": 370.0}, {"id": "shop_scythe", "x": 450.0},
+	])
+	var shop_meta := {
+		"shop_bow": {"label": "활 상점(2)", "job": Job.ARCHER, "cost_key": "tool_bow"},
+		"shop_hammer": {"label": "망치 상점(3)", "job": Job.BUILDER, "cost_key": "tool_hammer"},
+		"shop_scythe": {"label": "낫 상점(2)", "job": Job.FARMER, "cost_key": "tool_scythe"},
+	}
+	for sc in shop_cfg:
+		var sid := str(sc.get("id", "shop_bow"))
+		var sm: Dictionary = shop_meta.get(sid, shop_meta["shop_bow"])
+		shops.append({"id": sid, "label": str(sm["label"]), "x": float(sc.get("x", 290.0)), "job": int(sm["job"]), "cost": int(balance.get_value("costs", str(sm["cost_key"]), 2)), "stock": 0})
+	# Farmlands (논: 건설 3, 수입 1/20s/칸) — 서쪽 농경 구역 / 동쪽 외곽
+	farm_plots = []
+	var fp_cfg: Array = layout.get("farm_plots", [{"x": -330.0, "side": -1}, {"x": 720.0, "side": 1}])
+	for fpc in fp_cfg:
+		farm_plots.append({"x": float(fpc.get("x", 0.0)), "side": int(fpc.get("side", -1 if float(fpc.get("x", 0.0)) < 0.0 else 1)), "built": false, "coins": 0})
+	# Sprint 14: 사냥터(들판) 와 방랑자 캠프 — 사냥터를 막는 건물이 생기면 수용/모집이 줄어듦
+	hunting_grounds.clear()
+	var hg_cfg: Array = balance.data.get("hunting_grounds", [])
+	for hg in hg_cfg:
+		hunting_grounds.append({
+			"id": str(hg.get("id", "")), "name": str(hg.get("name", "들판")),
+			"x": float(hg.get("x", 0.0)), "radius": float(hg.get("radius", 260.0)),
+			"max_wildlife": int(hg.get("max_wildlife", 2)), "camp_x": float(hg.get("camp_x", hg.get("x", 0.0))),
+			"camp_block_radius": float(hg.get("camp_block_radius", 120.0)),
+			"building_capacity_cost": int(hg.get("building_capacity_cost", 1)),
+			"hunt_search_range": float(hg.get("hunt_search_range", 1400.0)),
+		})
+	camps = []
+	for hg in hunting_grounds:
+		camps.append({"x": float(hg["camp_x"])})
+	if camps.is_empty():
+		camps = [{"x": -1300.0}, {"x": 1430.0}]
+	# Sprint 14 seq 80: 숲(완충·벌목) · 기력 회복 지점
+	forests.clear()
+	var f_cfg: Array = balance.data.get("forests", [])
+	for fc0 in f_cfg:
+		forests.append({
+			"id": str(fc0.get("id", "")), "label": str(fc0.get("label", "숲")),
+			"x": float(fc0.get("x", 0.0)), "radius": float(fc0.get("radius", 160.0)),
+			"sign_x": float(fc0.get("sign_x", fc0.get("x", 0.0))),
+			"trees": int(fc0.get("trees", 6)), "trees_left": int(fc0.get("trees", 6)),
+			"warn_at": int(fc0.get("warn_at", 2)), "slow_mult": float(fc0.get("slow_mult", 0.6)),
+			"near_kind": str(fc0.get("near_kind", "")), "near_label": str(fc0.get("near_label", "")),
+			"near_x": float(fc0.get("near_x", 0.0)), "cut_orders": 0, "cut_work": 0.0,
+			"warned": false, "gone": false,
+		})
+	stamina_spots.clear()
+	var stam_cfg: Dictionary = balance.data.get("stamina", {})
+	for sp0 in stam_cfg.get("spots", []):
+		if sp0 is Dictionary:
+			stamina_spots.append({"id": str(sp0.get("id", "")), "label": str(sp0.get("label", "회복 지점")), "x": float(sp0.get("x", 0.0)), "radius": float(stam_cfg.get("spot_radius", 90.0))})
+	exposure_timer = float(balance.get_value("night_exposure", "spawn_interval_sec", 6.0))
+	exposure_spawns = 0
+	exposure_warned = false
+	peddler_departed = false
+	# Sprint 14: 외곽 전초기지
+	outposts.clear()
+	var op_cfg: Array = balance.data.get("outposts", [])
+	for op in op_cfg:
+		outposts.append({
+			"id": str(op.get("id", "")), "label": str(op.get("label", "전초기지")),
+			"x": float(op.get("x", 0.0)), "cost": int(op.get("cost", 6)),
+			"required_town_tier": int(op.get("required_town_tier", 2)),
+			"range": float(op.get("range", 320.0)), "damage": float(op.get("damage", 1.4)),
+			"cooldown_sec": float(op.get("cooldown_sec", 1.3)),
+			"coins": 0, "built": false, "site_ready": false, "build_work": 0.0, "attack_timer": 0.0,
+		})
+	# Sprint 14: 삽살개 동반자 발견 지점
+	var cs_cfg: Dictionary = balance.data.get("companion_site", {})
+	companion_site = {}
+	if cs_cfg is Dictionary and not (cs_cfg as Dictionary).is_empty():
+		companion_site = {
+			"id": str(cs_cfg.get("id", "sapsal")), "label": str(cs_cfg.get("label", "삽살개 바위굴")),
+			"x": float(cs_cfg.get("x", -2150.0)), "cost": int(cs_cfg.get("cost", 4)),
+			"discover_radius": float(cs_cfg.get("discover_radius", 100.0)), "coins": 0,
+		}
+	has_sapsal = false
+	companion_discovered = false
+	tools_stolen = 0
+	bribes_used = 0
+	dokkaebis_bribed = 0
+	retaliation_timer = 0.0
+	retreat_warning_timer = 0.0
+	emergency_wall_idx = -1
+	thief_warned_tonight = false
+	flyer_warned_tonight = false
+	thief_spawned_tonight = 0
+	tonight_wave_plan.clear()
+	wave_spawn_index = 0
+	fish_jumps.clear()
+	fish_jump_timer = 3.0
+	blood_moon_eve_announced = false
+	sapsal_bark_timer = 0.0
 	# Portals (귀문) with HP & counterattack wave on destruction
 	var reg: Dictionary = _get_region()
 	var p_hp := float(reg.get("portal_hp", balance.get_value("portals", "hp", 60.0)))
@@ -593,7 +718,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	squad_target_portal_idx = 1
 
 	# Mounts (기본 말 / 해태 / 청룡) — Sprint 13: 해태·청룡은 맵의 제단에서 발견·해금
-	mount_stable_x = float(balance.get_value("mounts", "stable_x", -150.0))
+	mount_stable_x = float(layout.get("mount_stable_x", balance.get_value("mounts", "stable_x", -230.0)))
 	current_mount = "horse"
 	if not keep_voyage_progress:
 		haetae_unlocked = false
@@ -661,13 +786,13 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 
 	# Sprint 12: hidden shrine (오래된 성황당) & dice board (저잣거리 주사위)
 	hidden_shrine = {
-		"x": float(balance.get_value("hidden_shrine", "x", 920.0)),
+		"x": float(layout.get("hidden_shrine_x", balance.get_value("hidden_shrine", "x", 1110.0))),
 		"cost": int(balance.get_value("hidden_shrine", "cost", 5)),
 		"coins": 0,
 		"opened": false,
 	}
 	dice_board = {
-		"x": float(balance.get_value("dice_board", "x", 680.0)),
+		"x": float(layout.get("dice_x", balance.get_value("dice_board", "x", 1010.0))),
 		"cost": int(balance.get_value("dice_board", "cost", 2)),
 		"daily_limit": int(balance.get_value("dice_board", "daily_limit", 5)),
 		"cooldown_sec": float(balance.get_value("dice_board", "cooldown_sec", 8.0)),
@@ -681,7 +806,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	# Hidden piece: Old Tree (고목)
 	hidden_tree = {
 		"id": "old_tree",
-		"x": -820.0,
+		"x": float(layout.get("hidden_tree_x", -900.0)),
 		"cost": int(balance.get_value("costs", "hidden_tree_cost", 3)),
 		"coins": 0,
 		"opened": false,
@@ -689,7 +814,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	}
 	# Gamble 1: Peddler's Bundle (보부상 봇짐)
 	peddler = {
-		"x": float(balance.get_value("peddler", "x", 520.0)),
+		"x": float(layout.get("peddler_x", balance.get_value("peddler", "x", 910.0))),
 		"cost": int(balance.get_value("peddler", "cost", 3)),
 		"daily_limit": int(balance.get_value("peddler", "daily_limit", 3)),
 		"cooldown_sec": float(balance.get_value("peddler", "cooldown_sec", 15.0)),
@@ -723,16 +848,21 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	}
 
 	# Starter units
-	_spawn_unit(Job.VAGRANT, -690.0)
-	_spawn_unit(Job.VAGRANT, 780.0)
-	_spawn_unit(Job.VAGRANT, -520.0)
+	var sv: Array = layout.get("starter_vagrants", [-700.0, -1300.0, 1450.0])
+	for svi in range(sv.size()):
+		_spawn_unit(Job.VAGRANT, float(sv[svi]))
 	_spawn_unit(Job.ARCHER, -60.0)
 	_spawn_unit(Job.BUILDER, 60.0)
 
-	# Starter wildlife entities (토끼 1, 사슴 3)
-	_spawn_wildlife("rabbit", -430.0)
-	_spawn_wildlife("rabbit", 420.0)
-	_spawn_wildlife("deer", 560.0)
+	# Starter wildlife in the hunting grounds (토끼/사슴)
+	var sw: Array = layout.get("starter_wildlife", [
+		{"kind": "rabbit", "zone": 0, "offset": -70.0}, {"kind": "rabbit", "zone": 0, "offset": 40.0},
+		{"kind": "deer", "zone": 1, "offset": -40.0}, {"kind": "rabbit", "zone": 1, "offset": 90.0},
+	])
+	for sc2 in sw:
+		var zi := clampi(int(sc2.get("zone", 0)), 0, maxi(0, hunting_grounds.size() - 1))
+		var zx := 0.0 if hunting_grounds.is_empty() else float(hunting_grounds[zi]["x"])
+		_spawn_wildlife(str(sc2.get("kind", "rabbit")), zx + float(sc2.get("offset", 0.0)))
 	_hide_overlays()
 
 
@@ -951,7 +1081,7 @@ func _setup_camera_and_hud() -> void:
 	# --- Sprint 13: 탐험 진행도 (top-left, under HUD backdrop) ---
 	explore_label = Label.new()
 	explore_label.position = Vector2(16, 82)
-	explore_label.size = Vector2(258, 46)
+	explore_label.size = Vector2(330, 120)
 	explore_label.add_theme_font_override("font", KOREAN_FONT)
 	explore_label.add_theme_font_size_override("font_size", 13)
 	explore_label.add_theme_color_override("font_color", Color(0.86, 0.94, 0.90))
@@ -1091,8 +1221,14 @@ func _make_hud_action_button(label: String, top_off: float, bottom_off: float) -
 func _get_context_action() -> Dictionary:
 	if is_game_over or (is_victory and not post_victory_explore):
 		return {"id": "", "label": "", "enabled": false}
-	if not peddler.is_empty() and absf(king_x - float(peddler.get("x", 520.0))) <= 90.0:
+	if not peddler.is_empty() and get_peddler_active() and absf(king_x - float(peddler.get("x", 910.0))) <= 90.0:
 		return {"id": "peddler", "label": "보부상 봇짐 (%d엽전)" % int(peddler.get("cost", 3)), "enabled": can_buy_peddler_bundle()}
+	for f in forests:
+		if not bool(f.get("gone", false)) and int(f.get("trees_left", 0)) > 0 and absf(king_x - float(f.get("sign_x", f["x"]))) <= 80.0:
+			var max_o := int(balance.get_value("builder_work", "max_cut_orders", 2))
+			if int(f.get("cut_orders", 0)) < max_o:
+				return {"id": "lumber", "label": "벌목 지시 (%d엽전 · 남은 소나무 %d)" % [1, int(f["trees_left"])], "enabled": king_coins >= 1}
+			return {"id": "lumber", "label": "벌목 대기 밀림 (%d/%d)" % [int(f.get("cut_orders", 0)), max_o], "enabled": false}
 	if not dice_board.is_empty() and absf(king_x - float(dice_board.get("x", 680.0))) <= 90.0:
 		return {"id": "dice", "label": "주사위 굴리기 (%d엽전)" % int(dice_board.get("cost", 2)), "enabled": can_roll_dice()}
 	var near_site := _get_near_mount_site(100.0)
@@ -1141,6 +1277,8 @@ func _do_context_action() -> void:
 			var pres := open_peddler_bundle()
 			if bool(pres.get("ok", false)):
 				add_banner(last_peddler_result, 2.2)
+		"lumber":
+			drop_coin()
 		"dice":
 			roll_dice()
 		"mount":
@@ -1309,6 +1447,12 @@ func step_simulation(delta: float) -> void:
 
 	if king_invuln > 0.0:
 		king_invuln = maxf(0.0, king_invuln - delta)
+	if retaliation_timer > 0.0:
+		retaliation_timer = maxf(0.0, retaliation_timer - delta)
+	if retreat_warning_timer > 0.0:
+		retreat_warning_timer = maxf(0.0, retreat_warning_timer - delta)
+	if sapsal_bark_timer > 0.0:
+		sapsal_bark_timer = maxf(0.0, sapsal_bark_timer - delta)
 	if signpost_cooldown > 0.0:
 		signpost_cooldown = maxf(0.0, signpost_cooldown - delta)
 	if sailing_anim_timer > 0.0:
@@ -1366,17 +1510,49 @@ func step_simulation(delta: float) -> void:
 		elif phase == Phase.DAWN_SUMMARY:
 			_enter_day()
 
-	# 3. Night wave spawning
+	# 3. Night wave spawning (Sprint 14: 당일 편성표 + 3일차부터 양쪽 동시 압박 + 간격 조정)
 	if phase == Phase.NIGHT:
-		if wave_spawn_queue > 0:
+		if wave_spawn_queue > 0 and wave_spawn_index < tonight_wave_plan.size():
 			wave_spawn_timer -= delta
 			if wave_spawn_timer <= 0.0:
-				_spawn_dokkaebi(1 if wave_spawn_queue % 2 == 0 else -1)
-				wave_spawn_queue -= 1
-				night_dokkaebi_spawned += 1
-				wave_spawn_timer = 1.6
+				var batch := 1
+				var dual_cfg: Dictionary = balance.get_value("wave_scaling", "dual_pressure", {})
+				if day >= int(dual_cfg.get("from_day", 3)):
+					batch = 2
+				for _bi in range(batch):
+					if wave_spawn_index >= tonight_wave_plan.size() or wave_spawn_queue <= 0:
+						break
+					var entry: Dictionary = tonight_wave_plan[wave_spawn_index]
+					wave_spawn_index += 1
+					wave_spawn_queue -= 1
+					_spawn_dokkaebi(int(entry.get("side", 1)), str(entry.get("variant", "")))
+					night_dokkaebi_spawned += 1
+				wave_spawn_timer = get_wave_spawn_interval()
+		elif wave_spawn_queue > 0 and tonight_wave_plan.is_empty():
+			# 편성표가 비어 있는 비정상 상태 복구 (구 세이브 로드 등)
+			tonight_wave_plan = _build_tonight_wave_plan(day)
+			wave_spawn_index = 0
 		elif night_dokkaebi_spawned > 0 and dokkaebis.is_empty():
 			_enter_dawn_summary()
+
+	# 3b. Sprint 14 seq 80: 밤에 성벽 밖으로 나가면 노출 위험 — 주기적으로 추격 도깨비가 붙는다
+	if phase == Phase.NIGHT:
+		if is_king_exposed_at_night():
+			exposure_timer -= delta
+			if not exposure_warned:
+				exposure_warned = true
+				add_banner(str(balance.get_value("night_exposure", "banner", "⚠ 성벽 밖 노출! 어둠 속 도깨비가 세자를 노립니다")), 3.0)
+			if exposure_timer <= 0.0:
+				var ne_cfg: Dictionary = balance.data.get("night_exposure", {})
+				exposure_timer = float(ne_cfg.get("spawn_interval_sec", 6.0))
+				var eside := -1 if king_x < 0.0 else 1
+				_spawn_dokkaebi(eside, str(ne_cfg.get("variant", "swift")))
+				if not dokkaebis.is_empty():
+					dokkaebis[dokkaebis.size() - 1]["x"] = clampf(king_x + float(eside) * 110.0, world_min_x + 40.0, world_max_x - 40.0)
+					night_dokkaebi_spawned += 1
+					exposure_spawns += 1
+		else:
+			exposure_warned = false
 
 	# 4. Dropped yeopjeon
 	_update_dropped_coins(delta)
@@ -1387,9 +1563,10 @@ func step_simulation(delta: float) -> void:
 	# 6. Units AI
 	_update_units(delta)
 
-	# 6b. Watchtowers auto-arrows & fire cart bombardment
+	# 6b. Watchtowers auto-arrows & fire cart bombardment & outposts
 	_update_towers(delta)
 	_update_fire_carts(delta)
+	_update_outposts(delta)
 
 	# 6c. Battle fx & particles
 	_update_fx(delta)
@@ -1410,18 +1587,26 @@ func step_simulation(delta: float) -> void:
 	if morale_timer > 0.0:
 		morale_timer = maxf(0.0, morale_timer - delta)
 
-	# 8c. Mount stamina regen & Sprint 13 weather/water
-	mount_stamina = minf(mount_max_stamina, mount_stamina + 8.0 * delta)
+	# 8c. Mount stamina regen (Sprint 14 seq 80: 기본 재생 느림 + 풀밭·약수터 회복 지점 가속) & weather/water
+	var stamina_regen := float(balance.get_value("stamina", "base_regen_per_sec", 2.5))
+	if _get_near_stamina_spot() != -1:
+		stamina_regen = float(balance.get_value("stamina", "spot_regen_per_sec", 30.0))
+	mount_stamina = minf(mount_max_stamina, mount_stamina + stamina_regen * delta)
 	update_weather_water(delta)
 
-	# 9. Camp vagrant respawn
+	# 9. Camp vagrant respawn (사냥터 캠프가 건물로 막히면 모집원이 줄어듦)
 	if phase == Phase.DAY or phase == Phase.DUSK_WARNING:
 		camp_respawn_timer -= delta
 		if camp_respawn_timer <= 0.0:
 			camp_respawn_timer = 22.0
 			if count_units(Job.VAGRANT) < 4:
-				var camp: Dictionary = camps[day % camps.size()]
-				_spawn_unit(Job.VAGRANT, float(camp["x"]))
+				var open_camps: Array = []
+				for ci in range(camps.size()):
+					if not is_camp_displaced(ci):
+						open_camps.append(camps[ci])
+				if not open_camps.is_empty():
+					var camp: Dictionary = open_camps[day % open_camps.size()]
+					_spawn_unit(Job.VAGRANT, float(camp["x"]))
 
 
 func get_dokkaebi_speed() -> float:
@@ -1430,10 +1615,82 @@ func get_dokkaebi_speed() -> float:
 
 
 func get_wave_count_for_day(d: int) -> int:
+	# Sprint 14: 웨이브 스케일링 표 (base_by_day) — 초반 1~2일 학습 가능, 3일차부터 상승
+	var table: Array = balance.get_value("wave_scaling", "base_by_day", [])
+	if table is Array and table.size() > 0:
+		var cap0 := int(balance.get_value("wave_scaling", "base_cap", 20))
+		var idx := clampi(d - 1, 0, table.size() - 1)
+		return mini(cap0, int(table[idx]))
 	var base_cnt := int(balance.get_value("dokkaebi", "base_wave_count", 2))
 	var growth := int(balance.get_value("dokkaebi", "wave_growth_per_day", 2))
 	var cap := int(balance.get_value("dokkaebi", "wave_cap", 20))
 	return mini(cap, base_cnt + (d - 1) * growth)
+
+
+func get_portals_destroyed_count() -> int:
+	var c := 0
+	for p in portals:
+		if p.get("destroyed", false):
+			c += 1
+	return c
+
+
+func get_expansion_bonus() -> float:
+	# 영토 확장(성벽·망루·논·화차·전초·본진)이 위협을 키우는 구조
+	var cfg: Dictionary = balance.get_value("wave_scaling", "expansion", {})
+	var bonus := 0.0
+	for w in walls:
+		bonus += float(int(w["tier"])) * float(cfg.get("wall_tier", 0.02))
+	for t in towers:
+		bonus += float(int(t["tier"])) * float(cfg.get("tower_tier", 0.02))
+	for fp in farm_plots:
+		if fp.get("built", false):
+			bonus += float(cfg.get("farm_plot", 0.03))
+	for fc in fire_carts:
+		bonus += float(int(fc["tier"])) * float(cfg.get("fire_cart_tier", 0.03))
+	for op in outposts:
+		if op.get("built", false) or op.get("site_ready", false):
+			bonus += float(cfg.get("outpost", 0.06))
+	bonus += float(maxi(0, get_town_tier() - 1)) * float(cfg.get("town_tier", 0.05))
+	return minf(float(cfg.get("max_bonus", 0.60)), bonus)
+
+
+func get_wave_scale_multiplier(for_day: int = -1) -> float:
+	var _d := day if for_day < 0 else for_day
+	var m := 1.0
+	m += float(get_portals_destroyed_count()) * float(balance.get_value("wave_scaling", "portal_destroyed_bonus", 0.20))
+	m += get_expansion_bonus()
+	return m
+
+
+func get_wave_threat_text() -> String:
+	return "위협 x%.2f (귀문 파괴 +%.0f%% · 영토 +%.0f%%)" % [get_wave_scale_multiplier(), float(get_portals_destroyed_count()) * float(balance.get_value("wave_scaling", "portal_destroyed_bonus", 0.20)) * 100.0, get_expansion_bonus() * 100.0]
+
+
+func get_wave_spawn_interval(for_day: int = -1) -> float:
+	var d := day if for_day < 0 else for_day
+	var cfg: Dictionary = balance.get_value("wave_scaling", "spawn_interval", {})
+	var base := float(cfg.get("base", 1.6))
+	var from_d := int(cfg.get("from_day", 3))
+	if d >= from_d:
+		base -= float(d - from_d + 1) * float(cfg.get("reduce_per_day", 0.07))
+	return maxf(float(cfg.get("min", 0.85)), base)
+
+
+func is_blood_moon_eve(for_day: int = -1) -> bool:
+	var d := day if for_day < 0 else for_day
+	return is_blood_moon_night(d + 1)
+
+
+func get_wave_count_for_night_base(d: int) -> int:
+	var base := get_wave_count_for_day(d)
+	var reg: Dictionary = _get_region()
+	var cnt := int(ceil(float(base) * float(reg.get("wave_mult", 1.0)) * get_wave_scale_multiplier(d)))
+	if is_blood_moon_night(d):
+		cnt = int(ceil(float(cnt) * float(balance.get_value("blood_moon", "wave_mult", 1.5))))
+	elif is_rest_day(d):
+		cnt = maxi(1, cnt - int(balance.get_value("blood_moon", "rest_day_wave_reduction", 2)))
+	return cnt
 
 
 # =========================================================
@@ -1673,15 +1930,407 @@ func is_rest_day(for_day: int = -1) -> bool:
 
 func get_night_wave_count(for_day: int = -1) -> int:
 	var d := day if for_day < 0 else for_day
-	var base := get_wave_count_for_day(d)
-	var reg: Dictionary = _get_region()
-	var cnt := int(ceil(float(base) * float(reg.get("wave_mult", 1.0))))
-	if is_blood_moon_night(d):
-		cnt = int(ceil(float(cnt) * float(balance.get_value("blood_moon", "wave_mult", 1.5))))
-	elif is_rest_day(d):
-		cnt = maxi(1, cnt - int(balance.get_value("blood_moon", "rest_day_wave_reduction", 2)))
-	var wave_cap := int(balance.get_value("dokkaebi", "wave_cap", 20))
-	return mini(cnt, wave_cap)
+	var cnt := get_wave_count_for_night_base(d)
+	var cap := int(balance.get_value("wave_scaling", "scaled_cap", 32))
+	if get_wave_scale_multiplier(d) <= 1.001 and not is_blood_moon_night(d):
+		cap = maxi(cap, int(balance.get_value("dokkaebi", "wave_cap", 20)))
+	return mini(cnt, cap)
+
+
+func _build_tonight_wave_plan(for_day: int = -1) -> Array[Dictionary]:
+	# Sprint 14: 당일 밤 웨이브 편성표를 미리 만들어 삽살개 예고와 양쪽 동시 압박에 쓴다
+	var d := day if for_day < 0 else for_day
+	var cnt := get_night_wave_count(d)
+	var plan: Array[Dictionary] = []
+	if cnt <= 0:
+		return plan
+	var variants: Dictionary = balance.get_value("dokkaebi", "variants", {})
+	var g: Dictionary = balance.get_value("wave_scaling", "guarantees", {})
+	var ids: Array = []
+	for vid in variants.keys():
+		if d >= int((variants[vid] as Dictionary).get("from_day", 1)):
+			ids.append(str(vid))
+	if ids.is_empty():
+		ids = ["normal"]
+	var total_w := 0
+	for vid in ids:
+		total_w += int((variants[vid] as Dictionary).get("weight", 1))
+	# 1) 기본 분배 (가중치) — 변종별 최소 보장
+	var counts: Dictionary = {}
+	for i in range(cnt):
+		var roll := randi_range(1, maxi(1, total_w))
+		var acc := 0
+		var chosen := str(ids[0])
+		for vid in ids:
+			acc += int((variants[vid] as Dictionary).get("weight", 1))
+			if roll <= acc:
+				chosen = str(vid)
+				break
+		counts[chosen] = int(counts.get(chosen, 0)) + 1
+	var max_thief := 1 if d < int(balance.get_value("blood_moon", "first_day", 5)) else 2
+	if int(counts.get("thief", 0)) > max_thief:
+		var excess := int(counts["thief"]) - max_thief
+		counts["thief"] = max_thief
+		counts["normal"] = int(counts.get("normal", 0)) + excess
+	# 2) 보장: 날도깨비 / 거대 도깨비 / 어보도둑
+	var need_flyer := 0
+	if d >= int(g.get("flyer_from_day", 3)) and cnt >= int(g.get("flyer_min_wave", 6)):
+		need_flyer = int(g.get("flyer_min", 1))
+		if is_blood_moon_night(d):
+			need_flyer += 1
+	while int(counts.get("flyer", 0)) < need_flyer:
+		_promote_plan_variant(counts, "flyer", ids)
+	var need_brute := 0
+	if d >= int(g.get("brute_from_day", 4)) and cnt >= int(g.get("brute_min_wave", 7)):
+		need_brute = int(g.get("brute_min", 1))
+		if is_blood_moon_night(d):
+			need_brute += int(g.get("blood_moon_brute_extra", 1))
+	while int(counts.get("brute", 0)) < need_brute:
+		_promote_plan_variant(counts, "brute", ids)
+	var need_thief := 0
+	if d >= int(g.get("thief_from_day", 4)) and cnt >= int(g.get("thief_min_wave", 6)) and not is_rest_day(d):
+		need_thief = int(g.get("thief_min", 1))
+		if is_blood_moon_night(d):
+			need_thief += int(g.get("blood_moon_thief_extra", 1))
+	while int(counts.get("thief", 0)) < need_thief:
+		_promote_plan_variant(counts, "thief", ids)
+	# 3) 편성 -> 양쪽 교대 배치 (3일차부터 양쪽 동시 압박: 좌/우 한 마리씩 쌍으로)
+	var left_list: Array = []
+	var right_list: Array = []
+	var li := 0
+	for vid2 in counts.keys():
+		for k in range(int(counts[vid2])):
+			if li % 2 == 0:
+				left_list.append(str(vid2))
+			else:
+				right_list.append(str(vid2))
+			li += 1
+	# 위험 변종을 뒤쪽에 배치해 긴장감을 유지
+	left_list.sort_custom(func(a, b): return _plan_sort_key(a) < _plan_sort_key(b))
+	right_list.sort_custom(func(a, b): return _plan_sort_key(a) < _plan_sort_key(b))
+	var max_len := maxi(left_list.size(), right_list.size())
+	for i in range(max_len):
+		if i < left_list.size():
+			plan.append({"side": -1, "variant": str(left_list[i])})
+		if i < right_list.size():
+			plan.append({"side": 1, "variant": str(right_list[i])})
+	return plan
+
+
+func _plan_sort_key(vid: String) -> int:
+	match vid:
+		"thief": return 9
+		"brute": return 7
+		"flyer": return 5
+		"swift": return 3
+	return 1
+
+
+func _promote_plan_variant(counts: Dictionary, target: String, ids: Array) -> void:
+	if not ids.has(target):
+		return
+	# 치환 가능한 변종(일반 -> 그 외 순)에서 하나 빼서 target으로
+	for donor in ["normal", "swift", "flyer"]:
+		if donor == target:
+			continue
+		if int(counts.get(donor, 0)) > 0:
+			counts[donor] = int(counts[donor]) - 1
+			counts[target] = int(counts.get(target, 0)) + 1
+			return
+
+
+func get_tonight_wave_plan() -> Array[Dictionary]:
+	if tonight_wave_plan.is_empty():
+		return _build_tonight_wave_plan(day)
+	return tonight_wave_plan
+
+
+func get_sapsal_warning() -> String:
+	# Sprint 14: 삽살개가 오늘 밤 위협의 방향·규모·변종을 미리 짖어 알림
+	if not has_sapsal:
+		return ""
+	var plan: Array[Dictionary] = get_tonight_wave_plan()
+	if plan.is_empty():
+		return "삽살개: 오늘 밤은 조용합니다"
+	var l_cnt := 0
+	var r_cnt := 0
+	var l_danger: Array = []
+	var r_danger: Array = []
+	for e in plan:
+		var side := int(e.get("side", 1))
+		var vid := str(e.get("variant", "normal"))
+		if side < 0:
+			l_cnt += 1
+		else:
+			r_cnt += 1
+		if vid in ["brute", "thief", "flyer"]:
+			var lbl := str(get_variant_cfg(vid).get("label", vid))
+			if side < 0:
+				if not l_danger.has(lbl):
+					l_danger.append(lbl)
+			else:
+				if not r_danger.has(lbl):
+					r_danger.append(lbl)
+	var l_txt := "왼쪽 %d마리" % l_cnt + ("(%s)" % "·".join(PackedStringArray(l_danger)) if not l_danger.is_empty() else "")
+	var r_txt := "오른쪽 %d마리" % r_cnt + ("(%s)" % "·".join(PackedStringArray(r_danger)) if not r_danger.is_empty() else "")
+	var danger_side := "균형"
+	var l_score := l_cnt + l_danger.size() * 2
+	var r_score := r_cnt + r_danger.size() * 2
+	if l_score > r_score + 1:
+		danger_side = "◀ 왼쪽 위협 큼"
+	elif r_score > l_score + 1:
+		danger_side = "오른쪽 위협 큼 ▶"
+	return "삽살개: %s · %s — %s" % [l_txt, r_txt, danger_side]
+
+
+# ---------------- Sprint 14: 구역 · 사냥터 · 전초기지 · 축복 ----------------
+func get_sector_at(x: float) -> Dictionary:
+	var secs: Array = balance.get_value("sectors", "list", [])
+	for s in secs:
+		if x >= float(s.get("x_min", -99999.0)) and x < float(s.get("x_max", 99999.0)):
+			return s
+	return {}
+
+
+func get_sector_name_at(x: float) -> String:
+	var s := get_sector_at(x)
+	if s.is_empty():
+		return ""
+	if get_town_tier() < int(s.get("unlock_town_tier", 1)):
+		return "%s (본진 %d단계 해금)" % [str(s.get("name", "")), int(s.get("unlock_town_tier", 1))]
+	return str(s.get("name", ""))
+
+
+func is_sector_unlocked_at(x: float) -> bool:
+	var s := get_sector_at(x)
+	if s.is_empty():
+		return true
+	return get_town_tier() >= int(s.get("unlock_town_tier", 1))
+
+
+func get_hunting_ground_index_at(x: float, margin: float = 0.0) -> int:
+	for i in range(hunting_grounds.size()):
+		var hg: Dictionary = hunting_grounds[i]
+		if absf(x - float(hg["x"])) <= float(hg["radius"]) + margin:
+			return i
+	return -1
+
+
+func get_hunting_ground_building_count(idx: int) -> int:
+	if idx < 0 or idx >= hunting_grounds.size():
+		return 0
+	var hg: Dictionary = hunting_grounds[idx]
+	var hx := float(hg["x"])
+	var hr := float(hg["radius"])
+	var c := 0
+	for fp in farm_plots:
+		if fp.get("built", false) and absf(float(fp["x"]) - hx) <= hr:
+			c += 1
+	for fc in fire_carts:
+		if int(fc["tier"]) > 0 and absf(float(fc["x"]) - hx) <= hr:
+			c += 1
+	for op in outposts:
+		if (op.get("built", false) or op.get("site_ready", false)) and absf(float(op["x"]) - hx) <= hr:
+			c += 1
+	return c
+
+
+func get_hunting_ground_capacity(idx: int) -> int:
+	if idx < 0 or idx >= hunting_grounds.size():
+		return 0
+	var hg: Dictionary = hunting_grounds[idx]
+	var cost := int(hg.get("building_capacity_cost", 1))
+	return maxi(0, int(hg.get("max_wildlife", 2)) - get_hunting_ground_building_count(idx) * cost)
+
+
+func get_hunting_ground_tower_tiers(idx: int) -> int:
+	if idx < 0 or idx >= hunting_grounds.size():
+		return 0
+	var hg: Dictionary = hunting_grounds[idx]
+	var t := 0
+	for tw in towers:
+		if int(tw["tier"]) > 0 and absf(float(tw["x"]) - float(hg["x"])) <= float(hg["radius"]):
+			t += int(tw["tier"])
+	return t
+
+
+func get_hunting_efficiency_mult(idx: int) -> float:
+	var fb: Dictionary = balance.get_value("towers", "field_bonus", {})
+	return 1.0 + float(get_hunting_ground_tower_tiers(idx)) * float(fb.get("hunt_bonus_per_tier", 0.25))
+
+
+func get_field_tower_tiers_at(x: float) -> int:
+	var fb: Dictionary = balance.get_value("towers", "field_bonus", {})
+	var rad := float(fb.get("radius", 420.0))
+	var t := 0
+	for tw in towers:
+		if bool(tw.get("field", false)) and int(tw["tier"]) > 0 and absf(float(tw["x"]) - x) <= rad:
+			t += int(tw["tier"])
+	return t
+
+
+func get_effective_archer_range(ux: float) -> float:
+	var base := float(balance.get_value("units", "archer_attack_range", 220.0))
+	var fb: Dictionary = balance.get_value("towers", "field_bonus", {})
+	return base + float(get_field_tower_tiers_at(ux)) * float(fb.get("archer_range_bonus_per_tier", 45.0))
+
+
+func get_archer_hunt_search_range(_ux: float) -> float:
+	if hunting_grounds.is_empty():
+		return 650.0
+	var best := 650.0
+	for i in range(hunting_grounds.size()):
+		if get_hunting_ground_capacity(i) > 0:
+			best = maxf(best, float(hunting_grounds[i].get("hunt_search_range", 1400.0)))
+	return best
+
+
+func is_camp_displaced(idx: int) -> bool:
+	if idx < 0 or idx >= hunting_grounds.size():
+		return false
+	var hg: Dictionary = hunting_grounds[idx]
+	var cx := float(hg["camp_x"])
+	var rad := float(hg.get("camp_block_radius", 120.0))
+	for op in outposts:
+		if (op.get("built", false) or op.get("site_ready", false)) and absf(float(op["x"]) - cx) <= rad:
+			return true
+	for fp in farm_plots:
+		if fp.get("built", false) and absf(float(fp["x"]) - cx) <= rad:
+			return true
+	for fc in fire_carts:
+		if int(fc["tier"]) > 0 and absf(float(fc["x"]) - cx) <= rad:
+			return true
+	# Sprint 14 seq 80: 숲이 벌목으로 사라지면 그 숲을 의지하던 캠프도 떠난다
+	for f in forests:
+		if str(f.get("near_kind", "")) == "camp" and bool(f.get("gone", false)) and absf(float(f.get("near_x", 0.0)) - cx) <= 320.0:
+			return true
+	return false
+
+
+# ---------------- Sprint 14 seq 80: 숲(완충·벌목) · 기력 지점 · 밤 노출 · 후퇴선 ----------------
+func get_forest_slow_mult_at(x: float) -> float:
+	for f in forests:
+		if not bool(f.get("gone", false)) and int(f.get("trees_left", 0)) > 0 and absf(x - float(f["x"])) <= float(f["radius"]):
+			return float(f.get("slow_mult", 0.6))
+	return 1.0
+
+
+func get_forest_at(x: float, margin: float = 0.0) -> int:
+	for i in range(forests.size()):
+		if absf(x - float(forests[i]["x"])) <= float(forests[i]["radius"]) + margin:
+			return i
+	return -1
+
+
+func get_forest_guide_text(idx: int) -> String:
+	if idx < 0 or idx >= forests.size():
+		return ""
+	var f: Dictionary = forests[idx]
+	if bool(f.get("gone", false)):
+		return "%s — 벌목되어 사라짐 · 숲 완충 없음(적 이동 빨라짐) · %s 떠남" % [str(f["label"]), str(f.get("near_label", ""))]
+	var bw := float(balance.get_value("builder_work", "cut_time_per_tree", 2.0))
+	return "%s — 소나무 %d그루 · 숲 완충: 이 구역의 지상 도깨비 이동 x%.2f (%.0f%% 감속)\n[엽전 떨어뜨리기]로 벌목 지시 (1닢=1그루, 목수 1명당 %.1f초/그루) · 모두 베면 %s 떠남!" % [
+		str(f["label"]), int(f.get("trees_left", 0)), float(f.get("slow_mult", 0.6)), (1.0 - float(f.get("slow_mult", 0.6))) * 100.0,
+		bw, str(f.get("near_label", "")),
+	]
+
+
+func _on_forest_tree_cut(f: Dictionary) -> void:
+	var tl := int(f.get("trees_left", 0))
+	if tl <= 0:
+		f["gone"] = true
+		f["trees_left"] = 0
+		f["cut_orders"] = 0
+		add_banner("%s가 사라졌습니다! 숲 완충이 없어져 적이 더 빨리 다가옵니다" % str(f["label"]), 4.0)
+		play_sfx("alert")
+		if str(f.get("near_kind", "")) == "peddler":
+			peddler_departed = true
+			peddler["departed"] = true
+			add_banner("보부상이 숲이 사라진 것을 보고 짐을 싸 떠났습니다! (보부상 이용 불가)", 4.0)
+		elif str(f.get("near_kind", "")) == "camp":
+			add_banner("서쪽 방랑자 캠프가 숲을 잃고 떠났습니다! (모집 중단)", 3.5)
+		_autosave("forest_%s_gone" % str(f.get("id", "")))
+		return
+	if tl <= int(f.get("warn_at", 2)) and not bool(f.get("warned", false)):
+		f["warned"] = true
+		add_banner("⚠ %s가 거의 벌목되었습니다! 모두 베면 완충이 사라지고 %s도 떠납니다" % [str(f["label"]), str(f.get("near_label", ""))], 4.0)
+		play_sfx("alert")
+	else:
+		add_banner("벌목 완료 — %s 소나무 %d그루 남음" % [str(f["label"]), tl], 2.2)
+
+
+func _get_near_stamina_spot() -> int:
+	for i in range(stamina_spots.size()):
+		if absf(king_x - float(stamina_spots[i]["x"])) <= float(stamina_spots[i].get("radius", 90.0)):
+			return i
+	return -1
+
+
+func get_stamina_guide_text() -> String:
+	var base_r := float(balance.get_value("stamina", "base_regen_per_sec", 2.5))
+	var spot_r := float(balance.get_value("stamina", "spot_regen_per_sec", 30.0))
+	var near_i := _get_near_stamina_spot()
+	if near_i != -1:
+		return "기력 %d/%d · 지금 [%s] 안 — 기력 +%.0f/초 급속 회복!" % [int(mount_stamina), int(mount_max_stamina), str(stamina_spots[near_i]["label"]), spot_r]
+	var best_d := INF
+	var best_i := -1
+	for i in range(stamina_spots.size()):
+		var dd := absf(float(stamina_spots[i]["x"]) - king_x)
+		if dd < best_d:
+			best_d = dd
+			best_i = i
+	if best_i == -1:
+		return "기력 %d/%d (기본 +%.1f/초)" % [int(mount_stamina), int(mount_max_stamina), base_r]
+	var dir_txt := "◀" if float(stamina_spots[best_i]["x"]) < king_x else "▶"
+	return "기력 %d/%d · 기본 +%.1f/초 · 다음 [%s] %dpx %s (가면 +%.0f/초)" % [
+		int(mount_stamina), int(mount_max_stamina), base_r, str(stamina_spots[best_i]["label"]), int(best_d), dir_txt, spot_r,
+	]
+
+
+func is_king_exposed_at_night() -> bool:
+	if phase != Phase.NIGHT:
+		return false
+	var margin := float(balance.get_value("night_exposure", "outside_margin", 60.0))
+	if absf(king_x) < 200.0:
+		return false
+	var side := signf(king_x)
+	return absf(king_x) > absf(_wall_x_for_side(side)) + margin
+
+
+func get_dusk_return_info() -> Dictionary:
+	# 해질녘 귀환: 가장 가까운 이정표(사용 가능하면) 또는 본진
+	var best_x := float(town_center.get("x", 0.0))
+	var best_label := "본진"
+	var best_d := absf(king_x - best_x)
+	for sp in signposts:
+		var sx := float(sp["x"])
+		var dd := absf(king_x - sx)
+		if dd < best_d and signpost_cooldown <= 0.0:
+			best_d = dd
+			best_x = sx
+			best_label = "이정표"
+	return {"x": best_x, "label": best_label, "dist": int(absf(king_x - best_x)), "dir": "◀" if best_x < king_x else "▶"}
+
+
+func get_peddler_active() -> bool:
+	return not peddler.is_empty() and not peddler_departed
+
+
+func get_builder_repair_mult() -> float:
+	var mult := 1.0
+	if shrine_blessing:
+		mult *= float(balance.get_value("hidden_shrine", "builder_repair_mult", 1.25))
+	if retreat_warning_timer > 0.0:
+		mult *= float(balance.get_value("wall_defense", "builder_rush_mult", 1.6))
+	return mult
+
+
+func get_shrine_blessing_text() -> String:
+	if not shrine_blessing:
+		return "성황당 미방문"
+	var dmg_pct := (float(balance.get_value("hidden_shrine", "permanent_damage_mult", 1.12)) - 1.0) * 100.0
+	var rep_pct := (float(balance.get_value("hidden_shrine", "builder_repair_mult", 1.25)) - 1.0) * 100.0
+	return "성황당 축복: 활잡이 공격 +%.0f%% · 목수 성벽 수리 +%.0f%% · 공격속도 향상" % [dmg_pct, rep_pct]
 
 
 func get_variant_cfg(variant_id: String) -> Dictionary:
@@ -1809,9 +2458,19 @@ func get_exploration_summary_text() -> String:
 	var stages: Array = shipyard.get("stages", [])
 	var h_txt := "해태: " + ("탑승" if haetae_unlocked else ("발견" if haetae_discovered else "미발견"))
 	var c_txt := "청룡: " + ("탑승" if cheongryong_unlocked else ("발견" if cheongryong_discovered else "미발견"))
-	return "탐험 · 배 수리 %d/%d · 폐허 %s\n%s · %s" % [
+	var s_txt := "삽살개: " + ("동반" if has_sapsal else ("발견" if companion_discovered else "미발견"))
+	var line3 := "%s · %s · %s" % [h_txt, c_txt, s_txt]
+	if shrine_blessing:
+		line3 += "\n" + get_shrine_blessing_text()
+	line3 += "\n" + get_stamina_guide_text()
+	var f_notes: Array = []
+	for f in forests:
+		f_notes.append("%s %d그루%s" % [str(f["label"]).substr(0, 3), int(f.get("trees_left", 0)), "(사라짐)" if bool(f.get("gone", false)) else ""])
+	if not f_notes.is_empty():
+		line3 += "\n숲 완충: " + " · ".join(PackedStringArray(f_notes))
+	return "탐험 · 배 수리 %d/%d · 폐허 %s\n%s" % [
 		int(shipyard.get("stage", 0)), stages.size(),
-		"완료" if _is_landmark_opened("ruins") else "미발견", h_txt, c_txt,
+		"완료" if _is_landmark_opened("ruins") else "미발견", line3,
 	]
 
 
@@ -1945,6 +2604,11 @@ func _open_landmark(lm: Dictionary) -> void:
 		"lighthouse":
 			has_protection_talisman = true
 			add_banner("뱃길 등대를 밝혔습니다! 밤마다 뱃길이 빛나고 보호 부적 1장 획득", 3.5)
+		"treasure":
+			var added_t := add_yeopjeon(3)
+			vault_coins += 3 - added_t
+			has_protection_talisman = true
+			add_banner("숨겨진 보물 상자를 열었습니다! 엽전 +3 · 보호 부적 1장", 3.5)
 	_spawn_particles("spark", cx, 18)
 	play_sfx("build")
 	_autosave("landmark_%s" % str(lm.get("id", "")))
@@ -2000,6 +2664,53 @@ func _check_mount_discoveries() -> void:
 			play_sfx("gong_dawn")
 			_spawn_particles("spark", float(ms["x"]), 16)
 			_autosave("discover_%s" % mid)
+	# Sprint 14: 삽살개 바위굴 발견
+	if not companion_site.is_empty() and not companion_discovered:
+		if absf(king_x - float(companion_site["x"])) <= float(companion_site.get("discover_radius", 100.0)):
+			companion_discovered = true
+			add_banner("%s 발견! 삽살개가 짖으며 반깁니다 — 엽전 %d닢을 바치면 동반자로 삼습니다" % [str(companion_site["label"]), int(companion_site["cost"])], 3.8)
+			play_sfx("bark")
+			_spawn_particles("spark", float(companion_site["x"]), 14)
+			_autosave("discover_sapsal")
+
+
+func _try_bribe_with_coin(cx: float, coin: Dictionary) -> bool:
+	# Sprint 14: 엽전 뇌물 — 근처 도깨비(어보도둑 제외)가 엽전을 주우러 가 잠시 물러난다
+	if dokkaebis.is_empty():
+		return false
+	var bcfg: Dictionary = balance.data.get("bribe", {})
+	var radius := float(bcfg.get("radius", 170.0))
+	var max_t := int(bcfg.get("max_targets", 2))
+	var candidates: Array = []
+	for i in range(dokkaebis.size()):
+		var e: Dictionary = dokkaebis[i]
+		if bool(e.get("bribed", false)):
+			continue
+		if bool(get_variant_cfg(str(e.get("variant", "normal"))).get("bribe_immune", false)):
+			continue
+		var dd := absf(float(e["x"]) - cx)
+		if dd <= radius:
+			candidates.append({"i": i, "d": dd})
+	if candidates.is_empty():
+		return false
+	candidates.sort_custom(func(a, b): return float(a["d"]) < float(b["d"]))
+	var applied := 0
+	for ci in range(mini(max_t, candidates.size())):
+		var e2: Dictionary = dokkaebis[int(candidates[ci]["i"])]
+		e2["bribed"] = true
+		e2["bribe_state"] = "to_coin"
+		e2["bribe_x"] = cx
+		e2["thief_windup"] = 0.0
+		applied += 1
+	if applied > 0:
+		coin["claimed"] = true
+		bribes_used += 1
+		dokkaebis_bribed += applied
+		add_banner("뇌물 성공! 도깨비 %d마리가 엽전을 주우러 가 잠시 물러납니다" % applied, 2.5)
+		play_sfx("coin")
+		_spawn_particles("coin", cx, 6)
+		return true
+	return false
 
 
 func _get_mount_site_remaining(mount_id: String) -> int:
@@ -2147,6 +2858,31 @@ func update_weather_water(delta: float) -> void:
 		water_ripples[i]["age"] = float(water_ripples[i]["age"]) + delta
 		if float(water_ripples[i]["age"]) >= float(water_ripples[i]["life"]):
 			water_ripples.remove_at(i)
+	_update_fish_jumps(delta)
+
+
+func spawn_fish_jump(world_x: float) -> Dictionary:
+	var life := float(balance.get_value("background", "fish_jump_life", 0.9))
+	var dir := 1.0 if int(absf(world_x)) % 2 == 0 else -1.0
+	var fj := {"x": world_x, "age": 0.0, "life": life, "dir": dir}
+	fish_jumps.append(fj)
+	spawn_water_ripple(world_x, 34.0, life)
+	if fish_jumps.size() > 6:
+		fish_jumps.remove_at(0)
+	return fj
+
+
+func _update_fish_jumps(delta: float) -> void:
+	var bg: Dictionary = balance.data.get("background", {})
+	fish_jump_timer -= delta
+	if fish_jump_timer <= 0.0:
+		fish_jump_timer = randf_range(float(bg.get("fish_jump_min_sec", 3.5)), float(bg.get("fish_jump_max_sec", 8.0)))
+		var base_x := cam.position.x if cam != null else king_x
+		spawn_fish_jump(clampf(base_x + randf_range(-520.0, 520.0), world_min_x + 60.0, world_max_x - 60.0))
+	for i in range(fish_jumps.size() - 1, -1, -1):
+		fish_jumps[i]["age"] = float(fish_jumps[i]["age"]) + delta
+		if float(fish_jumps[i]["age"]) >= float(fish_jumps[i]["life"]):
+			fish_jumps.remove_at(i)
 
 
 func get_water_reflection_sources() -> Array:
@@ -2170,6 +2906,25 @@ func get_water_reflection_sources() -> Array:
 	for p in portals:
 		if not p.get("destroyed", false):
 			out.append({"kind": "portal", "x": float(p["x"]), "width": 40.0, "height": 100.0, "color": Color(0.62, 0.24, 0.78)})
+	# Sprint 14: 반사 대상 확대 — 화차·논·외곽 전초·탐험 랜드마크·성황당·보부상·들판 동물
+	for fc in fire_carts:
+		if int(fc["tier"]) > 0:
+			out.append({"kind": "firecart", "x": float(fc["x"]), "width": 34.0, "height": 46.0, "color": Color(0.46, 0.30, 0.16)})
+	for fp in farm_plots:
+		if fp.get("built", false):
+			out.append({"kind": "farm", "x": float(fp["x"]), "width": 52.0, "height": 18.0, "color": Color(0.30, 0.52, 0.36)})
+	for op in outposts:
+		if op.get("built", false):
+			out.append({"kind": "outpost", "x": float(op["x"]), "width": 34.0, "height": 70.0, "color": Color(0.48, 0.42, 0.34)})
+	for lm in landmarks:
+		if lm.get("opened", false):
+			out.append({"kind": "landmark", "x": float(lm["x"]), "width": 36.0, "height": 60.0, "color": Color(0.44, 0.42, 0.40)})
+	if not hidden_shrine.is_empty() and bool(hidden_shrine.get("opened", false)):
+		out.append({"kind": "shrine", "x": float(hidden_shrine["x"]), "width": 36.0, "height": 52.0, "color": Color(0.90, 0.70, 0.44)})
+	if not peddler.is_empty():
+		out.append({"kind": "peddler", "x": float(peddler["x"]), "width": 22.0, "height": 40.0, "color": Color(0.56, 0.32, 0.62)})
+	for wl in wildlife:
+		out.append({"kind": "wildlife", "x": float(wl["x"]), "width": 16.0, "height": 20.0, "color": Color(0.62, 0.48, 0.30)})
 	if are_torches_lit():
 		for tr in get_torches():
 			var tc2 := Color(1.0, 0.62, 0.24)
@@ -2220,6 +2975,14 @@ func get_torches() -> Array[Dictionary]:
 			out.append({"x": float(lm["x"]), "y": ground_y - 54.0, "kind": "warm", "size": 1.0})
 	for sp in signposts:
 		out.append({"x": float(sp["x"]) + 12.0, "y": ground_y - 58.0, "kind": "warm", "size": 0.8})
+	for op in outposts:
+		if op.get("built", false):
+			out.append({"x": float(op["x"]), "y": ground_y - 78.0, "kind": "warm", "size": 1.1})
+	for ci in range(camps.size()):
+		if not is_camp_displaced(ci):
+			out.append({"x": float(camps[ci]["x"]), "y": ground_y - 26.0, "kind": "camp", "size": 1.0})
+	if not companion_site.is_empty() and companion_discovered:
+		out.append({"x": float(companion_site["x"]), "y": ground_y - 40.0, "kind": "warm" if has_sapsal else "jade", "size": 0.9})
 	return out
 
 
@@ -2237,9 +3000,9 @@ func get_torch_light_level(idx: int, t: float = -1.0) -> float:
 
 # ---------------- 보부상 / 근접 안내 ----------------
 func is_near_peddler() -> bool:
-	if peddler.is_empty() or not game_started:
+	if peddler.is_empty() or not game_started or not get_peddler_active():
 		return false
-	return absf(king_x - float(peddler.get("x", 520.0))) <= float(balance.get_value("peddler", "guide_radius", 160.0))
+	return absf(king_x - float(peddler.get("x", 910.0))) <= float(balance.get_value("peddler", "guide_radius", 160.0))
 
 
 func get_peddler_remaining_today() -> int:
@@ -2329,6 +3092,8 @@ func _landmark_reward_text(reward: String) -> String:
 			return "매 새벽 봉화 세금 +1엽전"
 		"lighthouse":
 			return "뱃길 등대 점등 + 보호 부적 1장"
+		"treasure":
+			return "엽전 +3 + 보호 부적 1장"
 	return "히든피스"
 
 
@@ -2338,11 +3103,70 @@ func get_landmark_guide_text(lm: Dictionary) -> String:
 	return "%s — %d/%d엽전: [엽전 떨어뜨리기]로 투입하면 %s" % [str(lm.get("label", "")), int(lm.get("coins", 0)), int(lm.get("cost", 3)), _landmark_reward_text(str(lm.get("reward", "")))]
 
 
+func get_hunting_guide_text(idx: int) -> String:
+	if idx < 0 or idx >= hunting_grounds.size():
+		return ""
+	var hg: Dictionary = hunting_grounds[idx]
+	var cap := get_hunting_ground_capacity(idx)
+	var buildings := get_hunting_ground_building_count(idx)
+	var tiers := get_hunting_ground_tower_tiers(idx)
+	var eff := get_hunting_efficiency_mult(idx)
+	var fb: Dictionary = balance.get_value("towers", "field_bonus", {})
+	var camp_txt := "캠프 차단됨!" if is_camp_displaced(idx) else "방랑자 캠프 가동 중"
+	return "%s 사냥터 — 토끼·사슴 수용 %d/%d마리 · 사냥 효율 x%.2f · %s\n들판 망루 합계 Lv.%d (효율 +%.0f%%/Lv · 활잡이 사거리 +%.0f/Lv) · 건물 %d개로 수용 -%d (논·화차·전초기지)" % [
+		str(hg.get("name", "들판")), cap, int(hg.get("max_wildlife", 2)), eff, camp_txt, tiers,
+		float(fb.get("hunt_bonus_per_tier", 0.25)) * 100.0, float(fb.get("archer_range_bonus_per_tier", 45.0)),
+		buildings, buildings * int(hg.get("building_capacity_cost", 1)),
+	]
+
+
+func get_outpost_guide_text(op: Dictionary) -> String:
+	if bool(op.get("built", false)):
+		return "%s (건설됨) — 밤마다 전초 망루가 화살 사격(비행 격추) · 영토 확장으로 위협 +%.0f%%" % [str(op["label"]), float(balance.get_value("wave_scaling", "expansion", {}).get("outpost", 0.06)) * 100.0]
+	if bool(op.get("site_ready", false)):
+		var pr := clampf(float(op.get("build_work", 0.0)) / maxf(0.1, float(balance.get_value("builder_work", "outpost_build_sec", 5.0))), 0.0, 1.0)
+		return "%s — 자재 준비 완료, 공사 %d%% · 목수가 %.0f초 작업해야 완공 (목수 부족 시 지연)" % [str(op["label"]), int(pr * 100.0), float(balance.get_value("builder_work", "outpost_build_sec", 5.0))]
+	return "%s — %d/%d엽전: [엽전 떨어뜨리기]로 건설 (본진 %d단계)\n건설하면 밤마다 전초 망루가 쏘지만 — 이 들판 사냥터 수용 -1 · 캠프가 덮이면 모집 중단 · 영토 확장으로 위협 +%.0f%%" % [
+		str(op["label"]), int(op.get("coins", 0)), int(op.get("cost", 6)), int(op.get("required_town_tier", 2)),
+		float(balance.get_value("wave_scaling", "expansion", {}).get("outpost", 0.06)) * 100.0,
+	]
+
+
+func get_companion_guide_text() -> String:
+	if companion_site.is_empty():
+		return ""
+	if has_sapsal:
+		return "삽살개 동반자 — 밤이 오기 전 위협의 방향·규모·변종을 미리 짖어 알려줍니다\n" + get_sapsal_warning()
+	if not companion_discovered:
+		return "%s — 가까이 다가가면 삽살개가 발견됩니다" % str(companion_site["label"])
+	return "%s — 삽살개 동반자: 엽전 %d/%d닢 ([엽전 떨어뜨리기]로 봉사) → 밤 웨이브 방향·규모 예고" % [str(companion_site["label"]), int(companion_site.get("coins", 0)), int(companion_site["cost"])]
+
+
+func get_field_tower_guide_text(t: Dictionary) -> String:
+	var fb: Dictionary = balance.get_value("towers", "field_bonus", {})
+	var base := "들판 망루 — 사냥터 효율 +%.0f%%/Lv · 활잡이 사거리 +%.0f/Lv · Lv.2 지붕은 날도깨비 격추" % [float(fb.get("hunt_bonus_per_tier", 0.25)) * 100.0, float(fb.get("archer_range_bonus_per_tier", 45.0))]
+	if not is_sector_unlocked_at(float(t["x"])):
+		return base + "\n%s" % get_sector_name_at(float(t["x"]))
+	return base
+
+
 func get_nearby_guide_text() -> String:
 	if is_game_over or not game_started:
 		return ""
 	if is_near_peddler():
 		return get_peddler_guide_text()
+	if not peddler.is_empty() and not get_peddler_active() and absf(king_x - float(peddler["x"])) <= 90.0:
+		return "빈 자리 — 보부상이 숲이 사라진 뒤 짐을 싸서 떠났습니다"
+	var fgi := get_forest_at(king_x, 0.0)
+	if fgi != -1:
+		return get_forest_guide_text(fgi)
+	for fi in range(forests.size()):
+		if absf(king_x - float(forests[fi].get("sign_x", forests[fi]["x"]))) <= 70.0:
+			return get_forest_guide_text(fi)
+	for si2 in range(stamina_spots.size()):
+		var spd := stamina_spots[si2]
+		if absf(king_x - float(spd["x"])) <= float(spd.get("radius", 90.0)):
+			return "%s — 탈것 기력이 빠르게 회복됩니다 (+%.0f/초)\n%s" % [str(spd["label"]), float(balance.get_value("stamina", "spot_regen_per_sec", 30.0)), get_stamina_guide_text()]
 	if not shipyard.is_empty() and absf(king_x - float(shipyard["x"])) <= 110.0:
 		return get_shipyard_guide_text()
 	var ms := _get_near_mount_site(110.0)
@@ -2355,10 +3179,26 @@ func get_nearby_guide_text() -> String:
 		return "이정표 — 좌하단 [이정표: 본진으로 귀환] 버튼으로 본진에 빠르게 돌아갑니다 (쿨다운 %.0f초)" % maxf(0.0, signpost_cooldown)
 	if not dice_board.is_empty() and absf(king_x - float(dice_board["x"])) <= 90.0:
 		return "저잣거리 주사위 — %d엽전 · 1일 %d회 · 쿨다운 %.0f초 · 좌하단 [상황 버튼] 탭" % [int(dice_board.get("cost", 2)), int(dice_board.get("daily_limit", 5)), float(dice_board.get("cooldown_sec", 8.0))]
-	if not hidden_tree.is_empty() and absf(king_x - float(hidden_tree.get("x", -820.0))) <= 80.0 and not hidden_tree.get("opened", false):
+	if not hidden_tree.is_empty() and absf(king_x - float(hidden_tree.get("x", -900.0))) <= 80.0 and not hidden_tree.get("opened", false):
 		return "고목(히든피스) — %d엽전: [엽전 떨어뜨리기]로 투입하면 보호 부적 1장" % int(hidden_tree["cost"])
-	if not hidden_shrine.is_empty() and absf(king_x - float(hidden_shrine.get("x", 920.0))) <= 80.0 and not hidden_shrine.get("opened", false):
-		return "오래된 성황당 — %d엽전: 공격력 +10%·공속 영구 향상, 15초 사기" % int(hidden_shrine["cost"])
+	if not hidden_shrine.is_empty() and absf(king_x - float(hidden_shrine.get("x", 1110.0))) <= 80.0 and not hidden_shrine.get("opened", false):
+		return "오래된 성황당 — %d엽전: 활잡이 공격 +10%·목수 성벽 수리 +25%·공속 영구 향상, 15초 사기" % int(hidden_shrine["cost"])
+	for op in outposts:
+		if absf(king_x - float(op["x"])) <= 90.0:
+			return get_outpost_guide_text(op)
+	if not companion_site.is_empty() and absf(king_x - float(companion_site["x"])) <= 110.0:
+		return get_companion_guide_text()
+	for tw in towers:
+		if bool(tw.get("field", false)) and absf(king_x - float(tw["x"])) <= 70.0:
+			return get_field_tower_guide_text(tw)
+	var hgi := get_hunting_ground_index_at(king_x, 0.0)
+	if hgi != -1:
+		return get_hunting_guide_text(hgi)
+	for ci in range(camps.size()):
+		if absf(king_x - float(camps[ci]["x"])) <= 70.0:
+			if is_camp_displaced(ci):
+				return "방랑자 캠프 자리 — 건물이 들어서 모집이 중단되었습니다"
+			return "방랑자 캠프 — 22초마다 방랑자 1명 합류(최대 4명) · 이 자리에 건물을 세우면 모집원이 줄어듭니다"
 	if absf(king_x - mount_stable_x) <= 90.0:
 		var names: Array = []
 		for mid in _get_unlocked_mount_ids():
@@ -2370,7 +3210,7 @@ func get_nearby_guide_text() -> String:
 # ---------------- Sprint 13: 디버그 단축 (F9) ----------------
 func toggle_debug_mode() -> bool:
 	debug_mode = not debug_mode
-	add_banner("디버그 모드 %s (N 밤/낮 · R 비 · 1~7 이동 · C 엽전)" % ("ON" if debug_mode else "OFF"), 2.5)
+	add_banner("디버그 모드 %s (N 밤/낮 · R 비 · 1~9 이동 · C 엽전)" % ("ON" if debug_mode else "OFF"), 2.5)
 	return debug_mode
 
 
@@ -2387,6 +3227,8 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_5: action = "shrine"
 		KEY_6: action = "signpost"
 		KEY_7: action = "beacon"
+		KEY_8: action = "sapsal"
+		KEY_9: action = "outpost"
 		KEY_0: action = "town"
 	if action == "":
 		return false
@@ -2449,6 +3291,14 @@ func apply_debug_action(action: String) -> bool:
 			return true
 		"signpost":
 			king_x = float(signposts[1]["x"]) if signposts.size() > 1 else 0.0
+			return true
+		"sapsal":
+			if not companion_site.is_empty():
+				king_x = float(companion_site["x"])
+			return true
+		"outpost":
+			if not outposts.is_empty():
+				king_x = float(outposts[0]["x"])
 			return true
 		"town":
 			king_x = 0.0
@@ -2596,6 +3446,31 @@ func _build_sfx() -> void:
 	for i in range(lose_notes.size()):
 		lose_parts.append([_synth_tone(float(lose_notes[i]), 0.52, 0.40, 5.0, "pluck"), 0.14 * float(i)])
 	sfx_streams["lose"] = _make_wav(_mix_new(1.25, lose_parts))
+	# Sprint 14: 경고·동반자·어보도둑·까마귀 SFX
+	sfx_streams["alert"] = _make_wav(_mix_new(0.85, [
+		[_synth_tone(392.0, 0.22, 0.55, 9.0, "square"), 0.0],
+		[_synth_tone(311.13, 0.22, 0.55, 9.0, "square"), 0.22],
+		[_synth_tone(392.0, 0.36, 0.50, 6.0, "square"), 0.44],
+		[_synth_noise(0.12, 0.30, 30.0), 0.0],
+	]))
+	sfx_streams["bark"] = _make_wav(_mix_new(0.42, [
+		[_synth_noise(0.10, 0.65, 55.0, 0.35), 0.0],
+		[_synth_tone(196.0, 0.11, 0.55, 26.0, "square"), 0.0],
+		[_synth_noise(0.10, 0.60, 55.0, 0.35), 0.18],
+		[_synth_tone(174.61, 0.12, 0.52, 24.0, "square"), 0.18],
+	]))
+	sfx_streams["thief"] = _make_wav(_mix_new(0.55, [
+		[_synth_tone(1174.66, 0.10, 0.42, 30.0, "pluck"), 0.0],
+		[_synth_tone(987.77, 0.10, 0.40, 30.0, "pluck"), 0.11],
+		[_synth_tone(783.99, 0.22, 0.44, 22.0, "pluck"), 0.22],
+		[_synth_noise(0.06, 0.22, 60.0), 0.0],
+	]))
+	sfx_streams["crow"] = _make_wav(_mix_new(0.60, [
+		[_synth_noise(0.18, 0.55, 18.0, 0.55), 0.0],
+		[_synth_tone(233.08, 0.18, 0.28, 7.0, "square"), 0.02],
+		[_synth_noise(0.20, 0.50, 16.0, 0.55), 0.26],
+		[_synth_tone(220.0, 0.20, 0.24, 7.0, "square"), 0.28],
+	]))
 
 
 func _synth_bgm(events: Array, total_beats: float, beat_sec: float, drone_freqs: Array, wind_amp: float, note_decay: float = 4.4, pad_gain: float = 0.075) -> PackedFloat32Array:
@@ -2699,6 +3574,11 @@ func _update_bgm_for_phase(force: bool = false) -> void:
 	if bgm_players.is_empty():
 		_ensure_bgm_players()
 	var want := "night" if (phase == Phase.NIGHT or phase == Phase.DUSK_WARNING) else "day"
+	# Sprint 14: 붉은 달 전날 후반부 징조 — 낮 음악이 밤 톤(계면조)으로 미리 바뀜
+	if phase == Phase.DAY and day > 1 and is_blood_moon_eve(day):
+		var ratio := float(balance.get_value("blood_moon", "eve_music_from_ratio", 0.5))
+		if phase_timer <= day_duration * ratio:
+			want = "night"
 	if want == bgm_current:
 		if force and bgm_players.size() > 0:
 			var cur := bgm_players[bgm_active]
@@ -2963,8 +3843,13 @@ func _resolve_coin_interaction(idx: int) -> void:
 				_open_landmark(lm)
 			return
 
-	# --- Sprint 13: 보부상 봇짐 — 엽전 떨어뜨리기로도 결제 ---
+	# --- Sprint 14: 보부상 봇짐 — 엽전 떨어뜨리기로도 결제 ---
 	if not peddler.is_empty() and absf(float(peddler["x"]) - cx) <= 60.0:
+		if not get_peddler_active():
+			king_coins = mini(king_max_coins, king_coins + 1)
+			coin["claimed"] = true
+			add_banner("보부상은 숲이 사라진 뒤 짐을 싸서 떠났습니다", 2.2)
+			return
 		if int(peddler.get("purchases_today", 0)) >= int(peddler.get("daily_limit", 3)):
 			king_coins = mini(king_max_coins, king_coins + 1)
 			coin["claimed"] = true
@@ -2984,6 +3869,48 @@ func _resolve_coin_interaction(idx: int) -> void:
 			var res: Dictionary = open_peddler_bundle("", true)
 			if bool(res.get("ok", false)):
 				add_banner(last_peddler_result, 2.2)
+		return
+
+	# --- Sprint 14: 외곽 전초기지 건설 (자재 준비 -> 목수 작업 필요: 목수 병목) ---
+	for op in outposts:
+		if not bool(op.get("built", false)) and not bool(op.get("site_ready", false)) and absf(float(op["x"]) - cx) <= 55.0:
+			coin["claimed"] = true
+			if not is_sector_unlocked_at(float(op["x"])) or get_town_tier() < int(op.get("required_town_tier", 2)):
+				king_coins = mini(king_max_coins, king_coins + 1)
+				add_banner("%s: 건설에는 본진 %d단계가 필요합니다" % [str(op["label"]), int(op.get("required_town_tier", 2))], 2.5)
+				return
+			op["coins"] = int(op["coins"]) + 1
+			play_sfx("coin")
+			_spawn_particles("coin", cx, 3)
+			if int(op["coins"]) >= int(op["cost"]):
+				op["coins"] = 0
+				op["site_ready"] = true
+				op["build_work"] = 0.0
+				add_banner("%s 자재 준비 완료 — 목수가 %.0f초 동안 지어야 완공됩니다 (목수 부족 시 지연)\n사냥터 수용 -1 · 캠프 덮치면 모집 중단 · 영토 확장 +%.0f%%" % [str(op["label"]), float(balance.get_value("builder_work", "outpost_build_sec", 5.0)), float(balance.get_value("wave_scaling", "expansion", {}).get("outpost", 0.06)) * 100.0], 4.2)
+				_spawn_particles("build", cx, 8)
+				play_sfx("build")
+				_autosave("ready_%s" % str(op["id"]))
+			return
+
+	# --- Sprint 14: 삽살개 동반자 (경고견) ---
+	if not companion_site.is_empty() and absf(float(companion_site["x"]) - cx) <= 60.0:
+		coin["claimed"] = true
+		if not companion_discovered:
+			companion_discovered = true
+			add_banner("%s 발견! 엽전 %d닢을 바치면 삽살개가 동반자가 됩니다" % [str(companion_site["label"]), int(companion_site["cost"])], 3.5)
+			_autosave("discover_sapsal")
+		if has_sapsal:
+			return
+		companion_site["coins"] = int(companion_site.get("coins", 0)) + 1
+		play_sfx("coin")
+		_spawn_particles("coin", cx, 3)
+		if int(companion_site["coins"]) >= int(companion_site["cost"]):
+			companion_site["coins"] = 0
+			has_sapsal = true
+			add_banner("삽살개가 동반자가 되었습니다! 밤이 오기 전 위협의 방향과 규모를 미리 짖어 알려줍니다.", 4.0)
+			play_sfx("bark")
+			_spawn_particles("spark", cx, 18)
+			_autosave("unlock_sapsal")
 		return
 
 	# Recruit vagrant
@@ -3023,10 +3950,15 @@ func _resolve_coin_interaction(idx: int) -> void:
 					_autosave("build_wall_%s_t%d" % [w["id"], int(w["tier"])])
 				return
 
-	# Upgrade tower (망루 Lv.1 3엽전 -> Lv.2 4엽전, 본진 2단계 필요)
+	# Upgrade tower (망루 Lv.1 3엽전 -> Lv.2 4엽전, 본진 2단계 필요) — Sprint 14: 들판 망루는 본진 2단계 구역 해금
 	for t in towers:
 		var ttier := int(t["tier"])
 		if absf(float(t["x"]) - cx) <= 50.0 and ttier < 2 and can_upgrade_tower_to(ttier + 1):
+			if bool(t.get("field", false)) and not is_sector_unlocked_at(float(t["x"])):
+				king_coins = mini(king_max_coins, king_coins + 1)
+				coin["claimed"] = true
+				add_banner("들판 망루: 본진 %d단계에 해금되는 구역입니다" % int(get_sector_at(float(t["x"])).get("unlock_town_tier", 2)), 2.5)
+				return
 			var tcost := int(balance.get_value("costs", "tower_tier_2", 4)) if ttier == 1 else int(balance.get_value("costs", "tower_tier_1", 3))
 			t["coins"] = int(t["coins"]) + 1
 			coin["claimed"] = true
@@ -3053,9 +3985,30 @@ func _resolve_coin_interaction(idx: int) -> void:
 				_autosave("build_farm")
 			return
 
+	# --- Sprint 14 seq 80: 벌목 지시 — 엽전 1닢으로 소나무 1그루 벌목 주문 (목수가 작업) ---
+	for f in forests:
+		if not bool(f.get("gone", false)) and int(f.get("trees_left", 0)) > 0 and absf(float(f.get("sign_x", f["x"])) - cx) <= 55.0:
+			coin["claimed"] = true
+			var max_orders := int(balance.get_value("builder_work", "max_cut_orders", 2))
+			if int(f.get("cut_orders", 0)) >= max_orders:
+				king_coins = mini(king_max_coins, king_coins + 1)
+				add_banner("%s: 벌목 주문이 밀려 있습니다 — 목수를 더 확보하세요 (대기 %d)" % [str(f["label"]), int(f["cut_orders"])], 2.5)
+				return
+			f["cut_orders"] = int(f.get("cut_orders", 0)) + 1
+			play_sfx("coin")
+			_spawn_particles("coin", cx, 2)
+			add_banner("%s 벌목 지시 — 목수가 나무를 벱니다 (남은 소나무 %d그루 · 대기 %d)\n모두 베면 완충 소멸 + %s 떠남!" % [str(f["label"]), int(f["trees_left"]), int(f["cut_orders"]), str(f.get("near_label", ""))], 3.0)
+			return
+
+	# --- Sprint 14: 뇌물 — 건설/모집 지점이 아닌 빈 바닥에 던진 엽전 근처의 도깨비를 잠시 물러나게 한다 ---
+	if _try_bribe_with_coin(cx, coin):
+		return
+
 
 func can_buy_peddler_bundle() -> bool:
 	if is_game_over or (is_victory and not post_victory_explore):
+		return false
+	if not get_peddler_active():
 		return false
 	if int(peddler.get("purchases_today", 0)) >= int(peddler.get("daily_limit", 3)):
 		return false
@@ -3189,10 +4142,32 @@ func damage_portal(portal_idx: int, dmg: float) -> void:
 
 
 func _trigger_counter_wave(side: int) -> void:
-	var cnt := int(balance.get_value("portals", "counter_wave_count", 3))
+	# Sprint 14: 귀문 파괴 즉시 보복 웨이브 — 하늘 붉어짐 + 경고음 + 경고 배너 + 즉시 출현
+	var rcfg: Dictionary = balance.get_value("wave_scaling", "retaliation", {})
+	var base := int(rcfg.get("count_base", 3))
+	var per_day := int(rcfg.get("count_per_day_after_2", 1))
+	var cap := int(rcfg.get("count_cap", 8))
+	var cnt := mini(cap, base + maxi(0, day - 2) * per_day)
 	counter_wave_triggered_count += 1
-	for _i in range(cnt):
-		_spawn_dokkaebi(side)
+	retaliation_timer = float(rcfg.get("sky_red_sec", 7.0))
+	retaliation_side = side
+	play_sfx("alert")
+	var brute_from := int(rcfg.get("brute_from_day", 4))
+	var thief_from := int(rcfg.get("thief_from_day", 5))
+	for i in range(cnt):
+		var vid := "normal"
+		if i == 0 and day >= brute_from:
+			vid = "brute"
+		elif i % 3 == 1:
+			vid = "swift"
+		_spawn_dokkaebi(side, vid)
+		night_dokkaebi_spawned += 1
+	if day >= thief_from:
+		_spawn_dokkaebi(-side, "thief")
+		night_dokkaebi_spawned += 1
+	_spawn_particles("fire", float(left_portal_x if side < 0 else right_portal_x), 16)
+	# 다른 출현 배너에 묻히지 않게 보복 경고를 마지막에 세운다
+	add_banner("귀문 파괴! 하늘이 붉어집니다 — 즉시 보복 웨이브 %d마리!" % cnt, 4.0)
 
 
 func _apply_mount_stats(mount_id: String) -> void:
@@ -3233,14 +4208,8 @@ func use_mount_special() -> Dictionary:
 		var cr_hits := 0
 		for i in range(dokkaebis.size() - 1, -1, -1):
 			if absf(float(dokkaebis[i]["x"]) - king_x) <= cr_rng:
-				dokkaebis[i]["hp"] = float(dokkaebis[i]["hp"]) - cr_dmg
 				cr_hits += 1
-				if float(dokkaebis[i]["hp"]) <= 0.0:
-					dokkaebis.remove_at(i)
-					night_dokkaebi_defeated += 1
-					total_dokkaebi_defeated += 1
-					king_coins = mini(king_max_coins, king_coins + 1)
-					night_coins_earned += 1
+				_apply_dokkaebi_damage(i, cr_dmg, "spell")
 		_add_fx("cannon", king_x, king_x + 40.0, 0.35)
 		_spawn_particles("fire", king_x, 10)
 		play_sfx("cannon")
@@ -3254,14 +4223,8 @@ func use_mount_special() -> Dictionary:
 		var hits := 0
 		for i in range(dokkaebis.size() - 1, -1, -1):
 			if absf(float(dokkaebis[i]["x"]) - king_x) <= rng:
-				dokkaebis[i]["hp"] = float(dokkaebis[i]["hp"]) - dmg
 				hits += 1
-				if float(dokkaebis[i]["hp"]) <= 0.0:
-					dokkaebis.remove_at(i)
-					night_dokkaebi_defeated += 1
-					total_dokkaebi_defeated += 1
-					king_coins = mini(king_max_coins, king_coins + 1)
-					night_coins_earned += 1
+				_apply_dokkaebi_damage(i, dmg, "fire")
 		return {"ok": true, "special": "화염 포효", "hits": hits}
 	if mount_stamina < 20.0:
 		return {"ok": false, "reason": "low_stamina"}
@@ -3323,13 +4286,7 @@ func _update_fire_master(delta: float) -> void:
 			_spawn_particles("fire", tx, 8)
 			for i in range(dokkaebis.size() - 1, -1, -1):
 				if absf(float(dokkaebis[i]["x"]) - tx) <= radius:
-					dokkaebis[i]["hp"] = float(dokkaebis[i]["hp"]) - dmg
-					if float(dokkaebis[i]["hp"]) <= 0.0:
-						dokkaebis.remove_at(i)
-						night_dokkaebi_defeated += 1
-						total_dokkaebi_defeated += 1
-						king_coins = mini(king_max_coins, king_coins + 1)
-						night_coins_earned += 1
+					_apply_dokkaebi_damage(i, dmg, "fire")
 
 
 func can_roll_dice() -> bool:
@@ -3496,6 +4453,20 @@ func _update_dropped_coins(delta: float) -> void:
 				dropped_coins.remove_at(i)
 
 
+func _enforce_hunting_ground_caps() -> void:
+	for zi in range(hunting_grounds.size()):
+		var hg: Dictionary = hunting_grounds[zi]
+		var cap := get_hunting_ground_capacity(zi)
+		var inside: Array = []
+		for i in range(wildlife.size()):
+			if absf(float(wildlife[i]["x"]) - float(hg["x"])) <= float(hg["radius"]):
+				inside.append(i)
+		while inside.size() > cap:
+			var rm_i := int(inside.pop_back())
+			_spawn_particles("spark", float(wildlife[rm_i]["x"]), 4)
+			wildlife.remove_at(rm_i)
+
+
 func _spawn_wildlife(kind: String, x_pos: float) -> void:
 	var is_deer := (kind == "deer")
 	var hp := float(balance.get_value("units", "deer_hp", 3.0)) if is_deer else float(balance.get_value("units", "rabbit_hp", 1.5))
@@ -3515,11 +4486,36 @@ func _update_wildlife(delta: float) -> void:
 	if phase == Phase.DAY or phase == Phase.DUSK_WARNING:
 		wildlife_respawn_timer -= delta
 		if wildlife_respawn_timer <= 0.0:
-			wildlife_respawn_timer = get_wildlife_respawn_interval()
-			if wildlife.size() < 4:
-				var kind := "deer" if (wildlife.size() % 2 == 1) else "rabbit"
-				var x_pos := -460.0 if wildlife.size() % 2 == 0 else 480.0
-				_spawn_wildlife(kind, x_pos)
+			if hunting_grounds.is_empty():
+				wildlife_respawn_timer = get_wildlife_respawn_interval()
+				if wildlife.size() < 4:
+					var kind0 := "deer" if (wildlife.size() % 2 == 1) else "rabbit"
+					var x_pos0 := -460.0 if wildlife.size() % 2 == 0 else 480.0
+					_spawn_wildlife(kind0, x_pos0)
+			else:
+				# Sprint 14: 사냥터별 수용량(건물을 세우면 줄어듦) — 남은 사냥터에만 리스폰
+				var best_zone := -1
+				var best_free := 0
+				for zi in range(hunting_grounds.size()):
+					var hg: Dictionary = hunting_grounds[zi]
+					var inside := 0
+					for w in wildlife:
+						if absf(float(w["x"]) - float(hg["x"])) <= float(hg["radius"]):
+							inside += 1
+					var free := get_hunting_ground_capacity(zi) - inside
+					if free > best_free:
+						best_free = free
+						best_zone = zi
+				if best_zone != -1:
+					var hg2: Dictionary = hunting_grounds[best_zone]
+					var kind := "deer" if (total_wildlife_hunted + wildlife.size()) % 2 == 1 else "rabbit"
+					var offset := float(((wildlife.size() * 53) % 120) - 60)
+					_spawn_wildlife(kind, clampf(float(hg2["x"]) + offset, world_min_x + 120.0, world_max_x - 120.0))
+					wildlife_respawn_timer = get_wildlife_respawn_interval() / get_hunting_efficiency_mult(best_zone)
+				else:
+					wildlife_respawn_timer = 2.0
+				# Sprint 14 seq 80: 건물로 사냥터 수용량이 줄면 초과 야생동물은 떠난다 (사슴·토끼 감소)
+				_enforce_hunting_ground_caps()
 
 	for w in wildlife:
 		var wx := float(w["x"]) + float(w["dir"]) * float(w["speed"]) * delta
@@ -3528,31 +4524,70 @@ func _update_wildlife(delta: float) -> void:
 		w["x"] = clampf(wx, world_min_x + 120.0, world_max_x - 120.0)
 
 
+func _find_damaged_wall() -> int:
+	var best := -1
+	var best_ratio := 1.0
+	for i in range(walls.size()):
+		if int(walls[i]["tier"]) > 0 and float(walls[i]["hp"]) < float(walls[i]["max_hp"]):
+			var ratio := float(walls[i]["hp"]) / maxf(1.0, float(walls[i]["max_hp"]))
+			if ratio < best_ratio:
+				best_ratio = ratio
+				best = i
+	return best
+
+
+func _wall_x_for_side(side: float) -> float:
+	for w in walls:
+		if signf(float(w["x"])) == signf(side):
+			return float(w["x"])
+	return side * 620.0
+
+
 func _update_towers(delta: float) -> void:
 	var dmg_arr: Array = balance.get_value("towers", "damage_by_tier", [0, 1.0, 1.6])
 	var rng_arr: Array = balance.get_value("towers", "range_by_tier", [0, 280.0, 330.0])
 	var cd_arr: Array = balance.get_value("towers", "cooldown_by_tier", [0, 1.4, 1.1])
 	for t in towers:
 		var tier := int(t["tier"])
+		if float(t.get("disrupted_timer", 0.0)) > 0.0:
+			t["disrupted_timer"] = maxf(0.0, float(t["disrupted_timer"]) - delta)
+			continue
 		if tier <= 0:
 			continue
 		var idx := clampi(tier, 0, dmg_arr.size() - 1)
 		var tx := float(t["x"])
 		t["attack_timer"] = maxf(0.0, float(t.get("attack_timer", 0.0)) - delta)
-		var e_idx := _find_closest_dokkaebi(tx, float(rng_arr[idx]))
+		# Sprint 14: 지붕 망루(Lv.2)만 날도깨비(비행)를 격추할 수 있다
+		var e_idx := _find_closest_dokkaebi(tx, float(rng_arr[idx]), tier >= 2)
 		if e_idx != -1 and float(t["attack_timer"]) <= 0.0:
 			t["attack_timer"] = float(cd_arr[idx]) * get_unit_cooldown_mult()
 			var target_x := float(dokkaebis[e_idx]["x"])
-			dokkaebis[e_idx]["hp"] = float(dokkaebis[e_idx]["hp"]) - float(dmg_arr[idx]) * get_unit_damage_mult()
+			var vid := str(dokkaebis[e_idx].get("variant", "normal"))
 			_add_fx("arrow", tx, target_x, 0.22)
 			play_sfx("bow")
-			if float(dokkaebis[e_idx]["hp"]) <= 0.0:
-				dokkaebis.remove_at(e_idx)
-				night_dokkaebi_defeated += 1
-				total_dokkaebi_defeated += 1
-				king_coins = mini(king_max_coins, king_coins + 1)
-				night_coins_earned += 1
+			if _apply_dokkaebi_damage(e_idx, float(dmg_arr[idx]) * get_unit_damage_mult(), "tower"):
 				_spawn_particles("hit", target_x, 5)
+			elif vid == "flyer":
+				_spawn_particles("hit", target_x, 2)
+
+
+func _update_outposts(delta: float) -> void:
+	# Sprint 14: 외곽 전초기지 — 밤마다 들판을 지키는 전초 망루(비행 포함 사격)
+	for op in outposts:
+		if not op.get("built", false):
+			continue
+		op["attack_timer"] = maxf(0.0, float(op.get("attack_timer", 0.0)) - delta)
+		if phase != Phase.NIGHT:
+			continue
+		var ox := float(op["x"])
+		var e_idx := _find_closest_dokkaebi(ox, float(op.get("range", 320.0)), true)
+		if e_idx != -1 and float(op["attack_timer"]) <= 0.0:
+			op["attack_timer"] = float(op.get("cooldown_sec", 1.3)) * get_unit_cooldown_mult()
+			var tx := float(dokkaebis[e_idx]["x"])
+			_add_fx("arrow", ox, tx, 0.24)
+			play_sfx("bow")
+			if _apply_dokkaebi_damage(e_idx, float(op.get("damage", 1.4)) * get_unit_damage_mult(), "tower"):
+				_spawn_particles("hit", tx, 5)
 
 
 func _update_fire_carts(delta: float) -> void:
@@ -3578,15 +4613,10 @@ func _update_fire_carts(delta: float) -> void:
 		_add_fx("cannon", float(fc["x"]), target_x, 0.5)
 		play_sfx("cannon")
 		_spawn_particles("fire", target_x, 12)
+		# Sprint 14: 화차/신기전은 불 — 거대 도깨비 추가 피해+경직, 날도깨비에는 약함
 		for i in range(dokkaebis.size() - 1, -1, -1):
 			if absf(float(dokkaebis[i]["x"]) - target_x) <= radius:
-				dokkaebis[i]["hp"] = float(dokkaebis[i]["hp"]) - dmg
-				if float(dokkaebis[i]["hp"]) <= 0.0:
-					dokkaebis.remove_at(i)
-					night_dokkaebi_defeated += 1
-					total_dokkaebi_defeated += 1
-					king_coins = mini(king_max_coins, king_coins + 1)
-					night_coins_earned += 1
+				_apply_dokkaebi_damage(i, dmg, "fire")
 
 
 func _add_fx(kind: String, x1: float, x2: float, life: float) -> void:
@@ -3718,25 +4748,20 @@ func _update_units(delta: float) -> void:
 				u["x"] = move_toward(ux, 0.0, speed * delta)
 			Job.ARCHER:
 				u["attack_timer"] = maxf(0.0, float(u["attack_timer"]) - delta)
-				var enemy_idx := _find_closest_dokkaebi(ux, archer_range)
+				var eff_range := get_effective_archer_range(ux)
+				var enemy_idx := _find_closest_dokkaebi(ux, eff_range, false)
 				if enemy_idx != -1:
 					if float(u["attack_timer"]) <= 0.0:
-						dokkaebis[enemy_idx]["hp"] = float(dokkaebis[enemy_idx]["hp"]) - archer_dmg * get_unit_damage_mult()
 						u["attack_timer"] = archer_cd * get_unit_cooldown_mult()
 						play_sfx("bow")
-						if float(dokkaebis[enemy_idx]["hp"]) <= 0.0:
-							dokkaebis.remove_at(enemy_idx)
-							night_dokkaebi_defeated += 1
-							total_dokkaebi_defeated += 1
-							king_coins = mini(king_max_coins, king_coins + 1)
-							night_coins_earned += 1
+						if _apply_dokkaebi_damage(enemy_idx, archer_dmg * get_unit_damage_mult(), "archer"):
 							_spawn_particles("hit", ux, 4)
 				elif phase == Phase.DAY or phase == Phase.DUSK_WARNING:
-					var w_idx := _find_closest_wildlife(ux, 650.0)
+					var w_idx := _find_closest_wildlife(ux, get_archer_hunt_search_range(ux))
 					if w_idx != -1:
 						var wx := float(wildlife[w_idx]["x"])
 						var dist := absf(wx - ux)
-						if dist <= archer_range:
+						if dist <= eff_range:
 							if float(u["attack_timer"]) <= 0.0:
 								wildlife[w_idx]["hp"] = float(wildlife[w_idx]["hp"]) - archer_dmg * get_unit_damage_mult()
 								u["attack_timer"] = archer_cd * get_unit_cooldown_mult()
@@ -3753,25 +4778,93 @@ func _update_units(delta: float) -> void:
 						var side := -1.0 if i % 2 == 0 else 1.0
 						u["x"] = move_toward(ux, side * 420.0, speed * 0.7 * delta)
 				else:
-					var def_x := -300.0 if i % 2 == 0 else 300.0
+					var dside := -1.0 if i % 2 == 0 else 1.0
+					# Sprint 14: 활잡이가 1명뿐이면(초반) 본진 중앙에서 양쪽을 모두 수비
+					var def_x := 0.0 if count_units(Job.ARCHER) <= 1 else _wall_x_for_side(dside) - dside * 70.0
 					u["x"] = move_toward(ux, def_x, speed * delta)
 			Job.BUILDER:
-				var damaged := _find_damaged_wall()
-				if damaged != -1:
-					var wx := float(walls[damaged]["x"])
-					u["x"] = move_toward(ux, wx, speed * delta)
-					if absf(float(u["x"]) - wx) < 35.0:
-						walls[damaged]["hp"] = minf(float(walls[damaged]["max_hp"]), float(walls[damaged]["hp"]) + repair_rate * delta)
-				else:
-					u["x"] = move_toward(ux, 40.0, speed * 0.6 * delta)
+				# Sprint 14: 목수 우선순위 — ① 무너진 성벽 긴급 복구 → ② 전초기지 건설 → ③ 벌목 → ④ 성벽 수리
+				# (목수 수가 건설·확장·방어 준비 속도를 실제로 제한한다)
+				var busy := false
+				var collapsed_idx := -1
+				for wi in range(walls.size()):
+					if bool(walls[wi].get("collapsed", false)) and int(walls[wi]["tier"]) == 0:
+						collapsed_idx = wi
+						break
+				if collapsed_idx != -1:
+					var cwx := float(walls[collapsed_idx]["x"])
+					u["x"] = move_toward(ux, cwx, speed * 1.15 * delta)
+					if absf(float(u["x"]) - cwx) < 35.0:
+						walls[collapsed_idx]["emergency_work"] = float(walls[collapsed_idx].get("emergency_work", 0.0)) + delta * get_builder_repair_mult()
+						if float(walls[collapsed_idx]["emergency_work"]) >= float(balance.get_value("wall_defense", "emergency_rebuild_sec", 3.0)):
+							walls[collapsed_idx]["collapsed"] = false
+							walls[collapsed_idx]["emergency_work"] = 0.0
+							walls[collapsed_idx]["tier"] = 1
+							var hp_arr: Array = balance.get_value("walls", "hp_by_tier", [0, 30, 70, 140])
+							var reb_hp := float(hp_arr[1]) * float(balance.get_value("wall_defense", "emergency_rebuild_hp_ratio", 0.5))
+							walls[collapsed_idx]["max_hp"] = float(hp_arr[1])
+							walls[collapsed_idx]["hp"] = reb_hp
+							if emergency_wall_idx == collapsed_idx:
+								emergency_wall_idx = -1
+							add_banner("목수가 성벽을 긴급 복구했습니다! (목책 Lv.1, HP %.0f)" % reb_hp, 3.0)
+							_spawn_particles("build", cwx, 12)
+							play_sfx("build")
+					busy = true
+				if not busy:
+					# ② 전초기지 건설
+					for op in outposts:
+						if bool(op.get("site_ready", false)) and not bool(op.get("built", false)):
+							var opx := float(op["x"])
+							u["x"] = move_toward(ux, opx, speed * delta)
+							if absf(float(u["x"]) - opx) < 35.0:
+								op["build_work"] = float(op.get("build_work", 0.0)) + delta
+								if float(op["build_work"]) >= float(balance.get_value("builder_work", "outpost_build_sec", 5.0)):
+									op["site_ready"] = false
+									op["built"] = true
+									add_banner("%s 건설 완료! 밤마다 들판을 사수합니다" % str(op["label"]), 3.0)
+									_spawn_particles("build", opx, 14)
+									play_sfx("build")
+									_autosave("build_%s" % str(op["id"]))
+							busy = true
+							break
+				if not busy:
+					# ③ 벌목 (숲 cut_orders만큼 나무 베기)
+					for f in forests:
+						if int(f.get("cut_orders", 0)) > 0 and int(f.get("trees_left", 0)) > 0 and not bool(f.get("gone", false)):
+							var fsx := float(f.get("sign_x", f["x"]))
+							u["x"] = move_toward(ux, fsx, speed * delta)
+							if absf(float(u["x"]) - fsx) < 35.0:
+								var cut_time := float(balance.get_value("builder_work", "cut_time_per_tree", 2.0))
+								f["cut_work"] = float(f.get("cut_work", 0.0)) + delta
+								while float(f["cut_work"]) >= cut_time and int(f.get("trees_left", 0)) > 0 and int(f.get("cut_orders", 0)) > 0:
+									f["cut_work"] = float(f["cut_work"]) - cut_time
+									f["trees_left"] = int(f["trees_left"]) - 1
+									f["cut_orders"] = int(f["cut_orders"]) - 1
+									_spawn_particles("build", fsx, 6)
+									_on_forest_tree_cut(f)
+							busy = true
+							break
+				if not busy:
+					var damaged := _find_damaged_wall()
+					if damaged != -1:
+						var wx := float(walls[damaged]["x"])
+						u["x"] = move_toward(ux, wx, speed * delta)
+						if absf(float(u["x"]) - wx) < 35.0:
+							# Sprint 14: 도깨비가 성벽에 붙어 있는 동안에는 수리가 막힌다 (긴장감)
+							if _find_closest_dokkaebi(wx, 80.0) == -1:
+								walls[damaged]["hp"] = minf(float(walls[damaged]["max_hp"]), float(walls[damaged]["hp"]) + repair_rate * get_builder_repair_mult() * delta)
+					else:
+						u["x"] = move_toward(ux, 40.0, speed * 0.6 * delta)
+					if emergency_wall_idx != -1 and not bool(walls[emergency_wall_idx].get("collapsed", false)):
+						emergency_wall_idx = -1
 			Job.FARMER:
-				var built_plot: Dictionary = {}
+				var built_plots: Array = []
 				for fp in farm_plots:
 					if fp.get("built", false):
-						built_plot = fp
-						break
-				if not built_plot.is_empty() and (phase == Phase.DAY or phase == Phase.DUSK_WARNING):
-					var px := float(built_plot["x"])
+						built_plots.append(fp)
+				if not built_plots.is_empty() and (phase == Phase.DAY or phase == Phase.DUSK_WARNING):
+					var plot: Dictionary = built_plots[i % built_plots.size()]
+					var px := float(plot["x"])
 					u["x"] = move_toward(ux, px, speed * delta)
 					if absf(float(u["x"]) - px) < 30.0:
 						u["work_timer"] = float(u["work_timer"]) - delta
@@ -3870,33 +4963,239 @@ func _update_general(delta: float) -> void:
 
 	var target_e := _find_closest_dokkaebi(float(general["x"]), atk_range)
 	if target_e != -1 and float(general["attack_timer"]) <= 0.0:
-		dokkaebis[target_e]["hp"] = float(dokkaebis[target_e]["hp"]) - dmg * get_unit_damage_mult()
 		general["attack_timer"] = atk_cd * get_unit_cooldown_mult()
 		play_sfx("bow")
-		if float(dokkaebis[target_e]["hp"]) <= 0.0:
-			dokkaebis.remove_at(target_e)
-			night_dokkaebi_defeated += 1
-			total_dokkaebi_defeated += 1
-			king_coins = mini(king_max_coins, king_coins + 1)
-			night_coins_earned += 1
+		_apply_dokkaebi_damage(target_e, dmg * get_unit_damage_mult(), "archer")
 
 
-func _find_closest_dokkaebi(x_pos: float, max_dist: float) -> int:
+func _find_closest_dokkaebi(x_pos: float, max_dist: float, include_flying: bool = false) -> int:
 	var best_idx := -1
 	var best_d := max_dist
 	for i in range(dokkaebis.size()):
-		var d := absf(float(dokkaebis[i]["x"]) - x_pos)
+		var e: Dictionary = dokkaebis[i]
+		if bool(e.get("flying", false)) and not include_flying:
+			continue
+		var d := absf(float(e["x"]) - x_pos)
 		if d <= best_d:
 			best_d = d
 			best_idx = i
 	return best_idx
 
 
-func _find_damaged_wall() -> int:
-	for i in range(walls.size()):
-		if int(walls[i]["tier"]) > 0 and float(walls[i]["hp"]) < float(walls[i]["max_hp"]):
-			return i
-	return -1
+func _variant_damage_mult(variant_id: String, source: String) -> float:
+	var vcfg := get_variant_cfg(variant_id)
+	match source:
+		"tower":
+			if bool(vcfg.get("flying", false)):
+				return float(vcfg.get("tower_damage_mult", 2.2))
+			if variant_id == "thief":
+				return float(vcfg.get("tower_damage_mult", 1.2))
+			return 1.0
+		"fire":
+			if variant_id == "brute":
+				return float(vcfg.get("fire_damage_mult", 1.75))
+			if bool(vcfg.get("flying", false)):
+				return float(vcfg.get("fire_damage_mult", 0.6))
+			return 1.0
+		"archer":
+			if bool(vcfg.get("flying", false)):
+				return float(vcfg.get("archer_damage_mult", 0.0))
+			return 1.0
+	return 1.0
+
+
+func _apply_dokkaebi_damage(idx: int, dmg: float, source: String = "unit") -> bool:
+	if idx < 0 or idx >= dokkaebis.size():
+		return false
+	var e: Dictionary = dokkaebis[idx]
+	var vid := str(e.get("variant", "normal"))
+	var mult := _variant_damage_mult(vid, source)
+	if mult <= 0.0:
+		return false
+	e["hp"] = float(e["hp"]) - dmg * mult
+	if source == "fire" and vid == "brute":
+		e["stagger_timer"] = maxf(float(e.get("stagger_timer", 0.0)), float(get_variant_cfg("brute").get("stagger_sec", 0.7)))
+	if float(e["hp"]) <= 0.0:
+		dokkaebis.remove_at(idx)
+		night_dokkaebi_defeated += 1
+		total_dokkaebi_defeated += 1
+		king_coins = mini(king_max_coins, king_coins + 1)
+		night_coins_earned += 1
+		return true
+	return false
+
+
+func _on_wall_collapsed(idx: int) -> void:
+	if idx < 0 or idx >= walls.size():
+		return
+	var w: Dictionary = walls[idx]
+	if int(w["tier"]) <= 0 and bool(w.get("collapsed", false)):
+		return
+	w["collapsed_from_tier"] = int(w["tier"])
+	w["tier"] = 0
+	w["max_hp"] = 0.0
+	w["hp"] = 0.0
+	w["coins"] = 0
+	w["collapsed"] = true
+	w["emergency_work"] = 0.0
+	retreat_warning_timer = float(balance.get_value("wall_defense", "collapse_retreat_sec", 8.0))
+	emergency_wall_idx = idx
+	add_banner("성벽 붕괴! 후퇴선으로 물러나세요 — 목수가 긴급 수리합니다 (%.0f초)" % retreat_warning_timer, 3.8)
+	play_sfx("alert")
+
+
+func _step_thief(e: Dictionary, delta: float, spd: float) -> bool:
+	# 어보도둑: 성벽을 뛰어넘어 세자만 추격. 0.9초 경고(금빛) 후 탈취 — 피할 수 있다
+	e["attack_timer"] = maxf(0.0, float(e["attack_timer"]) - delta)
+	var vcfg := get_variant_cfg("thief")
+	var dist := absf(float(e["x"]) - king_x)
+	var windup := float(e.get("thief_windup", 0.0))
+	if windup > 0.0:
+		if dist > float(vcfg.get("steal_escape_dist", 70.0)):
+			e["thief_windup"] = 0.0
+			e["attack_timer"] = 1.0
+			add_banner("어보도둑의 손길을 피했습니다!", 2.0)
+			return false
+		windup -= delta
+		e["thief_windup"] = windup
+		if windup <= 0.0:
+			if has_royal_seal and not royal_seal_dropped:
+				has_royal_seal = false
+				royal_seal_dropped = true
+				royal_seal_x = clampf(king_x - king_facing * 24.0, world_min_x + 40.0, world_max_x - 40.0)
+				add_banner("어보를 도둑맞았습니다! 떨어진 어보를 되찾으세요!", 3.5)
+				play_sfx("lose")
+			else:
+				var steal := mini(king_coins, int(vcfg.get("coin_steal", 2)))
+				king_coins -= steal
+				add_banner("어보도둑이 엽전 %d닢을 훔쳐 달아났습니다!" % steal, 2.5)
+				play_sfx("hit")
+			_spawn_particles("spark", king_x, 10)
+			return true
+		return false
+	e["x"] = move_toward(float(e["x"]), king_x, spd * delta)
+	if absf(float(e["x"]) - king_x) <= 30.0 and float(e["attack_timer"]) <= 0.0:
+		e["thief_windup"] = float(e.get("steal_windup_sec", 0.9))
+		add_banner("어보도둑이 세자를 붙잡습니다! 움직여서 피하세요!", 2.2)
+		play_sfx("thief")
+		hit_flash_timer = maxf(hit_flash_timer, 0.12)
+	return false
+
+
+func _step_flyer(e: Dictionary, delta: float, spd: float) -> bool:
+	# 날도깨비: 성벽 무시, 백성·활잡이를 노려 도구 탈취 -> 방랑자로 강등
+	e["attack_timer"] = maxf(0.0, float(e["attack_timer"]) - delta)
+	var best_i := -1
+	var best_d := INF
+	for ui in range(units.size()):
+		if int(units[ui]["job"]) == Job.VAGRANT:
+			continue
+		var ud := absf(float(units[ui]["x"]) - float(e["x"]))
+		if ud < best_d:
+			best_d = ud
+			best_i = ui
+	if best_i == -1:
+		# 노릴 백성이 없으면 세자를 직접 노린다
+		e["x"] = move_toward(float(e["x"]), king_x, spd * delta)
+		if absf(float(e["x"]) - king_x) < 28.0 and float(e["attack_timer"]) <= 0.0:
+			e["attack_timer"] = 1.1
+			damage_king()
+		return false
+	var ux := float(units[best_i]["x"])
+	e["x"] = move_toward(float(e["x"]), ux, spd * delta)
+	if absf(float(e["x"]) - ux) <= 24.0 and float(e["attack_timer"]) <= 0.0:
+		var old_job := int(units[best_i]["job"])
+		units[best_i]["job"] = Job.VAGRANT
+		units[best_i]["home_x"] = 0.0
+		tools_stolen += 1
+		_spawn_particles("hit", ux, 8)
+		play_sfx("hit")
+		add_banner("날도깨비가 %s의 도구를 빼앗았습니다! 방랑자로 전락 — 다시 모집/전직하세요" % _job_label(old_job), 3.2)
+		return true
+	return false
+
+
+func _job_label(job: int) -> String:
+	match job:
+		Job.PEASANT: return "백성"
+		Job.ARCHER: return "활잡이"
+		Job.BUILDER: return "목수"
+		Job.FARMER: return "농민"
+		Job.OFFICER: return "무관"
+	return "방랑자"
+
+
+func _brute_throw_rock(e: Dictionary, vcfg: Dictionary) -> void:
+	var rng := float(vcfg.get("rock_range", 380.0))
+	var target_wall := -1
+	var best_d := rng
+	for wi in range(walls.size()):
+		var w: Dictionary = walls[wi]
+		if int(w["tier"]) > 0 and float(w["hp"]) > 0.0:
+			var dd := absf(float(w["x"]) - float(e["x"]))
+			if dd <= best_d:
+				best_d = dd
+				target_wall = wi
+	if target_wall != -1:
+		var wx := float(walls[target_wall]["x"])
+		_add_fx("rock", float(e["x"]), wx, 0.5)
+		play_sfx("cannon")
+		walls[target_wall]["hp"] = maxf(0.0, float(walls[target_wall]["hp"]) - float(vcfg.get("rock_damage", 12.0)))
+		_spawn_particles("hit", wx, 8)
+		if float(walls[target_wall]["hp"]) <= 0.0:
+			_on_wall_collapsed(target_wall)
+		return
+	for tw in towers:
+		if int(tw["tier"]) > 0 and absf(float(tw["x"]) - float(e["x"])) <= rng:
+			tw["disrupted_timer"] = float(vcfg.get("tower_disrupt_sec", 3.0))
+			_add_fx("rock", float(e["x"]), float(tw["x"]), 0.5)
+			play_sfx("hit")
+			_spawn_particles("hit", float(tw["x"]), 6)
+			add_banner("거대 도깨비의 바위! 망루가 잠시 멈췄습니다", 2.2)
+			return
+
+
+func _brute_summon(e: Dictionary, vcfg: Dictionary) -> void:
+	var cap := int(vcfg.get("summon_cap", 36))
+	if dokkaebis.size() >= cap:
+		return
+	var cnt := int(vcfg.get("summon_count", 2))
+	var svid := str(vcfg.get("summon_variant", "swift"))
+	var summoned := 0
+	for k in range(cnt):
+		if dokkaebis.size() >= cap:
+			break
+		var off := 28.0 * float(k + 1) * (-1.0 if k % 2 == 0 else 1.0)
+		_spawn_dokkaebi(int(e.get("side", 1)), svid)
+		var ne: Dictionary = dokkaebis[dokkaebis.size() - 1]
+		ne["x"] = clampf(float(e["x"]) + off, world_min_x + 60.0, world_max_x - 60.0)
+		ne["attack_timer"] = 0.3
+		night_dokkaebi_spawned += 1
+		summoned += 1
+	if summoned > 0 and not brute_summon_warned:
+		brute_summon_warned = true
+		add_banner("거대 도깨비가 잡귀를 소환합니다!", 2.2)
+	_spawn_particles("hit", float(e["x"]), 6)
+
+
+func _update_bribed_dokkaebi(i: int, e: Dictionary, delta: float, base_spd: float) -> bool:
+	var spd := base_spd * float(e.get("speed_mult", 1.0)) * float(balance.get_value("bribe", "retreat_speed_mult", 1.15))
+	if str(e.get("bribe_state", "")) == "to_coin":
+		var tx := float(e.get("bribe_x", e["x"]))
+		e["x"] = move_toward(float(e["x"]), tx, spd * 1.1 * delta)
+		if absf(float(e["x"]) - tx) <= 12.0:
+			e["bribe_state"] = "retreat"
+			e["retreat_timer"] = float(balance.get_value("bribe", "retreat_sec", 6.0))
+			_spawn_particles("coin", float(e["x"]), 4)
+			play_sfx("coin")
+		return false
+	e["retreat_timer"] = float(e.get("retreat_timer", 0.0)) - delta
+	var dir_out := -1.0 if float(e["x"]) < 0.0 else 1.0
+	e["x"] = float(e["x"]) + dir_out * spd * delta
+	if float(e["retreat_timer"]) <= 0.0 or absf(float(e["x"])) > absf(left_portal_x) + 40.0:
+		dokkaebis.remove_at(i)
+		return true
+	return false
 
 
 func _update_dokkaebis(delta: float) -> void:
@@ -3906,11 +5205,40 @@ func _update_dokkaebis(delta: float) -> void:
 
 	for i in range(dokkaebis.size() - 1, -1, -1):
 		var e: Dictionary = dokkaebis[i]
-		var dmg := base_dmg * float(e.get("damage_mult", 1.0))
-		var wall_dmg := dmg * float(e.get("wall_damage_mult", 1.0))
+		var vid := str(e.get("variant", "normal"))
+		var vcfg := get_variant_cfg(vid)
+		if bool(e.get("bribed", false)):
+			_update_bribed_dokkaebi(i, e, delta, base_spd)
+			continue
+		if float(e.get("stagger_timer", 0.0)) > 0.0:
+			e["stagger_timer"] = maxf(0.0, float(e["stagger_timer"]) - delta)
+			continue
+		# Sprint 14: 숲이 적 접근을 늦추는 완충 + 일차에 따른 성벽 피해 증가
 		var cd := base_cd * float(e.get("cd_mult", 1.0))
 		var spd := base_spd * float(e.get("speed_mult", 1.0))
+		var fc_slow := get_forest_slow_mult_at(float(e["x"]))
+		var ground_spd := spd * fc_slow
+		var wall_day_scale := 1.0 + float(maxi(0, day - 1)) * float(balance.get_value("dokkaebi", "wall_damage_per_day", 0.06))
+		var dmg := base_dmg * float(e.get("damage_mult", 1.0))
+		var wall_dmg := dmg * float(e.get("wall_damage_mult", 1.0)) * wall_day_scale
 		e["attack_timer"] = maxf(0.0, float(e["attack_timer"]) - delta)
+		if vid == "thief":
+			if _step_thief(e, delta, spd):
+				dokkaebis.remove_at(i)
+			continue
+		if bool(e.get("flying", false)):
+			if _step_flyer(e, delta, spd):
+				dokkaebis.remove_at(i)
+			continue
+		if vid == "brute":
+			e["rock_timer"] = float(e.get("rock_timer", 5.0)) - delta
+			e["summon_timer"] = float(e.get("summon_timer", 10.0)) - delta
+			if float(e["rock_timer"]) <= 0.0:
+				e["rock_timer"] = float(vcfg.get("rock_interval_sec", 5.0))
+				_brute_throw_rock(e, vcfg)
+			if float(e["summon_timer"]) <= 0.0:
+				e["summon_timer"] = float(vcfg.get("summon_interval_sec", 10.0))
+				_brute_summon(e, vcfg)
 		var ex := float(e["x"])
 
 		var blocked_wall := -1
@@ -3929,13 +5257,11 @@ func _update_dokkaebis(delta: float) -> void:
 				play_sfx("hit")
 				_spawn_particles("hit", float(walls[blocked_wall]["x"]), 4)
 				if float(walls[blocked_wall]["hp"]) <= 0.0:
-					walls[blocked_wall]["tier"] = 0
-					walls[blocked_wall]["max_hp"] = 0.0
-					add_banner("성벽이 무너졌습니다!", 2.0)
+					_on_wall_collapsed(blocked_wall)
 			continue
 
 		var target_x := royal_seal_x if royal_seal_dropped else king_x
-		e["x"] = move_toward(ex, target_x, spd * delta)
+		e["x"] = move_toward(ex, target_x, ground_spd * delta)
 
 		if royal_seal_dropped and absf(float(e["x"]) - royal_seal_x) < 28.0:
 			_trigger_game_over("도깨비가 어보를 탈취했습니다.")
@@ -3995,15 +5321,31 @@ func _trigger_victory() -> void:
 func _enter_night() -> void:
 	phase = Phase.NIGHT
 	phase_timer = night_duration
-	wave_spawn_queue = 0 if is_region_cleared() else get_night_wave_count(day)
+	tonight_wave_plan.clear()
+	wave_spawn_index = 0
+	if is_region_cleared():
+		wave_spawn_queue = 0
+	else:
+		tonight_wave_plan = _build_tonight_wave_plan(day)
+		wave_spawn_queue = tonight_wave_plan.size()
 	wave_spawn_timer = 0.5
 	night_dokkaebi_spawned = 0
 	night_dokkaebi_defeated = 0
 	night_coins_earned = 0
 	brute_warned_tonight = false
+	thief_warned_tonight = false
+	flyer_warned_tonight = false
+	thief_spawned_tonight = 0
+	brute_summon_warned = false
+	exposure_timer = float(balance.get_value("night_exposure", "spawn_interval_sec", 6.0))
+	exposure_warned = false
 	general["impulse_triggered"] = false
 	if is_blood_moon_night():
 		add_banner("붉은 달이 떴습니다! 강화된 도깨비 웨이브!", 3.5)
+	elif has_sapsal and not tonight_wave_plan.is_empty():
+		add_banner(get_sapsal_warning(), 4.5)
+		play_sfx("bark")
+		_spawn_particles("spark", king_x, 8)
 	phase_changed.emit(phase, day)
 	play_sfx("gong_night")
 	_autosave("night_start_d%d" % day)
@@ -4033,6 +5375,9 @@ func _enter_dawn_summary() -> void:
 func _enter_day() -> void:
 	phase = Phase.DAY
 	day += 1
+	tonight_wave_plan.clear()
+	wave_spawn_index = 0
+	wave_spawn_queue = 0
 	rest_day_today = is_rest_day(day)
 	phase_timer = day_duration + (float(balance.get_value("blood_moon", "rest_day_day_sec_bonus", 20.0)) if rest_day_today else 0.0)
 	dusk_triggered_today = false
@@ -4044,14 +5389,20 @@ func _enter_day() -> void:
 		add_banner("붉은 달이 지나간 휴식일 — 낮이 조금 더 깁니다.", 3.0)
 	if is_winter() and not is_winter(day - 1):
 		add_banner("겨울이 시작되었습니다 — 봄까지 엽전을 비축하세요!", 4.0)
+	if is_blood_moon_eve(day):
+		# Sprint 14: 붉은 달 전날 징조 — 하늘빛·까마귀 떼·경고 배지·음악 변화
+		blood_moon_eve_announced = true
 	_apply_daily_upkeep()
+	if is_blood_moon_eve(day):
+		add_banner("내일 밤 붉은 달이 뜹니다 — 까마귀 떼가 하늘을 덮습니다. 방어를 준비하세요!", 4.5)
+		play_sfx("crow")
 	phase_changed.emit(phase, day)
 	_autosave("day_start_d%d" % day)
 
 
 func _serialize_state() -> Dictionary:
 	return {
-		"version": 3,
+		"version": 4,
 		"region_idx": region_idx,
 		"day": day,
 		"phase": int(phase),
@@ -4107,6 +5458,15 @@ func _serialize_state() -> Dictionary:
 		"tutorial_step": tutorial_step,
 		"sfx_muted": sfx_muted,
 		"volume_step": volume_step,
+		"has_sapsal": has_sapsal,
+		"companion_discovered": companion_discovered,
+		"companion_site": companion_site,
+		"outposts": outposts,
+		"tools_stolen": tools_stolen,
+		"bribes_used": bribes_used,
+		"dokkaebis_bribed": dokkaebis_bribed,
+		"forests": forests,
+		"peddler_departed": peddler_departed,
 	}
 
 
@@ -4191,12 +5551,30 @@ func load_game() -> bool:
 			walls[i]["hp"] = float(w.get("hp", 0.0))
 			walls[i]["max_hp"] = float(w.get("max_hp", 0.0))
 			walls[i]["coins"] = int(w.get("coins", 0))
-	if d.get("towers", []) is Array and (d["towers"] as Array).size() == towers.size():
-		for i in range(towers.size()):
-			var t: Dictionary = d["towers"][i]
-			towers[i]["tier"] = int(t.get("tier", 0))
-			towers[i]["coins"] = int(t.get("coins", 0))
-			towers[i]["attack_timer"] = float(t.get("attack_timer", 0.0))
+			walls[i]["collapsed"] = bool(w.get("collapsed", false))
+			walls[i]["emergency_work"] = float(w.get("emergency_work", 0.0))
+			if bool(walls[i]["collapsed"]):
+				emergency_wall_idx = i
+	# Sprint 14: towers — 4개(들판 망루 포함)로 늘어남. 구버전(2개)은 id로 매칭해 호환
+	if d.get("towers", []) is Array:
+		var t_arr: Array = d["towers"]
+		for ti2 in range(t_arr.size()):
+			var st: Dictionary = t_arr[ti2]
+			if not (st is Dictionary):
+				continue
+			var target_ti := -1
+			if st.has("id"):
+				for tj in range(towers.size()):
+					if str(towers[tj]["id"]) == str(st.get("id", "")):
+						target_ti = tj
+						break
+			elif ti2 < towers.size():
+				target_ti = ti2
+			if target_ti != -1:
+				towers[target_ti]["tier"] = int(st.get("tier", 0))
+				towers[target_ti]["coins"] = int(st.get("coins", 0))
+				towers[target_ti]["attack_timer"] = float(st.get("attack_timer", 0.0))
+				towers[target_ti]["disrupted_timer"] = float(st.get("disrupted_timer", 0.0))
 	if d.get("shops", []) is Array and (d["shops"] as Array).size() == shops.size():
 		for i in range(shops.size()):
 			var s: Dictionary = d["shops"][i]
@@ -4269,6 +5647,36 @@ func load_game() -> bool:
 					cur_lm["coins"] = int(slm.get("coins", 0))
 					cur_lm["opened"] = bool(slm.get("opened", false))
 	signpost_cooldown = float(d.get("signpost_cooldown", 0.0))
+	# Sprint 14: 삽살개 동반자 · 외곽 전초기지 복원 (구버전은 기본값)
+	has_sapsal = bool(d.get("has_sapsal", false))
+	companion_discovered = bool(d.get("companion_discovered", has_sapsal))
+	if not companion_site.is_empty() and d.get("companion_site", {}) is Dictionary:
+		_merge_saved_dict(companion_site, d.get("companion_site", {}))
+	if d.get("outposts", []) is Array:
+		for sop in (d.get("outposts", []) as Array):
+			if sop is Dictionary:
+				for op in outposts:
+					if str(op.get("id", "")) == str(sop.get("id", "")):
+						op["coins"] = int(sop.get("coins", 0))
+						op["built"] = bool(sop.get("built", false))
+						op["site_ready"] = bool(sop.get("site_ready", false))
+						op["build_work"] = float(sop.get("build_work", 0.0))
+	peddler_departed = bool(d.get("peddler_departed", false))
+	if not peddler.is_empty():
+		peddler["departed"] = peddler_departed
+	if d.get("forests", []) is Array:
+		for sf in (d.get("forests", []) as Array):
+			if sf is Dictionary:
+				for f in forests:
+					if str(f.get("id", "")) == str(sf.get("id", "")):
+						f["trees_left"] = int(sf.get("trees_left", f.get("trees", 6)))
+						f["cut_orders"] = int(sf.get("cut_orders", 0))
+						f["cut_work"] = float(sf.get("cut_work", 0.0))
+						f["warned"] = bool(sf.get("warned", false))
+						f["gone"] = bool(sf.get("gone", false))
+	tools_stolen = int(d.get("tools_stolen", 0))
+	bribes_used = int(d.get("bribes_used", 0))
+	dokkaebis_bribed = int(d.get("dokkaebis_bribed", 0))
 	cleared_regions.clear()
 	if d.get("cleared_regions", []) is Array:
 		for cr in (d.get("cleared_regions", []) as Array):
@@ -4302,7 +5710,10 @@ func load_game() -> bool:
 	night_dokkaebi_defeated = 0
 	night_coins_earned = 0
 	if phase == Phase.NIGHT:
+		if tonight_wave_plan.is_empty():
+			tonight_wave_plan = _build_tonight_wave_plan(day)
 		wave_spawn_queue = get_night_wave_count(day)
+		wave_spawn_index = mini(tonight_wave_plan.size(), maxi(0, int(d.get("wave_spawn_index", 0))))
 		wave_spawn_timer = 0.6
 	elif phase == Phase.DAWN_SUMMARY:
 		phase_timer = maxf(phase_timer, dawn_summary_sec)
@@ -4335,7 +5746,7 @@ func _spawn_dokkaebi(side: int, variant_id: String = "") -> void:
 		hp_mult *= float(balance.get_value("blood_moon", "hp_mult", 1.25))
 	hp = hp * hp_mult
 	var spawn_x := left_portal_x if side < 0 else right_portal_x
-	dokkaebis.append({
+	var e := {
 		"side": side,
 		"x": spawn_x,
 		"hp": hp,
@@ -4347,10 +5758,36 @@ func _spawn_dokkaebi(side: int, variant_id: String = "") -> void:
 		"damage_mult": float(vcfg.get("damage_mult", 1.0)),
 		"cd_mult": float(vcfg.get("cd_mult", 1.0)),
 		"wall_damage_mult": float(vcfg.get("wall_damage_mult", 1.0)),
-	})
+		"flying": bool(vcfg.get("flying", false)),
+		"leap_walls": bool(vcfg.get("leap_walls", false)),
+		"target": str(vcfg.get("target", "king")),
+		"steal_tool": bool(vcfg.get("steal_tool", false)),
+		"steal_seal": bool(vcfg.get("steal_seal", false)),
+		"steal_windup_sec": float(vcfg.get("steal_windup_sec", 0.9)),
+		"rock_timer": float(vcfg.get("rock_interval_sec", 5.0)),
+		"summon_timer": float(vcfg.get("summon_interval_sec", 10.0)),
+		"stagger_timer": 0.0,
+		"bribed": false,
+		"bribe_state": "",
+		"bribe_x": 0.0,
+		"retreat_timer": 0.0,
+		"thief_windup": 0.0,
+		"fleeing": false,
+		"from_peddler": false,
+	}
+	dokkaebis.append(e)
 	if vid == "brute" and not brute_warned_tonight:
 		brute_warned_tonight = true
-		add_banner("거대 도깨비 출현! 성벽이 위험합니다!", 2.5)
+		add_banner("거대 도깨비 출현! 바위 투척·잡귀 소환 — 화차/불로 잡으세요!", 3.0)
+	elif vid == "flyer" and not flyer_warned_tonight:
+		flyer_warned_tonight = true
+		add_banner("날도깨비 출현! 성벽을 넘어 백성을 노립니다 — 지붕 망루(Lv.2)로 격추하세요!", 3.2)
+	elif vid == "thief":
+		thief_spawned_tonight += 1
+		if not thief_warned_tonight:
+			thief_warned_tonight = true
+			add_banner("어보도둑 출현! 금빛 도적이 성벽을 뛰어넘어 세자를 노립니다 — 막거나 피하세요!", 3.5)
+			play_sfx("thief")
 
 
 func count_units(job_filter: int) -> int:
@@ -4370,8 +5807,13 @@ func get_hud_summary_text() -> String:
 	var seal_str := "보유" if has_royal_seal else ("떨어짐!" if royal_seal_dropped else "상실")
 	var tal_str := "보유" if has_protection_talisman else "없음"
 	var region_name := str(_get_region().get("name", "한양 외곽"))
-	return "%s · %d일차 · %s · %s (%.0f초)  |  엽전: %d/%d  |  어보: %s  |  부적: %s" % [
-		region_name, day, get_season_name(), p_str, maxf(0.0, phase_timer), king_coins, king_max_coins, seal_str, tal_str
+	var eve_badge := ""
+	if day > 1 and is_blood_moon_eve(day):
+		eve_badge = "  |  ☾ 붉은 달 징조"
+	if is_king_exposed_at_night():
+		eve_badge += "  |  ⚠ 성벽 밖 노출"
+	return "%s · %d일차 · %s · %s (%.0f초)  |  엽전: %d/%d  |  어보: %s  |  부적: %s  |  위협 x%.2f%s" % [
+		region_name, day, get_season_name(), p_str, maxf(0.0, phase_timer), king_coins, king_max_coins, seal_str, tal_str, get_wave_scale_multiplier(), eve_badge
 	]
 
 
@@ -4427,9 +5869,16 @@ func _update_hud() -> void:
 		if banner_override_timer > 0.0 and banner_override_text != "":
 			banner_label.text = banner_override_text
 		elif phase == Phase.DUSK_WARNING:
-			banner_label.text = "곧 밤이 옵니다! 이정표(-1550 / +1550)에서 본진으로 귀환하세요."
+			var ri := get_dusk_return_info()
+			banner_label.text = "해질녘! 본진까지 %dpx — %s(%dpx %s)로 귀환하세요." % [int(absf(king_x)), str(ri["label"]), int(ri["dist"]), str(ri["dir"])]
+			if is_king_exposed_at_night():
+				banner_label.text = "⚠ 해질녘 성벽 밖! 밤이 오면 위험이 커집니다 — %s로 귀환하세요" % str(ri["label"])
 		elif phase == Phase.DAWN_SUMMARY:
 			banner_label.text = last_dawn_summary
+		elif has_sapsal and (phase == Phase.DAY or phase == Phase.DUSK_WARNING) and not is_region_cleared():
+			banner_label.text = get_sapsal_warning()
+		elif phase == Phase.DAY and day > 1 and is_blood_moon_eve(day):
+			banner_label.text = "☾ 내일 밤 붉은 달이 뜹니다 — 까마귀 떼가 하늘을 덮습니다. 방어를 준비하세요!"
 		elif str(general.get("bubble", "")) != "":
 			banner_label.text = "[%s] %s" % [general["name"], general["bubble"]]
 		elif phase == Phase.DAY and is_blood_moon_night(day):
@@ -4877,6 +6326,30 @@ func _draw() -> void:
 		deep_col = deep_col.darkened(0.15)
 
 	# ---------------- 1. Sky, celestial, clouds ----------------
+	# Sprint 14: 붉은 달(당일 밤)·전날 징조·보복 웨이브·비에 따른 하늘 색 변화
+	var blood_moon_night := phase == Phase.NIGHT and is_blood_moon_night()
+	var blood_moon_eve := phase == Phase.DAY and day > 1 and is_blood_moon_eve(day)
+	if blood_moon_night:
+		sky_top = Color(0.22, 0.06, 0.12)
+		sky_bot = Color(0.52, 0.14, 0.16)
+		mtn_far = Color(0.34, 0.12, 0.18)
+		mtn_mid = Color(0.26, 0.09, 0.14)
+		mtn_near = Color(0.16, 0.08, 0.10)
+		grass_col = grass_col.darkened(0.55).lerp(Color(0.30, 0.16, 0.12), 0.35)
+	elif blood_moon_eve:
+		var rc_eve: Array = balance.get_value("blood_moon", "eve_sky_tint", [0.42, 0.22, 0.30])
+		if rc_eve.size() >= 3:
+			sky_top = sky_top.lerp(Color(float(rc_eve[0]), float(rc_eve[1]), float(rc_eve[2])), 0.42)
+			sky_bot = sky_bot.lerp(Color(0.74, 0.46, 0.42), 0.28)
+			mtn_far = mtn_far.lerp(Color(0.36, 0.22, 0.28), 0.30)
+	if retaliation_timer > 0.0:
+		var rt_cfg: Dictionary = balance.get_value("wave_scaling", "retaliation", {})
+		var rt_a := clampf(retaliation_timer / maxf(0.1, float(rt_cfg.get("sky_red_sec", 7.0))), 0.0, 1.0)
+		sky_top = sky_top.lerp(Color(0.54, 0.08, 0.08), 0.58 * rt_a)
+		sky_bot = sky_bot.lerp(Color(0.88, 0.28, 0.16), 0.52 * rt_a)
+	if rain_intensity > 0.01:
+		sky_top = sky_top.darkened(0.16 * rain_intensity)
+		sky_bot = sky_bot.darkened(0.10 * rain_intensity)
 	var bands := 8
 	var band_top := -260.0
 	var band_h := (ground_y + 260.0) / float(bands)
@@ -4890,7 +6363,14 @@ func _draw() -> void:
 			var sy := 26.0 + float((i * 97) % 240)
 			var tw := 0.5 + 0.5 * sin(anim_time * 1.7 + float(i))
 			draw_rect(Rect2(sx, sy, 2, 2), Color(0.90, 0.92, 1.0, 0.30 + 0.40 * tw))
-		draw_circle(Vector2(cam_x - 220.0, 96.0), 300.0, Color(0.30, 0.36, 0.62, 0.05))
+		if blood_moon_night:
+			# 붉은 달 밤: 핏빛 융기 있는 하늘과 구름
+			draw_rect(Rect2(view_l, -260.0, view_w, ground_y + 260.0), Color(0.50, 0.06, 0.08, 0.16))
+			for i in range(5):
+				var clr_x := cam_x - 900.0 + fmod(float(i * 470) + anim_time * (5.0 + float(i)), 1900.0)
+				draw_rect(Rect2(clr_x, 60.0 + float((i * 41) % 90), 210.0, 12.0), Color(0.34, 0.08, 0.12, 0.38))
+		else:
+			draw_circle(Vector2(cam_x - 220.0, 96.0), 300.0, Color(0.30, 0.36, 0.62, 0.05))
 
 	for i in range(4):
 		var cl_x := cam_x - 940.0 + fmod(float(i * 520) + anim_time * (3.0 + float(i)), 1900.0)
@@ -4906,16 +6386,34 @@ func _draw() -> void:
 	if phase == Phase.NIGHT:
 		var moon_col := Color(0.96, 0.94, 0.78)
 		if is_blood_moon_night():
-			draw_circle(Vector2(cel_x, 118), 52, Color(0.90, 0.16, 0.12, 0.20))
-			draw_circle(Vector2(cel_x, 118), 34, Color(0.90, 0.16, 0.12, 0.16))
-			moon_col = Color(0.94, 0.30, 0.22)
+			draw_circle(Vector2(cel_x, 118), 86, Color(0.96, 0.16, 0.10, 0.14))
+			draw_circle(Vector2(cel_x, 118), 56, Color(0.96, 0.20, 0.12, 0.20))
+			draw_circle(Vector2(cel_x, 118), 34, Color(0.94, 0.24, 0.16, 0.45))
+			moon_col = Color(0.98, 0.34, 0.24)
 		draw_circle(Vector2(cel_x, 118), 26, moon_col)
 		draw_circle(Vector2(cel_x + 10, 112), 22, sky_top.lerp(sky_bot, 0.35))
 	else:
 		draw_circle(Vector2(cel_x, 130), 32, Color(1.0, 0.90, 0.52, 0.26))
 		draw_circle(Vector2(cel_x, 130), 20, Color(1.0, 0.94, 0.68))
+	if blood_moon_eve:
+		_draw_eve_crows(cam_x)
+	elif phase == Phase.NIGHT and is_blood_moon_night():
+		# 붉은 달 밤에는 어두운 까마귀 무리가 달을 돈다
+		_draw_eve_crows(cam_x, true)
 
-	# ---------------- 2. Parallax mountains, fog, silhouettes ----------------
+	# ---------------- 2. Parallax mountains, fog, silhouettes (Sprint 14: 5층 패럴랙스) ----------------
+	# 0층: 가장 먼 능선 (f=0.12)
+	var off_ultra := fmod(cam_x * 0.12, 460.0)
+	for i in range(-4, 5):
+		var sx0 := cam_x + float(i) * 460.0 - off_ultra
+		var idx0 := int(round((cam_x * 0.12 + float(i) * 460.0 - off_ultra) / 460.0))
+		var h0 := 180.0 + float(abs(idx0 * 53) % 70)
+		var ultra_col: Color = mtn_far.lerp(sky_bot, 0.52)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(sx0 - 340.0, ground_y - 90.0), Vector2(sx0 - 60.0, ground_y - h0 * 0.72),
+			Vector2(sx0 + 40.0, ground_y - h0), Vector2(sx0 + 340.0, ground_y - 90.0),
+		]), ultra_col)
+	# 1층: 먼 산 (f=0.25)
 	var f_far := 0.25
 	var off_far := fmod(cam_x * f_far, 300.0)
 	for i in range(-5, 6):
@@ -4990,8 +6488,19 @@ func _draw() -> void:
 		draw_rect(Rect2(tx, ground_y - 5.0, 3.0, 5.0), grass_col.darkened(0.22))
 		draw_rect(Rect2(tx + 7.0, ground_y - 4.0, 3.0, 4.0), grass_col.darkened(0.22))
 
+	# 4층: 중경 나무·랜드마크 실루엣 (f=0.82) — 반복되지 않는 타일 변주
+	_draw_midground_layer(cam_x, mtn_near, season_idx, winter)
+	# 지면 질감·타일 변주 (풀·꽃·돌·흙·오솔길)
+	_draw_ground_details(view_l, view_w, cam_x, grass_col, soil_col, deep_col, season_idx, winter)
+	# 나뭇잎 사이 빛줄기 (god rays)
+	if bool(balance.get_value("background", "god_rays", true)) and (phase == Phase.DAY or phase == Phase.DAWN_SUMMARY or phase == Phase.DUSK_WARNING) and rain_intensity < 0.4:
+		_draw_god_rays(view_l, view_w, cam_x)
+
 	# ---------------- 3. World entities ----------------
-	# 3a. Portals (귀문)
+	# 3.0 Sprint 14: 사냥터·방랑자 캠프 표식 + 숲·기력 회복 지점
+	_draw_hunting_grounds_and_camps()
+	_draw_forests()
+	_draw_stamina_spots()
 	for p in portals:
 		var px := float(p["x"])
 		if p.get("destroyed", false):
@@ -5151,16 +6660,25 @@ func _draw() -> void:
 			draw_rect(Rect2(wx - 4.0, ground_y - 18.0, 3.0, 8.0), Color(0.96, 0.88, 0.90))
 			draw_rect(Rect2(wx + 1.0, ground_y - 18.0, 3.0, 8.0), Color(0.96, 0.88, 0.90))
 
-	# 3k. Peddler (보부상 + 황금 봇짐)
+	# 3k. Peddler (보부상 + 황금 봇짐) — 숲이 사라지면 떠난다
 	var ped_x := float(peddler["x"])
-	draw_rect(Rect2(ped_x - 10.0, ground_y - 36.0, 20.0, 28.0), Color(0.56, 0.32, 0.62))
-	draw_rect(Rect2(ped_x - 6.0, ground_y - 46.0, 12.0, 10.0), Color(0.96, 0.82, 0.68))
-	draw_rect(Rect2(ped_x - 12.0, ground_y - 52.0, 24.0, 6.0), Color(0.18, 0.18, 0.22))
-	draw_rect(Rect2(ped_x + 8.0, ground_y - 34.0, 16.0, 18.0), Color(0.96, 0.78, 0.24))
-	_draw_nameplate(ped_x, ground_y - 56.0, "보부상(%d)" % int(peddler["cost"]), Color(1.0, 0.82, 1.0))
-	# Sprint 13: 보부상 근접 시 머리 위 말풍선 (무엇을·얼마에·어떻게)
-	if is_near_peddler():
-		_draw_peddler_bubble(ped_x)
+	if get_peddler_active():
+		draw_rect(Rect2(ped_x - 10.0, ground_y - 36.0, 20.0, 28.0), Color(0.56, 0.32, 0.62))
+		draw_rect(Rect2(ped_x - 6.0, ground_y - 46.0, 12.0, 10.0), Color(0.96, 0.82, 0.68))
+		draw_rect(Rect2(ped_x - 12.0, ground_y - 52.0, 24.0, 6.0), Color(0.18, 0.18, 0.22))
+		draw_rect(Rect2(ped_x - 12.0, ground_y - 52.0, 24.0, 2.0), Color(0.30, 0.30, 0.36))
+		draw_rect(Rect2(ped_x + 8.0, ground_y - 34.0, 16.0, 18.0), Color(0.96, 0.78, 0.24))
+		draw_rect(Rect2(ped_x + 8.0, ground_y - 34.0, 5.0, 18.0), Color(0.78, 0.60, 0.16))
+		draw_rect(Rect2(ped_x + 11.0, ground_y - 40.0, 10.0, 6.0), Color(0.86, 0.68, 0.20))
+		draw_rect(Rect2(ped_x - 8.0, ground_y - 30.0, 4.0, 22.0), Color(0.44, 0.24, 0.50))
+		_draw_nameplate(ped_x, ground_y - 56.0, "보부상(%d)" % int(peddler["cost"]), Color(1.0, 0.82, 1.0))
+		# Sprint 13: 보부상 근접 시 머리 위 말풍선 (무엇을·얼마에·어떻게)
+		if is_near_peddler():
+			_draw_peddler_bubble(ped_x)
+	else:
+		draw_rect(Rect2(ped_x - 18.0, ground_y - 6.0, 36.0, 5.0), Color(0.34, 0.28, 0.22))
+		draw_rect(Rect2(ped_x - 4.0, ground_y - 12.0, 8.0, 6.0), Color(0.40, 0.32, 0.24))
+		_draw_nameplate(ped_x, ground_y - 22.0, "보부상(떠남)", Color(0.68, 0.64, 0.68))
 
 	# 3l. Shrine (오래된 성황당, Sprint 12)
 	_draw_hidden_shrine()
@@ -5171,40 +6689,13 @@ func _draw() -> void:
 	_draw_shipyard()
 	_draw_mount_sites()
 	_draw_signposts()
+	# 3m3. Sprint 14: 외곽 전초기지 · 삽살개 바위굴
+	_draw_outposts()
+	_draw_companion_site()
 
-	# 3n. Units with distinct pixel silhouettes + nameplates
-	for u in units:
-		var ux := float(u["x"])
-		var job := int(u["job"])
-		match job:
-			Job.VAGRANT:
-				draw_rect(Rect2(ux - 7.0, ground_y - 26.0, 14.0, 26.0), Color(0.54, 0.54, 0.56))
-				draw_rect(Rect2(ux - 5.0, ground_y - 34.0, 10.0, 8.0), Color(0.92, 0.78, 0.64))
-				_draw_nameplate(ux, ground_y - 40.0, "방랑자(1)", Color(0.86, 0.86, 0.88))
-			Job.PEASANT:
-				draw_rect(Rect2(ux - 7.0, ground_y - 28.0, 14.0, 28.0), Color(0.88, 0.84, 0.74))
-				draw_rect(Rect2(ux - 5.0, ground_y - 36.0, 10.0, 8.0), Color(0.94, 0.80, 0.66))
-				_draw_nameplate(ux, ground_y - 42.0, "백성", Color(0.98, 0.96, 0.88))
-			Job.ARCHER:
-				draw_rect(Rect2(ux - 8.0, ground_y - 30.0, 16.0, 30.0), Color(0.22, 0.62, 0.34))
-				draw_rect(Rect2(ux - 5.0, ground_y - 38.0, 10.0, 8.0), Color(0.94, 0.80, 0.66))
-				draw_rect(Rect2(ux - 10.0, ground_y - 42.0, 20.0, 4.0), Color(0.20, 0.22, 0.20))
-				draw_rect(Rect2(ux + 8.0, ground_y - 32.0, 3.0, 20.0), Color(0.58, 0.38, 0.18))
-				_draw_nameplate(ux, ground_y - 48.0, "활잡이", Color(0.68, 1.0, 0.74))
-			Job.BUILDER:
-				draw_rect(Rect2(ux - 8.0, ground_y - 30.0, 16.0, 30.0), Color(0.24, 0.48, 0.84))
-				draw_rect(Rect2(ux - 5.0, ground_y - 38.0, 10.0, 8.0), Color(0.94, 0.80, 0.66))
-				draw_rect(Rect2(ux + 8.0, ground_y - 34.0, 8.0, 6.0), Color(0.72, 0.74, 0.78))
-				_draw_nameplate(ux, ground_y - 44.0, "목수", Color(0.70, 0.86, 1.0))
-			Job.FARMER:
-				draw_rect(Rect2(ux - 8.0, ground_y - 30.0, 16.0, 30.0), Color(0.86, 0.70, 0.20))
-				draw_rect(Rect2(ux - 12.0, ground_y - 42.0, 24.0, 6.0), Color(0.88, 0.78, 0.38))
-				_draw_nameplate(ux, ground_y - 48.0, "농민", Color(1.0, 0.92, 0.56))
-			Job.OFFICER:
-				draw_rect(Rect2(ux - 10.0, ground_y - 36.0, 20.0, 36.0), Color(0.66, 0.18, 0.20))
-				draw_rect(Rect2(ux - 7.0, ground_y - 48.0, 14.0, 10.0), Color(0.20, 0.20, 0.24))
-				draw_rect(Rect2(ux + 10.0, ground_y - 52.0, 3.0, 44.0), Color(0.88, 0.86, 0.76))
-				_draw_nameplate(ux, ground_y - 54.0, "무관", Color(1.0, 0.72, 0.72))
+	# 3n. Units with distinct pixel silhouettes + nameplates (Sprint 14: 직업별 디테일·작업/공격 프레임)
+	for ui in range(units.size()):
+		_draw_unit(units[ui], ui)
 
 	# 3o. Fire Master (화포장) - Sprint 12
 	_draw_fire_master()
@@ -5264,6 +6755,10 @@ func _draw() -> void:
 	_draw_torches()
 	# 3t. Crown Prince on mount (세자, 기마 자세)
 	_draw_crown_prince_and_mount()
+	# 3t1. Sprint 14: 삽살개 동반자 · 후퇴선 안내 · 해질녘 귀환 화살표
+	_draw_sapsal_companion()
+	_draw_retreat_guide()
+	_draw_dusk_return_indicator()
 
 	# 3t2. Sprint 13: 밤 대기 연출 (반딧불·안개)
 	_draw_night_atmosphere()
@@ -5305,10 +6800,14 @@ func _draw() -> void:
 		var arrow_txt := "◀" if ripple_dir < 0.0 else "▶"
 		draw_string(KOREAN_FONT, ripple_world_pos + Vector2(-10.0, 8.0), arrow_txt, HORIZONTAL_ALIGNMENT_CENTER, 20, 26, Color(1.0, 0.96, 0.65, alpha))
 
+	# 3w2. Sprint 14: 야생 새·나비·반딧불 (생동감)
+	_draw_ambient_life(season_idx, winter, blood_moon_eve, cam_x)
+
 	# ---------------- 4. Sprint 13: 전경 수면 · 배 · 수면 반사 · 비 · 파문 ----------------
 	_draw_water_base(sky_top, sky_bot, winter)
 	_draw_shipyard_ship()
 	_draw_water_reflections()
+	_draw_fish_jumps()
 	_draw_rain()
 	_draw_sailing_anim()
 
@@ -5427,48 +6926,295 @@ func _draw_fire_carts() -> void:
 					_draw_nameplate(fx, gy - 88.0, "본진 3단계", Color(0.90, 0.62, 0.56))
 
 
+func _draw_unit(u: Dictionary, ui: int) -> void:
+	var ux := float(u["x"])
+	var gy := ground_y
+	var job := int(u["job"])
+	var t := anim_time + float(ui) * 0.73
+	var bob := absf(sin(t * 5.5)) * 2.0
+	var step := sin(t * 5.5) * 3.0
+	var atk_left := float(u.get("attack_timer", 0.0))
+	var working := job in [Job.ARCHER, Job.BUILDER, Job.FARMER, Job.OFFICER] and (atk_left > 0.0 or atk_left <= 0.0 and (phase == Phase.DAY or phase == Phase.NIGHT))
+	var atk_swing := sin(t * (11.0 if atk_left > 0.0 else 3.0)) * (8.0 if atk_left > 0.0 else 2.0)
+	var skin := Color(0.95, 0.82, 0.68)
+	var skin_d := Color(0.78, 0.64, 0.52)
+	var y0 := gy - bob
+	# 접지 그림자
+	draw_rect(Rect2(ux - 10.0, gy - 3.0, 20.0, 3.0), Color(0.06, 0.05, 0.05, 0.30))
+	match job:
+		Job.VAGRANT:
+			# 방랑자: 누더기 회색 도포, 삼태기 삿갓, 보따리 막대
+			draw_rect(Rect2(ux - 7.0, y0 - 24.0, 14.0, 24.0), Color(0.56, 0.56, 0.58))
+			draw_rect(Rect2(ux - 7.0, y0 - 24.0, 4.0, 24.0), Color(0.42, 0.42, 0.46))
+			draw_rect(Rect2(ux + 2.0, y0 - 18.0, 4.0, 4.0), Color(0.46, 0.42, 0.36))
+			draw_rect(Rect2(ux - 4.0, y0 - 8.0, 8.0, 3.0), Color(0.34, 0.24, 0.20))
+			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.30, 0.30, 0.34))
+			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.30, 0.30, 0.34))
+			draw_rect(Rect2(ux - 5.0, y0 - 32.0, 10.0, 8.0), skin)
+			draw_rect(Rect2(ux - 5.0, y0 - 32.0, 3.0, 8.0), skin_d)
+			draw_rect(Rect2(ux - 9.0, y0 - 36.0, 18.0, 4.0), Color(0.72, 0.62, 0.40))
+			draw_colored_polygon(PackedVector2Array([Vector2(ux - 9.0, y0 - 36.0), Vector2(ux, y0 - 44.0), Vector2(ux + 9.0, y0 - 36.0)]), Color(0.80, 0.70, 0.46))
+			draw_line(Vector2(ux + 8.0, y0 - 28.0), Vector2(ux + 15.0, y0 - 44.0), Color(0.48, 0.34, 0.20), 2.0)
+			draw_circle(Vector2(ux + 16.0, y0 - 46.0), 4.5, Color(0.72, 0.62, 0.46))
+			draw_rect(Rect2(ux + 14.0, y0 - 46.0, 4.0, 2.0), Color(0.52, 0.42, 0.30))
+			_draw_nameplate(ux, gy - 48.0, "방랑자(1)", Color(0.86, 0.86, 0.88))
+		Job.PEASANT:
+			# 백성: 베옷, 상투, 허리띠
+			draw_rect(Rect2(ux - 7.0, y0 - 26.0, 14.0, 26.0), Color(0.90, 0.86, 0.76))
+			draw_rect(Rect2(ux - 7.0, y0 - 26.0, 4.0, 26.0), Color(0.76, 0.72, 0.62))
+			draw_rect(Rect2(ux + 2.0, y0 - 24.0, 4.0, 20.0), Color(0.96, 0.92, 0.82))
+			draw_rect(Rect2(ux - 7.0, y0 - 14.0, 14.0, 3.0), Color(0.52, 0.40, 0.26))
+			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.42, 0.32, 0.24))
+			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.42, 0.32, 0.24))
+			draw_rect(Rect2(ux - 5.0, y0 - 34.0, 10.0, 8.0), skin)
+			draw_rect(Rect2(ux - 5.0, y0 - 34.0, 3.0, 8.0), skin_d)
+			draw_rect(Rect2(ux - 2.0, y0 - 40.0, 4.0, 6.0), Color(0.18, 0.14, 0.12))
+			draw_rect(Rect2(ux - 3.0, y0 - 39.0, 6.0, 2.0), Color(0.40, 0.32, 0.22))
+			_draw_nameplate(ux, gy - 46.0, "백성", Color(0.98, 0.96, 0.88))
+		Job.ARCHER:
+			# 활잡이: 초록 전투복, 전립, 활·화살통, 당김 동작
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 16.0, 28.0), Color(0.22, 0.62, 0.34))
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 5.0, 28.0), Color(0.14, 0.42, 0.24))
+			draw_rect(Rect2(ux + 2.0, y0 - 26.0, 5.0, 22.0), Color(0.32, 0.74, 0.42))
+			draw_rect(Rect2(ux - 8.0, y0 - 14.0, 16.0, 3.0), Color(0.46, 0.30, 0.16))
+			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.32, 0.22, 0.14))
+			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.32, 0.22, 0.14))
+			draw_rect(Rect2(ux - 5.0, y0 - 36.0, 10.0, 8.0), skin)
+			draw_rect(Rect2(ux - 5.0, y0 - 36.0, 3.0, 8.0), skin_d)
+			draw_rect(Rect2(ux - 9.0, y0 - 40.0, 18.0, 3.0), Color(0.20, 0.24, 0.20))
+			draw_rect(Rect2(ux - 7.0, y0 - 43.0, 14.0, 4.0), Color(0.24, 0.28, 0.24))
+			draw_rect(Rect2(ux - 1.0, y0 - 47.0, 2.0, 4.0), Color(0.12, 0.14, 0.12))
+			# 활·화살통
+			draw_rect(Rect2(ux - 11.0, y0 - 30.0, 4.0, 14.0), Color(0.42, 0.28, 0.16))
+			draw_rect(Rect2(ux - 11.0, y0 - 30.0, 4.0, 3.0), Color(0.86, 0.80, 0.60))
+			var draw_pull := 3.0 + atk_swing * 0.4
+			draw_arc(Vector2(ux + 9.0 + draw_pull * 0.3, y0 - 22.0), 13.0, -1.15, 1.15, 10, Color(0.74, 0.52, 0.26), 2.5)
+			draw_line(Vector2(ux + 13.0 + draw_pull * 0.3, y0 - 34.0), Vector2(ux + 13.0 + draw_pull * 0.3, y0 - 10.0), Color(0.86, 0.84, 0.72), 1.2)
+			draw_line(Vector2(ux + 4.0, y0 - 22.0), Vector2(ux + 13.0 + atk_swing * 0.6, y0 - 22.0), Color(0.92, 0.86, 0.66), 1.5)
+			_draw_nameplate(ux, gy - 52.0, "활잡이", Color(0.68, 1.0, 0.74))
+		Job.BUILDER:
+			# 목수: 쪽색 작업복, 머리띠, 망치·톱, 내려찍기 동작
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 16.0, 28.0), Color(0.24, 0.48, 0.84))
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 5.0, 28.0), Color(0.16, 0.32, 0.60))
+			draw_rect(Rect2(ux + 2.0, y0 - 26.0, 5.0, 22.0), Color(0.36, 0.62, 0.94))
+			draw_rect(Rect2(ux - 8.0, y0 - 15.0, 16.0, 3.0), Color(0.70, 0.54, 0.24))
+			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.28, 0.20, 0.14))
+			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.28, 0.20, 0.14))
+			draw_rect(Rect2(ux - 5.0, y0 - 36.0, 10.0, 8.0), skin)
+			draw_rect(Rect2(ux - 5.0, y0 - 36.0, 3.0, 8.0), skin_d)
+			draw_rect(Rect2(ux - 6.0, y0 - 40.0, 12.0, 4.0), Color(0.16, 0.20, 0.30))
+			draw_rect(Rect2(ux - 6.0, y0 - 38.0, 12.0, 2.0), Color(0.86, 0.26, 0.22))
+			draw_rect(Rect2(ux - 7.0, y0 - 40.0, 3.0, 2.0), Color(0.86, 0.26, 0.22))
+			# 망치 (내려찍기)
+			var ha := atk_swing * 0.9
+			draw_line(Vector2(ux + 8.0, y0 - 20.0), Vector2(ux + 17.0 + ha * 0.4, y0 - 34.0 - ha), Color(0.58, 0.40, 0.20), 2.5)
+			draw_rect(Rect2(ux + 13.0 + ha * 0.4, y0 - 40.0 - ha, 10.0, 6.0), Color(0.68, 0.72, 0.76))
+			draw_rect(Rect2(ux + 13.0 + ha * 0.4, y0 - 40.0 - ha, 10.0, 2.0), Color(0.86, 0.90, 0.94))
+			# 허리 톱
+			draw_rect(Rect2(ux - 13.0, y0 - 18.0, 5.0, 10.0), Color(0.56, 0.60, 0.64))
+			_draw_nameplate(ux, gy - 48.0, "목수", Color(0.70, 0.86, 1.0))
+		Job.FARMER:
+			# 농민: 노란 베옷, 넓은 삿갓, 낫·괭이질 동작
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 16.0, 28.0), Color(0.86, 0.70, 0.20))
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 5.0, 28.0), Color(0.68, 0.52, 0.14))
+			draw_rect(Rect2(ux + 2.0, y0 - 26.0, 5.0, 22.0), Color(0.96, 0.82, 0.34))
+			draw_rect(Rect2(ux - 8.0, y0 - 14.0, 16.0, 3.0), Color(0.46, 0.36, 0.20))
+			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.36, 0.26, 0.16))
+			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.36, 0.26, 0.16))
+			draw_rect(Rect2(ux - 5.0, y0 - 34.0, 10.0, 8.0), skin)
+			draw_rect(Rect2(ux - 5.0, y0 - 34.0, 3.0, 8.0), skin_d)
+			draw_colored_polygon(PackedVector2Array([Vector2(ux - 14.0, y0 - 36.0), Vector2(ux - 8.0, y0 - 43.0), Vector2(ux + 8.0, y0 - 43.0), Vector2(ux + 14.0, y0 - 36.0), Vector2(ux + 8.0, y0 - 36.0), Vector2(ux - 8.0, y0 - 36.0)]), Color(0.90, 0.80, 0.42))
+			draw_rect(Rect2(ux - 14.0, y0 - 37.0, 28.0, 2.0), Color(0.70, 0.58, 0.28))
+			# 낫
+			var fa := atk_swing * 0.8
+			draw_line(Vector2(ux + 8.0, y0 - 16.0), Vector2(ux + 18.0, y0 - 26.0 - fa), Color(0.54, 0.38, 0.20), 2.5)
+			draw_arc(Vector2(ux + 20.0, y0 - 28.0 - fa), 7.0, PI * 0.9, PI * 1.7, 8, Color(0.82, 0.84, 0.86), 2.5)
+			_draw_nameplate(ux, gy - 48.0, "농민", Color(1.0, 0.92, 0.56))
+		Job.OFFICER:
+			# 무관: 진홍 군복, 전립·갓끈, 창·깃발, 찌르기 동작
+			draw_rect(Rect2(ux - 10.0, y0 - 34.0, 20.0, 34.0), Color(0.66, 0.18, 0.20))
+			draw_rect(Rect2(ux - 10.0, y0 - 34.0, 6.0, 34.0), Color(0.46, 0.12, 0.14))
+			draw_rect(Rect2(ux + 3.0, y0 - 32.0, 5.0, 28.0), Color(0.82, 0.28, 0.26))
+			# 갑옷 흉배·어깨 장식
+			draw_rect(Rect2(ux - 4.0, y0 - 26.0, 8.0, 8.0), Color(0.86, 0.70, 0.30))
+			draw_rect(Rect2(ux - 2.0, y0 - 24.0, 4.0, 4.0), Color(0.30, 0.42, 0.64))
+			draw_rect(Rect2(ux - 10.0, y0 - 34.0, 20.0, 3.0), Color(0.90, 0.76, 0.36))
+			draw_rect(Rect2(ux - 8.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.20, 0.14, 0.12))
+			draw_rect(Rect2(ux + 4.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.20, 0.14, 0.12))
+			draw_rect(Rect2(ux - 7.0, y0 - 46.0, 14.0, 10.0), Color(0.20, 0.20, 0.24))
+			draw_rect(Rect2(ux - 7.0, y0 - 46.0, 14.0, 3.0), Color(0.30, 0.30, 0.36))
+			draw_rect(Rect2(ux - 2.0, y0 - 52.0, 4.0, 6.0), Color(0.86, 0.26, 0.22))
+			# 창 + 깃발
+			var spear_x := ux + 12.0 + atk_swing * 0.8
+			draw_line(Vector2(spear_x, y0 - 6.0), Vector2(spear_x, y0 - 54.0), Color(0.70, 0.62, 0.44), 2.5)
+			draw_colored_polygon(PackedVector2Array([Vector2(spear_x - 4.0, y0 - 54.0), Vector2(spear_x, y0 - 64.0), Vector2(spear_x + 4.0, y0 - 54.0)]), Color(0.90, 0.90, 0.94))
+			var fl := sin(t * 4.0) * 2.5
+			draw_colored_polygon(PackedVector2Array([Vector2(spear_x + 2.0, y0 - 52.0), Vector2(spear_x + 18.0 + fl, y0 - 46.0), Vector2(spear_x + 2.0, y0 - 40.0)]), Color(0.88, 0.24, 0.20))
+			_draw_nameplate(ux, gy - 62.0, "무관", Color(1.0, 0.72, 0.72))
+
+
 func _draw_dokkaebi(e: Dictionary) -> void:
 	var ex := float(e["x"])
 	var gy := ground_y
 	var variant := str(e.get("variant", "normal"))
-	var tint := Color(0.80, 0.20, 0.24)
+	var t := anim_time + ex * 0.013
+	var bribed := bool(e.get("bribed", false))
+	var stagger := float(e.get("stagger_timer", 0.0))
+	var windup := float(e.get("thief_windup", 0.0))
+	if variant == "flyer":
+		# 날도깨비: 겹눈·박쥐 날개, 공중 부양
+		var hover := gy - 52.0 + sin(t * 5.5) * 7.0
+		var wing_flap := sin(t * 16.0) * 10.0
+		var tint := Color(0.90, 0.18, 0.52)
+		draw_rect(Rect2(ex - 10.0, gy - 4.0, 20.0, 3.0), Color(0.06, 0.05, 0.05, 0.28))
+		# 날개 (2겹, 반투명)
+		draw_colored_polygon(PackedVector2Array([Vector2(ex - 8.0, hover - 4.0), Vector2(ex - 34.0, hover - 20.0 - wing_flap), Vector2(ex - 26.0, hover + 2.0), Vector2(ex - 10.0, hover + 6.0)]), Color(0.56, 0.14, 0.44, 0.88))
+		draw_colored_polygon(PackedVector2Array([Vector2(ex + 8.0, hover - 4.0), Vector2(ex + 34.0, hover - 20.0 - wing_flap), Vector2(ex + 26.0, hover + 2.0), Vector2(ex + 10.0, hover + 6.0)]), Color(0.56, 0.14, 0.44, 0.88))
+		draw_colored_polygon(PackedVector2Array([Vector2(ex - 8.0, hover - 2.0), Vector2(ex - 22.0, hover + 6.0), Vector2(ex - 8.0, hover + 8.0)]), Color(0.72, 0.18, 0.50, 0.65))
+		draw_colored_polygon(PackedVector2Array([Vector2(ex + 8.0, hover - 2.0), Vector2(ex + 22.0, hover + 6.0), Vector2(ex + 8.0, hover + 8.0)]), Color(0.72, 0.18, 0.50, 0.65))
+		# 몸통
+		draw_rect(Rect2(ex - 11.0, hover - 2.0, 22.0, 22.0), tint)
+		draw_rect(Rect2(ex - 11.0, hover - 2.0, 6.0, 22.0), tint.darkened(0.26))
+		draw_rect(Rect2(ex + 3.0, hover, 6.0, 16.0), tint.lightened(0.16))
+		draw_colored_polygon(PackedVector2Array([Vector2(ex - 8.0, hover - 2.0), Vector2(ex - 4.0, hover - 12.0), Vector2(ex, hover - 2.0)]), Color(0.98, 0.94, 0.84))
+		draw_colored_polygon(PackedVector2Array([Vector2(ex + 8.0, hover - 2.0), Vector2(ex + 4.0, hover - 12.0), Vector2(ex, hover - 2.0)]), Color(0.98, 0.94, 0.84))
+		draw_rect(Rect2(ex - 7.0, hover + 4.0, 4.0, 4.0), Color(1.0, 0.94, 0.30))
+		draw_rect(Rect2(ex + 3.0, hover + 4.0, 4.0, 4.0), Color(1.0, 0.94, 0.30))
+		# 작은 발톱
+		draw_rect(Rect2(ex - 7.0, hover + 20.0, 3.0, 4.0), Color(0.96, 0.90, 0.78))
+		draw_rect(Rect2(ex + 4.0, hover + 20.0, 3.0, 4.0), Color(0.96, 0.90, 0.78))
+		draw_circle(Vector2(ex, hover + 8.0), 18.0, Color(0.94, 0.22, 0.56, 0.10))
+		var lbl_f := "날도깨비"
+		if bribed:
+			draw_circle(Vector2(ex, hover - 22.0), 6.0, Color(1.0, 0.86, 0.30))
+			draw_rect(Rect2(ex - 2.0, hover - 24.0, 4.0, 4.0), Color(0.4, 0.3, 0.1))
+		_draw_nameplate(ex, hover - 28.0, lbl_f, Color(1.0, 0.56, 0.84))
+		return
+	var tint := Color(0.82, 0.20, 0.24)
 	var w := 24.0
 	var h := 40.0
-	var label := "도깨비"
+	var label := str(e.get("label", "도깨비"))
+	var speed_anim := 6.0
 	if variant == "swift":
-		tint = Color(0.46, 0.32, 0.62)
+		tint = Color(0.50, 0.32, 0.68)
 		w = 16.0
 		h = 28.0
 		label = "잡귀"
+		speed_anim = 10.0
 	elif variant == "brute":
-		tint = Color(0.52, 0.10, 0.14)
-		w = 40.0
-		h = 60.0
+		tint = Color(0.56, 0.10, 0.16)
+		w = 42.0
+		h = 62.0
 		label = "거대 도깨비"
+		speed_anim = 4.5
+	elif variant == "thief":
+		# 어보도둑: 검은 도복 + 금빛 복면 + 붉은 띠 + 어보 자루
+		var ty := gy - 46.0 + sin(t * 7.0) * 2.0
+		draw_rect(Rect2(ex - 14.0, gy - 3.0, 28.0, 3.0), Color(0.06, 0.05, 0.05, 0.30))
+		draw_rect(Rect2(ex - 9.0, ty, 18.0, 34.0), Color(0.14, 0.12, 0.18))
+		draw_rect(Rect2(ex - 9.0, ty, 5.0, 34.0), Color(0.08, 0.07, 0.12))
+		draw_rect(Rect2(ex - 9.0, ty + 18.0, 18.0, 4.0), Color(0.82, 0.20, 0.20))
+		draw_rect(Rect2(ex - 6.0, ty + 32.0 + sin(t * 14.0) * 2.5, 5.0, 12.0), Color(0.10, 0.09, 0.14))
+		draw_rect(Rect2(ex + 1.0, ty + 32.0 - sin(t * 14.0) * 2.5, 5.0, 12.0), Color(0.10, 0.09, 0.14))
+		# 금빛 복면 얼굴
+		draw_rect(Rect2(ex - 7.0, ty - 10.0, 14.0, 11.0), Color(0.80, 0.64, 0.22))
+		draw_rect(Rect2(ex - 7.0, ty - 10.0, 14.0, 3.0), Color(0.96, 0.84, 0.36))
+		draw_rect(Rect2(ex - 5.0, ty - 5.0, 4.0, 3.0), Color(1.0, 0.94, 0.40))
+		draw_rect(Rect2(ex + 1.0, ty - 5.0, 4.0, 3.0), Color(1.0, 0.94, 0.40))
+		# 머리 수건 + 금관 장식
+		draw_rect(Rect2(ex - 8.0, ty - 15.0, 16.0, 5.0), Color(0.24, 0.16, 0.20))
+		draw_rect(Rect2(ex - 2.0, ty - 19.0, 4.0, 5.0), Color(0.96, 0.84, 0.32))
+		# 어보 자루 (등 뒤)
+		draw_circle(Vector2(ex + 10.0, ty + 10.0), 7.0, Color(0.56, 0.40, 0.22))
+		draw_rect(Rect2(ex + 7.0, ty + 6.0, 6.0, 7.0), Color(1.0, 0.90, 0.32))
+		draw_circle(Vector2(ex, ty + 14.0), 22.0, Color(1.0, 0.72, 0.20, 0.08 + 0.04 * sin(t * 8.0)))
+		if windup > 0.0:
+			# 0.9초 금빛 경고: 느낌표 + 남은 시간 링
+			var frac := clampf(windup / maxf(0.05, float(e.get("steal_windup_sec", 0.9))), 0.0, 1.0)
+			draw_arc(Vector2(ex, ty - 4.0), 26.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - frac), 20, Color(1.0, 0.86, 0.30, 0.95), 3.5)
+			draw_rect(Rect2(ex - 3.0, ty - 54.0, 6.0, 16.0), Color(1.0, 0.80, 0.20))
+			draw_rect(Rect2(ex - 3.0, ty - 35.0, 6.0, 5.0), Color(1.0, 0.80, 0.20))
+			draw_circle(Vector2(ex, ty - 4.0), 14.0, Color(1.0, 0.86, 0.30, 0.18 + 0.12 * sin(t * 18.0)))
+		_draw_nameplate(ex, ty - 26.0, "어보도둑", Color(1.0, 0.86, 0.36))
+		return
 	elif bool(e.get("from_peddler", false)):
 		label = "도깨비(꽝)"
-	var stride := sin(anim_time * (10.0 if variant == "swift" else 6.0) + ex * 0.1) * (3.0 if variant != "brute" else 1.5)
+	if bribed:
+		tint = tint.lerp(Color(0.92, 0.72, 0.30), 0.45)
+	var stride := sin(t * speed_anim) * (3.0 if variant != "brute" else 1.5)
+	# 위험 발광 (어둠 속에서 붉은 기운)
+	if phase == Phase.NIGHT:
+		draw_circle(Vector2(ex, gy - h * 0.5), w * 1.25, Color(0.92, 0.20, 0.24, 0.07 + 0.02 * sin(t * 5.0)))
+	# 그림자
+	draw_rect(Rect2(ex - w * 0.52, gy - 3.0, w * 1.04, 3.0), Color(0.05, 0.04, 0.04, 0.32))
+	# 몸통 (3단 명암)
 	draw_rect(Rect2(ex - w * 0.5, gy - h, w, h), tint)
-	draw_rect(Rect2(ex - w * 0.5, gy - h, w * 0.28, h), tint.darkened(0.24))
-	draw_rect(Rect2(ex - w * 0.5 + stride, gy - 6.0, w * 0.30, 6.0), tint.darkened(0.34))
-	draw_rect(Rect2(ex + w * 0.5 - w * 0.30 + stride, gy - 6.0, w * 0.30, 6.0), tint.darkened(0.34))
-	# horns
+	draw_rect(Rect2(ex - w * 0.5, gy - h, w * 0.26, h), tint.darkened(0.26))
+	draw_rect(Rect2(ex + w * 0.22, gy - h + 4.0, w * 0.24, h - 10.0), tint.lightened(0.14))
+	# 배 / 허리띠
+	draw_rect(Rect2(ex - w * 0.24, gy - h * 0.44, w * 0.48, h * 0.20), tint.lightened(0.24))
+	draw_rect(Rect2(ex - w * 0.5, gy - h * 0.50, w, 3.0 if variant != "brute" else 5.0), Color(0.30, 0.20, 0.14))
+	# 발
+	draw_rect(Rect2(ex - w * 0.46 + stride, gy - 6.0, w * 0.30, 6.0), tint.darkened(0.36))
+	draw_rect(Rect2(ex + w * 0.16 - stride, gy - 6.0, w * 0.30, 6.0), tint.darkened(0.36))
+	# 뿔 (밝은 뿔 + 그림자)
 	var horn_w := maxf(4.0, w * 0.22)
-	draw_rect(Rect2(ex - w * 0.42, gy - h - horn_w * 2.0, horn_w, horn_w * 2.0), Color(0.96, 0.92, 0.80))
-	draw_rect(Rect2(ex + w * 0.42 - horn_w, gy - h - horn_w * 2.0, horn_w, horn_w * 2.0), Color(0.96, 0.92, 0.80))
-	# eyes
-	var eye_y := gy - h + maxf(6.0, h * 0.20)
-	draw_rect(Rect2(ex - w * 0.26, eye_y, 4.0, 4.0), Color(1.0, 0.95, 0.35))
-	draw_rect(Rect2(ex + w * 0.08, eye_y, 4.0, 4.0), Color(1.0, 0.95, 0.35))
-	# club
+	draw_colored_polygon(PackedVector2Array([Vector2(ex - w * 0.42, gy - h), Vector2(ex - w * 0.48, gy - h - horn_w * 2.2), Vector2(ex - w * 0.30, gy - h)]), Color(0.98, 0.94, 0.82))
+	draw_colored_polygon(PackedVector2Array([Vector2(ex + w * 0.30, gy - h), Vector2(ex + w * 0.48, gy - h - horn_w * 2.2), Vector2(ex + w * 0.42, gy - h)]), Color(0.98, 0.94, 0.82))
+	# 눈 (이글거리는 노랑 + 어두운 눈두덩)
+	var eye_y := gy - h + maxf(6.0, h * 0.18)
+	draw_rect(Rect2(ex - w * 0.32, eye_y - 2.0, w * 0.26, 9.0), tint.darkened(0.32))
+	draw_rect(Rect2(ex + w * 0.06, eye_y - 2.0, w * 0.26, 9.0), tint.darkened(0.32))
+	draw_rect(Rect2(ex - w * 0.26, eye_y + 1.0, 5.0, 4.0), Color(1.0, 0.95, 0.35))
+	draw_rect(Rect2(ex + w * 0.10, eye_y + 1.0, 5.0, 4.0), Color(1.0, 0.95, 0.35))
+	# 입 / 송곳니
+	if variant == "swift":
+		draw_rect(Rect2(ex - 4.0, eye_y + 10.0, 8.0, 3.0), Color(0.96, 0.90, 0.80))
+	else:
+		draw_rect(Rect2(ex - w * 0.20, gy - h * 0.66, w * 0.40, 3.0), Color(0.16, 0.05, 0.06))
+		draw_rect(Rect2(ex - w * 0.16, gy - h * 0.66, 3.0, 5.0), Color(0.98, 0.94, 0.84))
+		draw_rect(Rect2(ex + w * 0.10, gy - h * 0.66, 3.0, 5.0), Color(0.98, 0.94, 0.84))
+	# 무기: 몽둥이 (기본) / 쌍단도 (잡귀) / 바위·멧돌 (거대)
 	var club_w := maxf(6.0, w * 0.30)
-	draw_rect(Rect2(ex + w * 0.5, gy - h * 0.80, club_w, h * 0.55), Color(0.32, 0.24, 0.20))
-	# health bar for brute
-	if variant == "brute":
+	if variant == "swift":
+		draw_rect(Rect2(ex - w * 0.5 - 8.0, gy - h * 0.72, 8.0, 3.0), Color(0.86, 0.84, 0.76))
+		draw_rect(Rect2(ex + w * 0.5, gy - h * 0.72, 8.0, 3.0), Color(0.86, 0.84, 0.76))
+		# 붉은 두건 자락
+		draw_colored_polygon(PackedVector2Array([Vector2(ex - 6.0, gy - h), Vector2(ex - 20.0 - sin(t * 9.0) * 4.0, gy - h + 2.0), Vector2(ex - 6.0, gy - h + 7.0)]), Color(0.86, 0.22, 0.24))
+	elif variant == "brute":
+		# 어깨 바위 + 큰 몽둥이 + 바위 투척 예고
+		draw_circle(Vector2(ex - w * 0.42, gy - h * 0.82), 9.0, Color(0.40, 0.34, 0.32))
+		draw_circle(Vector2(ex + w * 0.40, gy - h * 0.80), 9.0, Color(0.40, 0.34, 0.32))
+		draw_circle(Vector2(ex - w * 0.46, gy - h * 0.86), 3.0, Color(0.56, 0.48, 0.44))
+		var rock_t := float(e.get("rock_timer", 5.0))
+		draw_rect(Rect2(ex + w * 0.5, gy - h * 0.78, club_w + 4.0, h * 0.62), Color(0.34, 0.24, 0.18))
+		draw_rect(Rect2(ex + w * 0.5, gy - h * 0.78, club_w + 4.0, 6.0), Color(0.48, 0.36, 0.26))
+		if rock_t < 1.0:
+			draw_circle(Vector2(ex + w * 0.72, gy - h - 8.0), 11.0, Color(0.42, 0.40, 0.40))
+			draw_circle(Vector2(ex + w * 0.72 - 3.0, gy - h - 11.0), 4.0, Color(0.62, 0.60, 0.58))
 		var ratio := clampf(float(e["hp"]) / maxf(1.0, float(e["max_hp"])), 0.0, 1.0)
-		draw_rect(Rect2(ex - w * 0.5, gy - h - horn_w * 2.0 - 6.0, w, 3.0), Color(0.20, 0.06, 0.08))
-		draw_rect(Rect2(ex - w * 0.5, gy - h - horn_w * 2.0 - 6.0, w * ratio, 3.0), Color(0.96, 0.34, 0.30))
-	_draw_nameplate(ex, gy - h - horn_w * 2.0 - 10.0, label, Color(0.82, 0.68, 1.0) if variant == "swift" else Color(1.0, 0.58, 0.58))
+		draw_rect(Rect2(ex - w * 0.5, gy - h - horn_w * 2.0 - 8.0, w, 4.0), Color(0.20, 0.06, 0.08))
+		draw_rect(Rect2(ex - w * 0.5, gy - h - horn_w * 2.0 - 8.0, w * ratio, 4.0), Color(0.96, 0.34, 0.30))
+	else:
+		draw_rect(Rect2(ex + w * 0.5, gy - h * 0.80, club_w, h * 0.55), Color(0.34, 0.24, 0.18))
+		draw_rect(Rect2(ex + w * 0.5, gy - h * 0.80, club_w, 5.0), Color(0.50, 0.38, 0.28))
+		draw_rect(Rect2(ex + w * 0.5 + club_w * 0.3, gy - h * 0.80 - 5.0, 4.0, 5.0), Color(0.72, 0.74, 0.76))
+	# 상태 표시: 경직(별 회전), 뇌물(엽전 + 멍), 날도깨비 아님
+	if stagger > 0.0:
+		for k in range(3):
+			var ang := t * 6.0 + float(k) * TAU / 3.0
+			draw_circle(Vector2(ex + cos(ang) * 14.0, gy - h - 14.0 + sin(ang) * 4.0), 2.5, Color(1.0, 0.90, 0.40))
+	if bribed:
+		draw_circle(Vector2(ex, gy - h - horn_w * 2.0 - 18.0), 7.0, Color(1.0, 0.86, 0.30))
+		draw_rect(Rect2(ex - 2.0, gy - h - horn_w * 2.0 - 20.0, 4.0, 4.0), Color(0.42, 0.30, 0.10))
+		_draw_nameplate(ex, gy - h - horn_w * 2.0 - 30.0, "뇌물", Color(1.0, 0.90, 0.52))
+		return
+	if variant == "brute" or float(e.get("hp", 1.0)) < float(e.get("max_hp", 1.0)) - 0.01:
+		var hr := clampf(float(e["hp"]) / maxf(1.0, float(e["max_hp"])), 0.0, 1.0)
+		if variant != "brute":
+			draw_rect(Rect2(ex - w * 0.5, gy - h - horn_w * 2.0 - 6.0, w, 3.0), Color(0.14, 0.05, 0.06))
+			draw_rect(Rect2(ex - w * 0.5, gy - h - horn_w * 2.0 - 6.0, w * hr, 3.0), Color(0.94, 0.34, 0.30))
+	_draw_nameplate(ex, gy - h - horn_w * 2.0 - 10.0, label, Color(0.86, 0.72, 1.0) if variant == "swift" else Color(1.0, 0.58, 0.58))
 
 
 func _draw_crown_prince_and_mount() -> void:
@@ -5479,136 +7225,217 @@ func _draw_crown_prince_and_mount() -> void:
 	var gallop := sin(ride_cycle)
 	var bob := (absf(gallop) * 2.2) if moving else sin(anim_time * 2.2) * 0.8
 	var saddle_y := gy - 30.0
+	var hy := gy - bob * 0.35
+	# 접지 그림자
+	draw_rect(Rect2(kx - 34.0, gy - 4.0, 68.0, 4.0), Color(0.05, 0.04, 0.04, 0.32))
 
 	# ---------------- Mount ----------------
 	if current_mount == "cheongryong":
+		# 청룡: 비늘·뿔·수염·등지느러미·긴 꼬리
 		var body_col := Color(0.14, 0.44, 0.62)
 		var dark := Color(0.08, 0.28, 0.44)
-		var light := Color(0.30, 0.66, 0.82)
+		var light := Color(0.34, 0.72, 0.86)
+		var scale_col := Color(0.20, 0.56, 0.72)
+		# 꼬리 (구불)
+		var tail_w := sin(anim_time * 4.0 + ride_cycle) * 6.0
 		draw_colored_polygon(PackedVector2Array([
-			Vector2(kx - facing * 24.0, gy - 26.0),
-			Vector2(kx - facing * 50.0, gy - 36.0 - gallop * 4.0),
-			Vector2(kx - facing * 24.0, gy - 16.0),
+			Vector2(kx - facing * 22.0, hy - 26.0),
+			Vector2(kx - facing * 54.0, hy - 38.0 - gallop * 4.0 + tail_w * 0.4),
+			Vector2(kx - facing * 64.0, hy - 22.0 + tail_w * 0.6),
+			Vector2(kx - facing * 26.0, hy - 14.0),
 		]), dark)
-		draw_rect(Rect2(kx - 26.0, gy - 28.0, 52.0, 16.0), body_col)
-		draw_rect(Rect2(kx - 22.0, gy - 30.0, 44.0, 5.0), light)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(kx - facing * 58.0, hy - 30.0 + tail_w * 0.5), Vector2(kx - facing * 72.0, hy - 38.0 + tail_w * 0.8), Vector2(kx - facing * 60.0, hy - 22.0 + tail_w * 0.5),
+		]), Color(0.84, 0.30, 0.24))
+		draw_rect(Rect2(kx - 26.0, hy - 28.0, 52.0, 16.0), body_col)
+		draw_rect(Rect2(kx - 26.0, hy - 28.0, 52.0, 5.0), light)
+		draw_rect(Rect2(kx - 24.0, hy - 16.0, 48.0, 4.0), dark)
+		# 비늘 (3열 반복)
+		for si in range(5):
+			draw_rect(Rect2(kx - 20.0 + float(si) * 10.0, hy - 24.0 + float(si % 2) * 4.0, 6.0, 3.0), scale_col)
+			draw_rect(Rect2(kx - 20.0 + float(si) * 10.0, hy - 17.0 + float((si + 1) % 2) * 3.0, 6.0, 2.0), scale_col.darkened(0.10))
+		# 등지느러미
+		for fi in range(4):
+			var fx := kx - 16.0 + float(fi) * 11.0
+			draw_colored_polygon(PackedVector2Array([Vector2(fx, hy - 28.0), Vector2(fx + 5.0, hy - 37.0), Vector2(fx + 10.0, hy - 28.0)]), Color(0.86, 0.32, 0.26))
 		var leg_a := gallop * 5.0 if moving else 0.0
-		draw_rect(Rect2(kx - 18.0 + leg_a, gy - 12.0, 5.0, 12.0), dark)
-		draw_rect(Rect2(kx + 12.0 - leg_a, gy - 12.0, 5.0, 12.0), dark)
-		draw_rect(Rect2(kx + facing * 20.0 - 5.0, gy - 44.0, 10.0, 18.0), body_col)
-		draw_rect(Rect2(kx + facing * 26.0 - 6.0, gy - 52.0, 14.0, 10.0), body_col)
-		draw_rect(Rect2(kx + facing * 26.0 - 6.0, gy - 52.0, 14.0, 3.0), light)
-		draw_rect(Rect2(kx + facing * 24.0 - 2.0, gy - 62.0, 3.0, 10.0), Color(0.95, 0.88, 0.56))
-		draw_rect(Rect2(kx + facing * 31.0 - 2.0, gy - 60.0, 3.0, 9.0), Color(0.95, 0.88, 0.56))
-		draw_rect(Rect2(kx + facing * 32.0 - 2.0, gy - 48.0, 3.0, 3.0), Color(1.0, 0.90, 0.40))
-		draw_rect(Rect2(kx + facing * 18.0 - 3.0, gy - 48.0, 4.0, 14.0), Color(0.78, 0.30, 0.24))
-		draw_rect(Rect2(kx + facing * 36.0 - 2.0, gy - 46.0, 8.0, 2.0), Color(0.86, 0.92, 0.96))
-		draw_rect(Rect2(kx - 14.0, saddle_y, 28.0, 6.0), Color(0.58, 0.18, 0.20))
-		draw_rect(Rect2(kx - 14.0, saddle_y, 28.0, 2.0), Color(0.92, 0.76, 0.32))
+		draw_rect(Rect2(kx - 18.0 + leg_a, hy - 12.0, 6.0, 12.0), dark)
+		draw_rect(Rect2(kx + 12.0 - leg_a, hy - 12.0, 6.0, 12.0), dark)
+		draw_rect(Rect2(kx - 18.0 + leg_a, hy - 3.0, 8.0, 3.0), Color(0.86, 0.78, 0.44))
+		draw_rect(Rect2(kx + 12.0 - leg_a, hy - 3.0, 8.0, 3.0), Color(0.86, 0.78, 0.44))
+		# 목·머리
+		draw_rect(Rect2(kx + facing * 20.0 - 5.0, hy - 44.0, 10.0, 18.0), body_col)
+		draw_rect(Rect2(kx + facing * 18.0 - 4.0, hy - 42.0, 4.0, 12.0), scale_col)
+		draw_rect(Rect2(kx + facing * 26.0 - 6.0, hy - 52.0, 15.0, 11.0), body_col)
+		draw_rect(Rect2(kx + facing * 26.0 - 6.0, hy - 52.0, 15.0, 3.0), light)
+		draw_rect(Rect2(kx + facing * 24.0 - 2.0, hy - 63.0, 4.0, 11.0), Color(0.96, 0.88, 0.52))
+		draw_rect(Rect2(kx + facing * 32.0 - 2.0, hy - 61.0, 4.0, 10.0), Color(0.96, 0.88, 0.52))
+		draw_rect(Rect2(kx + facing * 33.0 - 2.0, hy - 48.0, 4.0, 4.0), Color(1.0, 0.90, 0.36))
+		draw_rect(Rect2(kx + facing * 39.0 - 2.0, hy - 46.0, 4.0, 3.0), dark)
+		# 수염 (2줄, 흔들)
+		var whisk := sin(anim_time * 5.0) * 3.0
+		draw_line(Vector2(kx + facing * 38.0, hy - 46.0), Vector2(kx + facing * 52.0, hy - 42.0 + whisk), Color(0.86, 0.94, 0.96), 1.8)
+		draw_line(Vector2(kx + facing * 36.0, hy - 43.0), Vector2(kx + facing * 48.0, hy - 36.0 - whisk), Color(0.86, 0.94, 0.96), 1.5)
+		# 갈기 (목 뒤 붉은 갈기)
+		draw_colored_polygon(PackedVector2Array([Vector2(kx + facing * 17.0, hy - 44.0), Vector2(kx + facing * 10.0, hy - 36.0), Vector2(kx + facing * 18.0, hy - 34.0)]), Color(0.80, 0.28, 0.24))
+		draw_rect(Rect2(kx - 14.0, saddle_y - bob * 0.2, 28.0, 6.0), Color(0.58, 0.18, 0.20))
+		draw_rect(Rect2(kx - 14.0, saddle_y - bob * 0.2, 28.0, 2.0), Color(0.94, 0.78, 0.34))
+		draw_rect(Rect2(kx - 4.0, saddle_y - bob * 0.2, 8.0, 6.0), Color(0.86, 0.68, 0.28))
 	elif current_mount == "haetae":
+		# 해태: 비늘·갈기·뿔·방울·꼬리
 		var body_col := Color(0.22, 0.62, 0.62)
 		var dark := Color(0.14, 0.42, 0.46)
+		var light := Color(0.42, 0.82, 0.78)
 		var leg := gallop * 4.0 if moving else 0.0
-		draw_rect(Rect2(kx - facing * 30.0 - 2.0, gy - 30.0, 5.0, 12.0), dark)
-		draw_rect(Rect2(kx - 24.0, gy - 26.0, 48.0, 16.0), body_col)
-		draw_rect(Rect2(kx - 24.0, gy - 26.0, 48.0, 4.0), Color(0.34, 0.74, 0.72))
-		draw_rect(Rect2(kx - 20.0 + leg, gy - 10.0, 6.0, 10.0), dark)
-		draw_rect(Rect2(kx + 14.0 - leg, gy - 10.0, 6.0, 10.0), dark)
-		draw_rect(Rect2(kx + facing * 16.0 - 5.0, gy - 40.0, 10.0, 16.0), body_col)
-		draw_rect(Rect2(kx + facing * 22.0 - 5.0, gy - 46.0, 12.0, 10.0), body_col)
-		draw_rect(Rect2(kx + facing * 24.0 - 2.0, gy - 56.0, 4.0, 10.0), Color(0.96, 0.82, 0.32))
-		draw_rect(Rect2(kx + facing * 12.0 - 2.0, gy - 42.0, 4.0, 12.0), Color(0.90, 0.46, 0.24))
-		draw_rect(Rect2(kx + facing * 27.0 - 2.0, gy - 43.0, 3.0, 3.0), Color(1.0, 0.92, 0.42))
-		draw_rect(Rect2(kx - 14.0, saddle_y, 28.0, 6.0), Color(0.58, 0.18, 0.20))
-		draw_rect(Rect2(kx - 14.0, saddle_y, 28.0, 2.0), Color(0.92, 0.76, 0.32))
+		# 꼬리 (불꽃 모양)
+		var tw := sin(anim_time * 4.5) * 4.0
+		draw_colored_polygon(PackedVector2Array([Vector2(kx - facing * 26.0, hy - 24.0), Vector2(kx - facing * 42.0, hy - 32.0 + tw), Vector2(kx - facing * 36.0, hy - 18.0)]), Color(0.90, 0.46, 0.24))
+		draw_rect(Rect2(kx - 24.0, hy - 26.0, 48.0, 16.0), body_col)
+		draw_rect(Rect2(kx - 24.0, hy - 26.0, 48.0, 4.0), light)
+		draw_rect(Rect2(kx - 24.0, hy - 13.0, 48.0, 3.0), dark)
+		# 비늘 줄
+		for si in range(4):
+			draw_rect(Rect2(kx - 18.0 + float(si) * 11.0, hy - 21.0, 7.0, 3.0), light.darkened(0.16))
+			draw_rect(Rect2(kx - 13.0 + float(si) * 11.0, hy - 16.0, 5.0, 2.0), dark.lightened(0.08))
+		draw_rect(Rect2(kx - 20.0 + leg, hy - 10.0, 7.0, 10.0), dark)
+		draw_rect(Rect2(kx + 14.0 - leg, hy - 10.0, 7.0, 10.0), dark)
+		draw_rect(Rect2(kx - 20.0 + leg, hy - 3.0, 9.0, 3.0), Color(0.90, 0.78, 0.34))
+		draw_rect(Rect2(kx + 14.0 - leg, hy - 3.0, 9.0, 3.0), Color(0.90, 0.78, 0.34))
+		draw_rect(Rect2(kx + facing * 16.0 - 5.0, hy - 40.0, 11.0, 16.0), body_col)
+		draw_rect(Rect2(kx + facing * 22.0 - 5.0, hy - 46.0, 13.0, 10.0), body_col)
+		draw_rect(Rect2(kx + facing * 22.0 - 5.0, hy - 46.0, 13.0, 3.0), light)
+		# 뿔 + 갈기
+		draw_rect(Rect2(kx + facing * 24.0 - 2.0, hy - 57.0, 4.0, 11.0), Color(0.96, 0.82, 0.32))
+		draw_rect(Rect2(kx + facing * 17.0 - 2.0, hy - 54.0, 3.0, 8.0), Color(0.90, 0.74, 0.28))
+		draw_colored_polygon(PackedVector2Array([Vector2(kx + facing * 14.0, hy - 42.0), Vector2(kx + facing * 8.0, hy - 34.0), Vector2(kx + facing * 16.0, hy - 32.0)]), Color(0.90, 0.46, 0.24))
+		draw_rect(Rect2(kx + facing * 28.0 - 2.0, hy - 43.0, 4.0, 4.0), Color(1.0, 0.92, 0.42))
+		# 목 방울
+		draw_circle(Vector2(kx + facing * 20.0, hy - 34.0), 3.5, Color(0.96, 0.82, 0.30))
+		draw_rect(Rect2(kx - 14.0, saddle_y - bob * 0.2, 28.0, 6.0), Color(0.58, 0.18, 0.20))
+		draw_rect(Rect2(kx - 14.0, saddle_y - bob * 0.2, 28.0, 2.0), Color(0.94, 0.78, 0.34))
 	else:
+		# 말: 갈기·꼬리·안장 문양·말굽
 		var body_col := Color(0.48, 0.32, 0.20)
 		var dark := Color(0.32, 0.21, 0.13)
+		var light := Color(0.64, 0.45, 0.28)
 		var leg := gallop * 5.0 if moving else 0.0
-		draw_rect(Rect2(kx - facing * 30.0 - 3.0, gy - 32.0, 6.0, 14.0), dark)
-		draw_rect(Rect2(kx - 24.0, gy - 26.0, 48.0, 15.0), body_col)
-		draw_rect(Rect2(kx - 24.0, gy - 26.0, 48.0, 4.0), Color(0.60, 0.42, 0.27))
-		draw_rect(Rect2(kx - 20.0, gy - 12.0, 5.0, 12.0), dark)
-		draw_rect(Rect2(kx - 12.0 + leg, gy - 12.0, 5.0, 12.0), dark)
-		draw_rect(Rect2(kx + 12.0 - leg, gy - 12.0, 5.0, 12.0), dark)
-		draw_rect(Rect2(kx + 16.0, gy - 12.0, 5.0, 12.0), dark)
-		draw_rect(Rect2(kx + facing * 17.0 - 5.0, gy - 42.0, 10.0, 18.0), body_col)
-		draw_rect(Rect2(kx + facing * 24.0 - 5.0, gy - 48.0, 12.0, 10.0), body_col)
-		draw_rect(Rect2(kx + facing * 22.0 - 4.0, gy - 52.0, 4.0, 6.0), dark)
-		draw_rect(Rect2(kx + facing * 16.0 - 4.0, gy - 44.0, 4.0, 12.0), dark)
-		draw_rect(Rect2(kx + facing * 29.0 - 2.0, gy - 45.0, 3.0, 3.0), Color(0.08, 0.06, 0.05))
-		draw_rect(Rect2(kx - 14.0, saddle_y, 28.0, 6.0), Color(0.58, 0.18, 0.20))
-		draw_rect(Rect2(kx - 14.0, saddle_y, 28.0, 2.0), Color(0.92, 0.76, 0.32))
+		# 꼬리 (흔들)
+		var tw2 := sin(anim_time * 5.0 + gallop) * 4.0
+		draw_colored_polygon(PackedVector2Array([Vector2(kx - facing * 26.0, hy - 24.0), Vector2(kx - facing * 40.0, hy - 32.0 + tw2 * 0.4), Vector2(kx - facing * 36.0, hy - 14.0 + tw2 * 0.6), Vector2(kx - facing * 24.0, hy - 14.0)]), dark)
+		draw_rect(Rect2(kx - 24.0, hy - 26.0, 48.0, 15.0), body_col)
+		draw_rect(Rect2(kx - 24.0, hy - 26.0, 48.0, 4.0), light)
+		draw_rect(Rect2(kx - 24.0, hy - 13.0, 48.0, 3.0), dark)
+		draw_rect(Rect2(kx - 20.0, hy - 12.0, 5.0, 12.0), dark)
+		draw_rect(Rect2(kx - 12.0 + leg, hy - 12.0, 5.0, 12.0), dark)
+		draw_rect(Rect2(kx + 12.0 - leg, hy - 12.0, 5.0, 12.0), dark)
+		draw_rect(Rect2(kx + 16.0, hy - 12.0, 5.0, 12.0), dark)
+		draw_rect(Rect2(kx - 12.0 + leg, hy - 2.0, 5.0, 2.0), Color(0.78, 0.76, 0.70))
+		draw_rect(Rect2(kx + 12.0 - leg, hy - 2.0, 5.0, 2.0), Color(0.78, 0.76, 0.70))
+		draw_rect(Rect2(kx + facing * 17.0 - 5.0, hy - 42.0, 10.0, 18.0), body_col)
+		draw_rect(Rect2(kx + facing * 17.0 - 5.0, hy - 42.0, 4.0, 18.0), light)
+		draw_rect(Rect2(kx + facing * 24.0 - 5.0, hy - 48.0, 13.0, 10.0), body_col)
+		draw_rect(Rect2(kx + facing * 24.0 - 5.0, hy - 48.0, 13.0, 3.0), light)
+		draw_rect(Rect2(kx + facing * 22.0 - 4.0, hy - 53.0, 4.0, 6.0), dark)
+		draw_rect(Rect2(kx + facing * 16.0 - 4.0, hy - 44.0, 4.0, 12.0), dark)
+		draw_rect(Rect2(kx + facing * 29.0 - 2.0, hy - 45.0, 3.0, 3.0), Color(0.08, 0.06, 0.05))
+		draw_rect(Rect2(kx + facing * 33.0 - 2.0, hy - 41.0, 4.0, 2.0), light)
+		# 갈기 (목 뒤 3가닥 흔들림)
+		for mi in range(3):
+			var mf := sin(anim_time * 7.0 + float(mi) * 0.8) * 2.0
+			draw_colored_polygon(PackedVector2Array([Vector2(kx + facing * (15.0 - float(mi) * 2.0), hy - 46.0 + float(mi) * 4.0), Vector2(kx + facing * (7.0 - float(mi) * 2.0), hy - 40.0 + float(mi) * 4.0 + mf), Vector2(kx + facing * 15.0, hy - 38.0 + float(mi) * 4.0)]), dark)
+		# 안장 + 문양 + 굴레
+		draw_rect(Rect2(kx - 14.0, saddle_y - bob * 0.2, 28.0, 6.0), Color(0.58, 0.18, 0.20))
+		draw_rect(Rect2(kx - 14.0, saddle_y - bob * 0.2, 28.0, 2.0), Color(0.94, 0.78, 0.34))
+		draw_rect(Rect2(kx - 5.0, saddle_y - bob * 0.2 + 2.0, 10.0, 4.0), Color(0.94, 0.78, 0.34))
+		draw_line(Vector2(kx + facing * 17.0, hy - 40.0), Vector2(kx + facing * 27.0, hy - 45.0), Color(0.18, 0.12, 0.08), 1.5)
 
 	# ---------------- Crown Prince (세자) riding pose ----------------
 	var body_y := gy - 30.0 - bob
-	# cape flowing behind, fluttering with motion
 	var flutter := sin(anim_time * (10.0 if moving else 2.4)) * (4.0 if moving else 1.5)
 	var cape_x0 := kx - facing * 8.0
+	# 망토 3겹 (겉·안·주름)
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(cape_x0, body_y - 26.0),
-		Vector2(cape_x0 - facing * (16.0 + flutter * 0.5), body_y - 10.0 + flutter),
-		Vector2(cape_x0 - facing * (12.0 + flutter), body_y + 12.0),
+		Vector2(cape_x0, body_y - 27.0),
+		Vector2(cape_x0 - facing * (18.0 + flutter * 0.5), body_y - 12.0 + flutter),
+		Vector2(cape_x0 - facing * (14.0 + flutter), body_y + 13.0),
 		Vector2(cape_x0, body_y + 2.0),
-	]), Color(0.06, 0.09, 0.22))
+	]), Color(0.07, 0.10, 0.24))
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(cape_x0, body_y - 22.0),
-		Vector2(cape_x0 - facing * (9.0 + flutter * 0.3), body_y - 8.0 + flutter * 0.6),
+		Vector2(cape_x0, body_y - 23.0),
+		Vector2(cape_x0 - facing * (10.0 + flutter * 0.3), body_y - 9.0 + flutter * 0.6),
 		Vector2(cape_x0 - facing * 7.0, body_y + 4.0),
 		Vector2(cape_x0, body_y - 2.0),
-	]), Color(0.11, 0.17, 0.36))
-	# far leg
+	]), Color(0.12, 0.18, 0.38))
+	draw_line(Vector2(cape_x0 - facing * 4.0, body_y - 22.0), Vector2(cape_x0 - facing * (11.0 + flutter * 0.4), body_y + 8.0), Color(0.20, 0.28, 0.54), 1.5)
+	# 먼 쪽 다리
 	draw_rect(Rect2(kx + facing * 6.0 - 3.0, body_y + 2.0, 6.0, 16.0), Color(0.09, 0.12, 0.24))
 	draw_rect(Rect2(kx + facing * 6.0 - 4.0, body_y + 16.0, 8.0, 5.0), Color(0.07, 0.07, 0.09))
-	# robe torso (indigo/azure 세자 도포)
-	draw_rect(Rect2(kx - 11.0, body_y - 26.0, 22.0, 28.0), Color(0.16, 0.28, 0.56))
-	draw_rect(Rect2(kx - 11.0, body_y - 26.0, 5.0, 28.0), Color(0.10, 0.18, 0.40))
-	draw_rect(Rect2(kx + 4.0, body_y - 24.0, 6.0, 20.0), Color(0.24, 0.38, 0.66))
-	# white collar (V)
-	draw_rect(Rect2(kx + facing * 3.0 - 2.0, body_y - 26.0, 5.0, 4.0), Color(0.94, 0.92, 0.84))
-	draw_rect(Rect2(kx + facing * 1.0 - 2.0, body_y - 23.0, 3.0, 5.0), Color(0.94, 0.92, 0.84))
-	# roundel (세자 보: gold ring + azure center)
-	draw_circle(Vector2(kx + facing * 2.0, body_y - 15.0), 4.0, Color(0.95, 0.80, 0.36))
-	draw_circle(Vector2(kx + facing * 2.0, body_y - 15.0), 2.2, Color(0.20, 0.40, 0.70))
-	# jade belt (옥대)
+	# 도포 몸통 (쪽빛) + 명암·주름
+	draw_rect(Rect2(kx - 11.0, body_y - 27.0, 22.0, 29.0), Color(0.16, 0.28, 0.56))
+	draw_rect(Rect2(kx - 11.0, body_y - 27.0, 5.0, 29.0), Color(0.10, 0.18, 0.40))
+	draw_rect(Rect2(kx + 4.0, body_y - 25.0, 6.0, 21.0), Color(0.24, 0.38, 0.66))
+	draw_line(Vector2(kx - facing * 2.0, body_y - 24.0), Vector2(kx - facing * 2.0, body_y + 1.0), Color(0.12, 0.20, 0.44), 1.5)
+	draw_line(Vector2(kx + facing * 5.0, body_y - 20.0), Vector2(kx + facing * 7.0, body_y + 1.0), Color(0.30, 0.44, 0.72), 1.0)
+	# 흰 동정깃 (V)
+	draw_rect(Rect2(kx + facing * 3.0 - 2.0, body_y - 27.0, 5.0, 4.0), Color(0.94, 0.92, 0.84))
+	draw_rect(Rect2(kx + facing * 1.0 - 2.0, body_y - 24.0, 3.0, 5.0), Color(0.94, 0.92, 0.84))
+	# 세자 보 (금테 + 쪽빛 둥근 흉배)
+	draw_circle(Vector2(kx + facing * 2.0, body_y - 15.0), 4.5, Color(0.95, 0.80, 0.36))
+	draw_circle(Vector2(kx + facing * 2.0, body_y - 15.0), 2.6, Color(0.20, 0.40, 0.70))
+	draw_circle(Vector2(kx + facing * 2.0, body_y - 15.0), 1.0, Color(0.98, 0.92, 0.60))
+	# 옥대 (옥 + 금고리)
 	draw_rect(Rect2(kx - 11.0, body_y - 3.0, 22.0, 3.0), Color(0.70, 0.86, 0.78))
 	draw_rect(Rect2(kx + facing * 4.0 - 2.0, body_y - 4.0, 4.0, 5.0), Color(0.95, 0.80, 0.36))
-	# near leg on mount flank + boot
+	draw_rect(Rect2(kx - facing * 7.0, body_y - 4.0, 3.0, 4.0), Color(0.56, 0.78, 0.68))
+	# 가까운 쪽 다리 + 부츠
 	draw_rect(Rect2(kx - facing * 2.0 - 4.0, body_y + 2.0, 8.0, 14.0), Color(0.13, 0.22, 0.46))
 	draw_rect(Rect2(kx - facing * 2.0 - 5.0, body_y + 14.0, 10.0, 5.0), Color(0.07, 0.07, 0.09))
-	# arm holding reins
-	draw_rect(Rect2(kx + facing * 8.0 - 3.0, body_y - 22.0, 10.0, 5.0), Color(0.18, 0.30, 0.58))
-	draw_rect(Rect2(kx + facing * 16.0 - 2.0, body_y - 21.0, 4.0, 4.0), Color(0.95, 0.82, 0.68))
-	draw_line(Vector2(kx + facing * 18.0, body_y - 19.0), Vector2(kx + facing * 28.0, gy - 44.0), Color(0.16, 0.12, 0.08), 1.5)
-	# head
-	draw_rect(Rect2(kx - 6.0, body_y - 37.0, 13.0, 11.0), Color(0.95, 0.82, 0.68))
-	draw_rect(Rect2(kx + facing * 4.0 - 3.0, body_y - 33.0, 3.0, 3.0), Color(0.10, 0.08, 0.08))
-	# ikseongwan (익선관): dark cap + two wings + gold pin
-	draw_rect(Rect2(kx - 7.0, body_y - 44.0, 15.0, 8.0), Color(0.10, 0.12, 0.22))
-	draw_rect(Rect2(kx - 7.0, body_y - 44.0, 15.0, 2.0), Color(0.20, 0.24, 0.38))
+	draw_rect(Rect2(kx - facing * 2.0 - 5.0, body_y + 14.0, 10.0, 2.0), Color(0.28, 0.28, 0.32))
+	# 고삐 잡은 팔
+	draw_rect(Rect2(kx + facing * 8.0 - 3.0, body_y - 23.0, 10.0, 5.0), Color(0.18, 0.30, 0.58))
+	draw_rect(Rect2(kx + facing * 16.0 - 2.0, body_y - 22.0, 4.0, 4.0), Color(0.95, 0.82, 0.68))
+	draw_line(Vector2(kx + facing * 18.0, body_y - 20.0), Vector2(kx + facing * 28.0, hy - 44.0), Color(0.16, 0.12, 0.08), 1.5)
+	# 머리
+	draw_rect(Rect2(kx - 6.0, body_y - 38.0, 13.0, 11.0), Color(0.95, 0.82, 0.68))
+	draw_rect(Rect2(kx - 6.0, body_y - 38.0, 4.0, 11.0), Color(0.80, 0.66, 0.54))
+	draw_rect(Rect2(kx + facing * 4.0 - 3.0, body_y - 34.0, 3.0, 3.0), Color(0.10, 0.08, 0.08))
+	draw_rect(Rect2(kx + facing * 5.0 - 4.0, body_y - 34.0, 5.0, 1.0), Color(0.16, 0.12, 0.10))
+	# 익선관: 검은 관 + 양쪽 날개 + 금관 + 비녀
+	draw_rect(Rect2(kx - 7.0, body_y - 45.0, 15.0, 8.0), Color(0.10, 0.12, 0.22))
+	draw_rect(Rect2(kx - 7.0, body_y - 45.0, 15.0, 2.0), Color(0.22, 0.26, 0.40))
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(kx - facing * 6.0, body_y - 40.0),
-		Vector2(kx - facing * 12.0, body_y - 50.0),
-		Vector2(kx - facing * 3.0, body_y - 42.0),
+		Vector2(kx - facing * 6.0, body_y - 41.0),
+		Vector2(kx - facing * 14.0, body_y - 52.0),
+		Vector2(kx - facing * 3.0, body_y - 43.0),
 	]), Color(0.16, 0.18, 0.30))
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(kx - facing * 1.0, body_y - 41.0),
-		Vector2(kx - facing * 8.0, body_y - 53.0),
-		Vector2(kx + facing * 1.0, body_y - 43.0),
+		Vector2(kx - facing * 1.0, body_y - 42.0),
+		Vector2(kx - facing * 9.0, body_y - 55.0),
+		Vector2(kx + facing * 1.0, body_y - 44.0),
 	]), Color(0.16, 0.18, 0.30))
-	draw_rect(Rect2(kx - 5.0, body_y - 42.0, 11.0, 2.0), Color(0.95, 0.80, 0.36))
-	# protection talisman aura
+	draw_rect(Rect2(kx - 5.0, body_y - 43.0, 11.0, 2.0), Color(0.95, 0.80, 0.36))
+	draw_rect(Rect2(kx - 8.0, body_y - 43.0, 2.0, 2.0), Color(0.98, 0.90, 0.56))
+	# 보호 부적 오라
 	if has_protection_talisman:
-		draw_circle(Vector2(kx, body_y - 16.0), 40.0, Color(0.45, 0.95, 0.80, 0.16))
-	# royal seal carried on the back
+		draw_circle(Vector2(kx, body_y - 16.0), 42.0, Color(0.45, 0.95, 0.80, 0.14 + 0.03 * sin(anim_time * 4.0)))
+		draw_arc(Vector2(kx, body_y - 16.0), 34.0, 0.0, TAU, 24, Color(0.60, 1.0, 0.86, 0.22), 1.5)
+	# 어보 (등 뒤 금빛 괘)
 	if has_royal_seal:
 		draw_rect(Rect2(kx - facing * 14.0 - 4.0, body_y - 20.0, 8.0, 10.0), Color(1.0, 0.92, 0.32))
-	# nameplate
-	_draw_nameplate(kx, body_y - 52.0, "주머니 가득" if is_pouch_full() else "세자", Color(1.0, 0.46, 0.42) if is_pouch_full() else Color(0.78, 0.90, 1.0))
-	# yeopjeon stack beside
+		draw_rect(Rect2(kx - facing * 14.0 - 2.0, body_y - 17.0, 4.0, 4.0), Color(0.86, 0.30, 0.24))
+	else:
+		draw_circle(Vector2(kx, body_y - 16.0), 30.0, Color(0.20, 0.10, 0.10, 0.18))
+	_draw_nameplate(kx, body_y - 56.0, "주머니 가득" if is_pouch_full() else "세자", Color(1.0, 0.46, 0.42) if is_pouch_full() else Color(0.78, 0.90, 1.0))
+	# 탈것 기력 바 (회복 지점에서 반짝)
+	var st_ratio := clampf(mount_stamina / maxf(1.0, mount_max_stamina), 0.0, 1.0)
+	draw_rect(Rect2(kx - 22.0, body_y - 70.0, 44.0, 5.0), Color(0.08, 0.08, 0.10, 0.78))
+	draw_rect(Rect2(kx - 22.0, body_y - 70.0, 44.0 * st_ratio, 5.0), Color(0.52, 0.92, 0.86) if _get_near_stamina_spot() != -1 else Color(0.58, 0.74, 0.94))
+	if _get_near_stamina_spot() != -1 and mount_stamina < mount_max_stamina:
+		draw_circle(Vector2(kx, body_y - 12.0), 36.0, Color(0.56, 1.0, 0.72, 0.10 + 0.04 * sin(anim_time * 8.0)))
+	# 엽전 더미
 	var stack_n := mini(6, int(ceil(float(king_coins) / 3.0)))
 	for si in range(stack_n):
-		_draw_yeopjeon(Vector2(kx - 24.0, body_y - 16.0 - float(si) * 6.0), 4.5)
+		_draw_yeopjeon(Vector2(kx - 26.0, body_y - 14.0 - float(si) * 6.0), 4.5)
 
 
 func _draw_hidden_shrine() -> void:
@@ -5770,6 +7597,22 @@ func _draw_landmarks() -> void:
 				_draw_nameplate(lx, gy - 112.0, str(lm["label"]) + ("(점등)" if opened else "(%d)" % int(lm["cost"])), Color(1.0, 0.92, 0.68) if opened else Color(0.92, 0.88, 0.76))
 				if not opened:
 					_draw_cost_pips(lx, gy - 142.0, int(lm["coins"]), int(lm["cost"]))
+			"treasure":
+				# 숨겨진 보물 상자
+				draw_rect(Rect2(lx - 30.0, gy - 8.0, 60.0, 8.0), Color(0.34, 0.26, 0.16))
+				draw_rect(Rect2(lx - 26.0, gy - 36.0, 52.0, 28.0), Color(0.52, 0.32, 0.16))
+				draw_rect(Rect2(lx - 26.0, gy - 36.0, 8.0, 28.0), Color(0.42, 0.25, 0.12))
+				draw_rect(Rect2(lx - 28.0, gy - 42.0, 56.0, 10.0), Color(0.40, 0.24, 0.12))
+				draw_rect(Rect2(lx - 28.0, gy - 22.0, 56.0, 4.0), Color(0.86, 0.68, 0.24))
+				draw_rect(Rect2(lx - 5.0, gy - 26.0, 10.0, 10.0), Color(0.98, 0.84, 0.30))
+				if opened:
+					draw_circle(Vector2(lx, gy - 44.0), 44.0, Color(1.0, 0.86, 0.40, 0.14 + 0.03 * sin(anim_time * 5.0)))
+					draw_rect(Rect2(lx - 28.0, gy - 58.0, 56.0, 8.0), Color(0.40, 0.24, 0.12))
+				else:
+					draw_circle(Vector2(lx + 24.0, gy - 48.0 + sin(anim_time * 2.6) * 4.0), 3.5, Color(1.0, 0.92, 0.56))
+				_draw_nameplate(lx, gy - 68.0, str(lm["label"]) + ("(완료)" if opened else "(%d)" % int(lm["cost"])), Color(1.0, 0.92, 0.60) if opened else Color(0.94, 0.88, 0.72))
+				if not opened:
+					_draw_cost_pips(lx, gy - 98.0, int(lm["coins"]), int(lm["cost"]))
 
 
 func _draw_mount_sites() -> void:
@@ -6167,3 +8010,486 @@ func _draw_rain() -> void:
 		var gt := fmod(anim_time * 3.0 + float(i) * 0.37, 1.0)
 		if gt < 0.35:
 			draw_arc(Vector2(gx, ground_y - 2.0), 3.0 + gt * 12.0, PI, TAU, 8, Color(0.82, 0.90, 0.98, (0.4 * inten) * (1.0 - gt / 0.35)), 1.5)
+
+
+# =========================================================
+# Sprint 14: 배경 디테일 · 분산 배치 · 변종 연출 · 픽셀 디자인 디테일
+# =========================================================
+func _draw_eve_crows(cam_x: float, night_mode: bool = false) -> void:
+	var n := int(balance.get_value("blood_moon", "eve_crow_count", 7))
+	if night_mode:
+		n = maxi(4, n)
+	for i in range(n):
+		var ang_t := anim_time * (0.20 + 0.025 * float(i)) + float(i) * 1.37
+		var cx := cam_x - 120.0 + sin(ang_t) * (320.0 + float((i * 53) % 140)) + float(i) * 26.0
+		var cy := 104.0 + cos(ang_t * 1.3) * 48.0 + float((i * 37) % 64)
+		var flap := sin(anim_time * 8.5 + float(i) * 1.1) * 5.5
+		var col := Color(0.06, 0.05, 0.07, 0.86) if not night_mode else Color(0.04, 0.03, 0.04, 0.78)
+		draw_line(Vector2(cx - 11.0, cy - flap), Vector2(cx, cy), col, 2.5)
+		draw_line(Vector2(cx, cy), Vector2(cx + 11.0, cy - flap), col, 2.5)
+		draw_rect(Rect2(cx - 2.0, cy - 1.0, 4.0, 3.0), col)
+		var beak_dir := 1.0 if cos(ang_t) >= 0.0 else -1.0
+		draw_rect(Rect2(cx + beak_dir * 3.0 - 1.0, cy, 2.0, 2.0), Color(0.30, 0.26, 0.20))
+
+
+func _draw_midground_layer(cam_x: float, mtn_near: Color, season_idx: int, winter: bool) -> void:
+	# 4층 중경: 나무·바위·초가·빈 들판이 월드 인덱스에 따라 변주된다 (타일 반복 방지)
+	var f := 0.82
+	var spacing := 210.0
+	var off := fmod(cam_x * f, spacing)
+	for i in range(-7, 8):
+		var sx := cam_x + float(i) * spacing - off
+		var idx := int(round((cam_x * f + float(i) * spacing - off) / spacing))
+		var hsh := absi(idx * 7919 + 17) % 100
+		var base: Color = mtn_near.darkened(0.10)
+		if season_idx == 2:
+			base = Color(0.28, 0.20, 0.14)
+		elif winter:
+			base = Color(0.34, 0.38, 0.42)
+		if hsh < 22:
+			var px := sx + float((hsh * 13) % 50) - 25.0
+			var th := 112.0 + float(hsh % 5) * 9.0
+			draw_rect(Rect2(px - 4.0, ground_y - 46.0, 8.0, 46.0), base.darkened(0.18))
+			draw_colored_polygon(PackedVector2Array([Vector2(px - 34.0, ground_y - 34.0), Vector2(px, ground_y - th), Vector2(px + 34.0, ground_y - 34.0)]), base)
+			draw_colored_polygon(PackedVector2Array([Vector2(px - 25.0, ground_y - 58.0), Vector2(px, ground_y - th - 16.0), Vector2(px + 25.0, ground_y - 58.0)]), base.lightened(0.07))
+			if winter:
+				draw_colored_polygon(PackedVector2Array([Vector2(px - 12.0, ground_y - th * 0.78), Vector2(px, ground_y - th), Vector2(px + 12.0, ground_y - th * 0.78)]), Color(0.94, 0.96, 0.98, 0.60))
+		elif hsh < 42:
+			var px2 := sx + float((hsh * 7) % 40) - 20.0
+			var th2 := 74.0 + float(hsh % 4) * 10.0
+			draw_rect(Rect2(px2 - 5.0, ground_y - 40.0, 10.0, 40.0), base.darkened(0.22))
+			draw_circle(Vector2(px2, ground_y - th2), 30.0, base)
+			draw_circle(Vector2(px2 - 20.0, ground_y - th2 + 12.0), 20.0, base.lightened(0.05))
+			draw_circle(Vector2(px2 + 22.0, ground_y - th2 + 14.0), 18.0, base.darkened(0.06))
+		elif hsh < 56:
+			var px3 := sx + float((hsh * 11) % 60) - 30.0
+			var rock := base.lerp(Color(0.34, 0.34, 0.36), 0.42)
+			draw_rect(Rect2(px3 - 26.0, ground_y - 16.0, 52.0, 16.0), rock)
+			draw_rect(Rect2(px3 - 14.0, ground_y - 24.0, 26.0, 10.0), rock.lightened(0.10))
+			draw_rect(Rect2(px3 - 26.0, ground_y - 16.0, 52.0, 3.0), rock.lightened(0.16))
+		elif hsh < 66:
+			var px4 := sx + float((hsh * 5) % 40) - 20.0
+			draw_rect(Rect2(px4 - 26.0, ground_y - 34.0, 52.0, 34.0), Color(0.24, 0.19, 0.15))
+			draw_colored_polygon(PackedVector2Array([Vector2(px4 - 38.0, ground_y - 34.0), Vector2(px4, ground_y - 58.0), Vector2(px4 + 38.0, ground_y - 34.0)]), Color(0.32, 0.25, 0.17))
+			draw_rect(Rect2(px4 - 18.0, ground_y - 26.0, 8.0, 10.0), Color(0.86, 0.68, 0.36, 0.55))
+			draw_rect(Rect2(px4 + 10.0, ground_y - 26.0, 8.0, 10.0), Color(0.86, 0.68, 0.36, 0.25))
+
+
+func _draw_ground_details(view_l: float, view_w: float, cam_x: float, grass_col: Color, soil_col: Color, deep_col: Color, season_idx: int, winter: bool) -> void:
+	# 지면 질감: 풀숲·꽃·돌·흙 점박이·오솔길 (타일 인덱스로 변주)
+	var start_ti := int(floor(view_l / 64.0)) - 1
+	var end_ti := int(ceil((view_l + view_w) / 64.0)) + 1
+	for ti in range(start_ti, end_ti + 1):
+		var hsh := absi(ti * 2654435 + season_idx * 977 + 31) % 100
+		var wx := float(ti) * 64.0 + float((hsh * 7) % 23)
+		var gy := ground_y
+		# 풀숲 튜움: 높이·굵기 변주
+		var th := 4.0 + float(hsh % 4)
+		draw_rect(Rect2(wx - 1.0, gy - th, 2.0, th), grass_col.darkened(0.18))
+		draw_rect(Rect2(wx + 4.0, gy - th + 1.0, 2.0, th - 1.0), grass_col.darkened(0.10))
+		if hsh % 7 == 0:
+			draw_rect(Rect2(wx + 9.0, gy - th + 2.0, 2.0, th - 2.0), grass_col.darkened(0.24))
+		# 꽃 (봄·여름) / 낙엽 (가을) / 눈덩이 (겨울)
+		if not winter and hsh % 9 == 1:
+			var fc := Color(0.96, 0.76, 0.84) if season_idx == 0 else Color(0.98, 0.94, 0.72)
+			if season_idx == 2:
+				fc = Color(0.84, 0.50, 0.22)
+			draw_rect(Rect2(wx + 16.0, gy - 5.0, 2.0, 2.0), fc)
+			draw_rect(Rect2(wx + 18.0, gy - 6.0, 2.0, 2.0), fc.lightened(0.14))
+			draw_rect(Rect2(wx + 17.0, gy - 3.0, 2.0, 2.0), Color(0.36, 0.52, 0.24))
+		# 돌·흙 점박이 (변주)
+		if hsh % 11 == 3:
+			var stone := Color(0.48, 0.48, 0.50) if not winter else Color(0.78, 0.82, 0.86)
+			draw_rect(Rect2(wx + 22.0, gy - 4.0, 8.0, 4.0), stone.darkened(0.16))
+			draw_rect(Rect2(wx + 23.0, gy - 5.0, 6.0, 2.0), stone.lightened(0.12))
+		if hsh % 13 == 5:
+			draw_rect(Rect2(wx + 30.0, gy + 22.0, 5.0, 3.0), soil_col.lightened(0.10))
+			draw_rect(Rect2(wx + 40.0, gy + 34.0, 4.0, 3.0), deep_col.lightened(0.12))
+		if hsh % 17 == 7:
+			draw_rect(Rect2(wx + 12.0, gy + 26.0, 7.0, 2.0), soil_col.darkened(0.08))
+	# 본진 근처 오솔길 (밟힌 흙길 + 디딤돌)
+	var tcx := float(town_center.get("x", 0.0))
+	if tcx > view_l - 400.0 and tcx < view_l + view_w + 400.0:
+		draw_rect(Rect2(tcx - 230.0, ground_y + 6.0, 460.0, 10.0), soil_col.lightened(0.06))
+		for k in range(-5, 6):
+			var stx := tcx + float(k) * 42.0
+			draw_rect(Rect2(stx - 8.0, ground_y + 8.0, 16.0, 3.0), Color(0.56, 0.50, 0.42, 0.55))
+	# 비 올 때 땅 웅덩이
+	if rain_intensity > 0.05:
+		for i in range(4):
+			var px := cam_x - 520.0 + float((i * 347) % 1040)
+			draw_rect(Rect2(px, ground_y + 14.0, 46.0, 4.0), Color(0.62, 0.78, 0.84, 0.16 * rain_intensity))
+			draw_rect(Rect2(px + 12.0, ground_y + 17.0, 26.0, 2.0), Color(0.86, 0.94, 0.98, 0.20 * rain_intensity))
+
+
+func _draw_god_rays(view_l: float, view_w: float, cam_x: float) -> void:
+	# 나뭇잎 사이로 쏟아지는 빛줄기
+	var a_phase := 0.05 if phase == Phase.DAY else (0.075 if phase == Phase.DUSK_WARNING else 0.065)
+	for i in range(5):
+		var bx := fmod(cam_x * 0.42 + float(i) * 420.0, 1820.0) + view_l - 260.0
+		var sway := sin(anim_time * 0.35 + float(i) * 1.3) * 24.0
+		var w := 44.0 + float((i * 29) % 46)
+		var col := Color(1.0, 0.90, 0.62, a_phase * (0.7 + 0.3 * sin(anim_time * 0.7 + float(i))))
+		if phase == Phase.DUSK_WARNING:
+			col = Color(1.0, 0.70, 0.42, a_phase)
+		elif phase == Phase.DAWN_SUMMARY:
+			col = Color(1.0, 0.82, 0.72, a_phase)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(bx, -220.0), Vector2(bx + w, -220.0),
+			Vector2(bx + w + 190.0 + sway, ground_y + 8.0), Vector2(bx + 130.0 + sway, ground_y + 8.0),
+		]), col)
+		draw_circle(Vector2(bx + w * 0.5, 40.0), w * 0.9, Color(1.0, 0.92, 0.68, a_phase * 0.5))
+
+
+func _draw_hunting_grounds_and_camps() -> void:
+	var gy := ground_y
+	for i in range(hunting_grounds.size()):
+		var hg: Dictionary = hunting_grounds[i]
+		var hx := float(hg["x"])
+		var hr := float(hg["radius"])
+		var cap := get_hunting_ground_capacity(i)
+		var max_cap := int(hg.get("max_wildlife", 2))
+		# 들판 풀밭·꽃 패치 (수용량이 줄면 마름)
+		var meadow_col := Color(0.40, 0.56, 0.30) if cap > 0 else Color(0.46, 0.42, 0.30)
+		for k in range(7):
+			var fx := hx + float(k - 3) * hr * 0.24 + float((k * 37) % 19) - 9.0
+			draw_rect(Rect2(fx - 14.0, gy - 3.0, 28.0, 4.0), meadow_col)
+			if cap > 0 and k % 2 == 0:
+				draw_rect(Rect2(fx, gy - 8.0, 2.0, 5.0), meadow_col.lightened(0.10))
+				draw_rect(Rect2(fx - 2.0, gy - 10.0, 5.0, 3.0), Color(0.96, 0.84, 0.52))
+		# 사냥터 팻말 (들판 가장자리)
+		var sign_x := hx - hr * 0.92
+		draw_rect(Rect2(sign_x - 2.0, gy - 44.0, 4.0, 44.0), Color(0.36, 0.26, 0.16))
+		draw_rect(Rect2(sign_x - 32.0, gy - 62.0, 64.0, 20.0), Color(0.56, 0.42, 0.24))
+		draw_rect(Rect2(sign_x - 32.0, gy - 62.0, 64.0, 3.0), Color(0.70, 0.52, 0.30))
+		_draw_nameplate(sign_x, gy - 70.0, "%s 사냥터" % str(hg.get("name", "들판")), Color(0.84, 1.0, 0.72))
+		# 수용량 표시 (작은 잎사귀 핍)
+		for k in range(max_cap):
+			var px := sign_x - 14.0 + float(k) * 14.0
+			var leaf_col := Color(0.60, 0.92, 0.42) if k < cap else Color(0.42, 0.36, 0.30)
+			draw_rect(Rect2(px - 4.0, gy - 86.0, 8.0, 5.0), leaf_col)
+			draw_rect(Rect2(px - 1.0, gy - 89.0, 2.0, 4.0), leaf_col.lightened(0.14))
+		# 방랑자 캠프
+		var cx := float(hg["camp_x"])
+		var displaced := is_camp_displaced(i)
+		if displaced:
+			draw_rect(Rect2(cx - 22.0, gy - 6.0, 12.0, 6.0), Color(0.40, 0.32, 0.22))
+			draw_rect(Rect2(cx + 6.0, gy - 8.0, 4.0, 8.0), Color(0.34, 0.28, 0.20))
+			draw_rect(Rect2(cx + 14.0, gy - 5.0, 10.0, 5.0), Color(0.36, 0.30, 0.22))
+			_draw_nameplate(cx, gy - 26.0, "캠프 자리(막힘)", Color(0.74, 0.68, 0.62))
+		else:
+			draw_rect(Rect2(cx - 22.0, gy - 30.0, 4.0, 30.0), Color(0.40, 0.28, 0.16))
+			draw_rect(Rect2(cx + 18.0, gy - 30.0, 4.0, 30.0), Color(0.40, 0.28, 0.16))
+			draw_colored_polygon(PackedVector2Array([Vector2(cx - 28.0, gy - 26.0), Vector2(cx, gy - 54.0), Vector2(cx + 28.0, gy - 26.0)]), Color(0.62, 0.52, 0.34))
+			draw_colored_polygon(PackedVector2Array([Vector2(cx - 20.0, gy - 27.0), Vector2(cx, gy - 50.0), Vector2(cx + 2.0, gy - 27.0)]), Color(0.30, 0.24, 0.16))
+			var fl := sin(anim_time * 9.0 + float(i)) * 2.0
+			draw_rect(Rect2(cx + 32.0, gy - 14.0, 12.0, 4.0), Color(0.36, 0.24, 0.14))
+			draw_colored_polygon(PackedVector2Array([Vector2(cx + 34.0, gy - 14.0), Vector2(cx + 40.0, gy - 26.0 - fl), Vector2(cx + 46.0, gy - 14.0)]), Color(1.0, 0.56, 0.18))
+			_draw_nameplate(cx, gy - 60.0, "방랑자 캠프", Color(0.96, 0.92, 0.80))
+
+
+func _draw_outposts() -> void:
+	var gy := ground_y
+	for op in outposts:
+		var ox := float(op["x"])
+		if bool(op.get("built", false)):
+			# 전초 망루: 통나무 발판 + 지붕 + 깃발 + 횃불
+			draw_rect(Rect2(ox - 20.0, gy - 6.0, 40.0, 6.0), Color(0.44, 0.36, 0.26))
+			draw_rect(Rect2(ox - 16.0, gy - 48.0, 6.0, 42.0), Color(0.46, 0.32, 0.18))
+			draw_rect(Rect2(ox + 10.0, gy - 48.0, 6.0, 42.0), Color(0.46, 0.32, 0.18))
+			draw_rect(Rect2(ox - 22.0, gy - 56.0, 44.0, 10.0), Color(0.54, 0.38, 0.20))
+			draw_rect(Rect2(ox - 22.0, gy - 56.0, 44.0, 3.0), Color(0.66, 0.48, 0.26))
+			for r in range(3):
+				var rx := ox - 18.0 + float(r) * 14.0
+				draw_line(Vector2(rx, gy - 48.0), Vector2(rx, gy - 10.0), Color(0.38, 0.26, 0.14), 2.0)
+			draw_rect(Rect2(ox - 28.0, gy - 72.0, 56.0, 8.0), Color(0.20, 0.24, 0.32))
+			draw_rect(Rect2(ox - 20.0, gy - 80.0, 40.0, 8.0), Color(0.24, 0.28, 0.36))
+			# 깃발 펄턱임
+			var fl2 := sin(anim_time * 5.5) * 3.0
+			draw_rect(Rect2(ox + 22.0, gy - 112.0, 3.0, 40.0), Color(0.34, 0.26, 0.16))
+			draw_colored_polygon(PackedVector2Array([Vector2(ox + 25.0, gy - 110.0), Vector2(ox + 47.0 + fl2, gy - 104.0), Vector2(ox + 25.0, gy - 96.0)]), Color(0.80, 0.26, 0.22))
+			draw_rect(Rect2(ox - 2.0, gy - 92.0, 4.0, 14.0), Color(0.30, 0.22, 0.14))
+			if phase == Phase.NIGHT or are_torches_lit():
+				draw_circle(Vector2(ox, gy - 84.0), 30.0, Color(1.0, 0.64, 0.26, 0.16 + 0.04 * sin(anim_time * 8.0)))
+				draw_rect(Rect2(ox - 3.0, gy - 86.0, 6.0, 6.0), Color(1.0, 0.86, 0.44))
+			_draw_nameplate(ox, gy - 100.0, "%s(전초)" % str(op["label"]), Color(1.0, 0.90, 0.70))
+		else:
+			draw_rect(Rect2(ox - 24.0, gy - 8.0, 48.0, 8.0), Color(0.42, 0.36, 0.28))
+			draw_rect(Rect2(ox - 2.0, gy - 46.0, 4.0, 38.0), Color(0.36, 0.26, 0.16))
+			draw_rect(Rect2(ox - 34.0, gy - 62.0, 68.0, 18.0), Color(0.54, 0.40, 0.24))
+			draw_rect(Rect2(ox - 34.0, gy - 62.0, 68.0, 3.0), Color(0.68, 0.50, 0.30))
+			_draw_nameplate(ox, gy - 70.0, "%s(%d)" % [str(op["label"]), int(op["cost"])], Color(0.94, 0.88, 0.74))
+			if bool(op.get("site_ready", false)):
+				# 자재만 준비된 공사 현장 — 목수 작업 대기/진행
+				for k in range(4):
+					draw_rect(Rect2(ox - 26.0 + float(k) * 15.0, gy - 30.0 - float((k * 7) % 12), 5.0, 28.0 + float((k * 7) % 12)), Color(0.56, 0.42, 0.22))
+				draw_line(Vector2(ox - 28.0, gy - 30.0), Vector2(ox + 28.0, gy - 52.0), Color(0.62, 0.48, 0.26), 2.5)
+				var prog := clampf(float(op.get("build_work", 0.0)) / maxf(0.1, float(balance.get_value("builder_work", "outpost_build_sec", 5.0))), 0.0, 1.0)
+				draw_rect(Rect2(ox - 24.0, gy - 40.0, 48.0, 5.0), Color(0.12, 0.10, 0.10, 0.8))
+				draw_rect(Rect2(ox - 24.0, gy - 40.0, 48.0 * prog, 5.0), Color(0.80, 0.70, 0.40))
+				_draw_nameplate(ox, gy - 106.0, "공사 중 %d%% · 목수 필요" % int(prog * 100.0), Color(1.0, 0.86, 0.56))
+			elif get_town_tier() < int(op.get("required_town_tier", 2)) or not is_sector_unlocked_at(ox):
+				_draw_nameplate(ox, gy - 94.0, "본진 %d단계" % int(op.get("required_town_tier", 2)), Color(0.94, 0.62, 0.56))
+			else:
+				_draw_cost_pips(ox, gy - 98.0, int(op.get("coins", 0)), int(op["cost"]))
+
+
+func _draw_companion_site() -> void:
+	if companion_site.is_empty():
+		return
+	var sx := float(companion_site["x"])
+	var gy := ground_y
+	# 바위굴
+	draw_circle(Vector2(sx - 16.0, gy - 12.0), 26.0, Color(0.38, 0.38, 0.40))
+	draw_circle(Vector2(sx + 18.0, gy - 10.0), 22.0, Color(0.34, 0.34, 0.36))
+	draw_circle(Vector2(sx, gy - 18.0), 24.0, Color(0.44, 0.44, 0.46))
+	draw_circle(Vector2(sx + 2.0, gy - 10.0), 12.0, Color(0.08, 0.07, 0.08))
+	# 굴 앞 삽살개 (발견 전엔 엿보는 모습)
+	var peek := 4.0 if not companion_discovered else 0.0
+	draw_rect(Rect2(sx - 8.0, gy - 12.0 + peek, 16.0, 12.0), Color(0.94, 0.88, 0.76))
+	draw_rect(Rect2(sx - 8.0, gy - 20.0 + peek, 16.0, 10.0), Color(0.94, 0.88, 0.76))
+	draw_rect(Rect2(sx - 10.0, gy - 24.0 + peek, 5.0, 8.0), Color(0.16, 0.14, 0.14))
+	draw_rect(Rect2(sx + 5.0, gy - 24.0 + peek, 5.0, 8.0), Color(0.16, 0.14, 0.14))
+	draw_rect(Rect2(sx - 4.0, gy - 17.0 + peek, 3.0, 3.0), Color(0.08, 0.07, 0.07))
+	draw_rect(Rect2(sx + 2.0, gy - 17.0 + peek, 3.0, 3.0), Color(0.08, 0.07, 0.07))
+	if has_sapsal:
+		draw_circle(Vector2(sx, gy - 20.0), 34.0, Color(1.0, 0.86, 0.48, 0.12 + 0.03 * sin(anim_time * 4.0)))
+	var lbl := str(companion_site["label"])
+	if has_sapsal:
+		lbl += " (동반자)"
+	elif companion_discovered:
+		lbl += " (%d/%d)" % [int(companion_site.get("coins", 0)), int(companion_site["cost"])]
+	_draw_nameplate(sx, gy - 36.0, lbl, Color(1.0, 0.94, 0.70) if has_sapsal else Color(0.94, 0.90, 0.78))
+	if companion_discovered and not has_sapsal:
+		_draw_cost_pips(sx, gy - 66.0, int(companion_site.get("coins", 0)), int(companion_site["cost"]))
+
+
+func _draw_sapsal_companion() -> void:
+	if not has_sapsal:
+		return
+	var dx := king_x - king_facing * 44.0
+	var gy := ground_y
+	var hop := absf(sin(anim_time * 6.0)) * 2.5 if king_moving else sin(anim_time * 2.0) * 0.8
+	var y := gy - hop
+	# 삽살개: 크림빛 몸·검은 더룡·말린 꼬리·빩간 목걸이
+	draw_rect(Rect2(dx - 11.0, y - 14.0, 22.0, 10.0), Color(0.95, 0.90, 0.78))
+	draw_rect(Rect2(dx - 11.0, y - 14.0, 22.0, 3.0), Color(1.0, 0.97, 0.88))
+	draw_rect(Rect2(dx - 8.0, y - 4.0, 4.0, 5.0), Color(0.34, 0.28, 0.22))
+	draw_rect(Rect2(dx + 4.0, y - 4.0, 4.0, 5.0), Color(0.34, 0.28, 0.22))
+	var fdir := 1.0 if king_facing >= 0.0 else -1.0
+	draw_rect(Rect2(dx + fdir * 9.0 - 4.0, y - 22.0, 12.0, 12.0), Color(0.95, 0.90, 0.78))
+	draw_rect(Rect2(dx + fdir * 9.0 - 4.0, y - 24.0, 4.0, 6.0), Color(0.14, 0.12, 0.12))
+	draw_rect(Rect2(dx + fdir * 9.0 + 2.0, y - 24.0, 4.0, 6.0), Color(0.14, 0.12, 0.12))
+	draw_rect(Rect2(dx + fdir * 12.0 - 2.0, y - 16.0, 3.0, 3.0), Color(0.06, 0.05, 0.05))
+	draw_rect(Rect2(dx + fdir * 17.0 - 2.0, y - 13.0, 4.0, 3.0), Color(0.10, 0.08, 0.08))
+	draw_rect(Rect2(dx - 6.0, y - 17.0, 12.0, 2.0), Color(0.82, 0.24, 0.20))
+	# 꼬리 (살랑)
+	var wag := sin(anim_time * 9.0) * 4.0
+	draw_rect(Rect2(dx - fdir * 13.0 - 2.0, y - 20.0 + wag * 0.3, 4.0, 8.0), Color(0.95, 0.90, 0.78))
+	draw_rect(Rect2(dx - fdir * 16.0 - 2.0, y - 24.0 + wag * 0.5, 4.0, 5.0), Color(0.86, 0.80, 0.68))
+	_draw_nameplate(dx, y - 28.0, "삽살개", Color(1.0, 0.94, 0.76))
+	# 방향 경고 말풍선
+	var warn_txt := ""
+	if phase == Phase.DAY or phase == Phase.DUSK_WARNING:
+		var plan: Array = get_tonight_wave_plan()
+		var l_c := 0
+		var r_c := 0
+		for e in plan:
+			if int(e.get("side", 1)) < 0: l_c += 1
+			else: r_c += 1
+		if l_c + r_c > 0:
+			if l_c > r_c + 1: warn_txt = "◀ 멍!"
+			elif r_c > l_c + 1: warn_txt = "멍! ▶"
+			else: warn_txt = "◀ 멍 ▶"
+	elif phase == Phase.NIGHT:
+		var near_e := _find_closest_dokkaebi(king_x, 900.0, true)
+		if near_e != -1:
+			warn_txt = "◀ 멍!" if float(dokkaebis[near_e]["x"]) < king_x else "멍! ▶"
+	if warn_txt != "":
+		var bw := 74.0
+		draw_rect(Rect2(dx - bw * 0.5, y - 54.0, bw, 20.0), Color(0.10, 0.08, 0.12, 0.85))
+		draw_rect(Rect2(dx - bw * 0.5, y - 54.0, bw, 20.0), Color(1.0, 0.86, 0.46, 0.9), false, 1.5)
+		draw_string(KOREAN_FONT, Vector2(dx - 27.0, y - 40.0), warn_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.94, 0.72))
+
+
+func _draw_retreat_guide() -> void:
+	if retreat_warning_timer <= 0.0:
+		return
+	var gy := ground_y
+	var pulse := 0.55 + 0.45 * sin(anim_time * 7.0)
+	for w in walls:
+		var wx := float(w["x"])
+		if bool(w.get("collapsed", false)):
+			# 무너진 성벽 잔해 + 후퇴선 화살표
+			var side := signf(wx)
+			for k in range(4):
+				var rx := wx + float(k - 2) * 12.0
+				draw_rect(Rect2(rx - 5.0, gy - 10.0 - float((k * 7) % 8), 10.0, 6.0), Color(0.42, 0.40, 0.38))
+			var ax := wx - side * 70.0
+			draw_line(Vector2(wx - side * 20.0, gy - 46.0), Vector2(ax, gy - 46.0), Color(1.0, 0.42, 0.30, 0.55 + 0.35 * pulse), 4.0)
+			var tip_x := ax
+			draw_colored_polygon(PackedVector2Array([Vector2(tip_x, gy - 46.0), Vector2(tip_x + side * 16.0, gy - 54.0), Vector2(tip_x + side * 16.0, gy - 38.0)]), Color(1.0, 0.46, 0.32, 0.85))
+			_draw_nameplate(wx - side * 40.0, gy - 66.0, "후퇴선 → 본진", Color(1.0, 0.62, 0.50))
+			# 긴급 복구 진행 바
+			var need := float(balance.get_value("wall_defense", "emergency_rebuild_sec", 3.0))
+			var prog := clampf(float(w.get("emergency_work", 0.0)) / maxf(0.1, need), 0.0, 1.0)
+			if prog > 0.0:
+				draw_rect(Rect2(wx - 24.0, gy - 30.0, 48.0, 5.0), Color(0.12, 0.10, 0.10, 0.8))
+				draw_rect(Rect2(wx - 24.0, gy - 30.0, 48.0 * prog, 5.0), Color(0.62, 0.86, 0.54))
+				_draw_nameplate(wx, gy - 38.0, "목수 긴급 수리 %d%%" % int(prog * 100.0), Color(0.80, 1.0, 0.72))
+
+
+func _draw_ambient_life(season_idx: int, winter: bool, eve: bool, cam_x: float) -> void:
+	if not bool(balance.get_value("background", "ambient_birds", true)):
+		return
+	# 하늘을 지나가는 새 떼 (낮)
+	if phase == Phase.DAY and not winter:
+		var n_birds := 3 if not eve else 1
+		for i in range(n_birds):
+			var bx := cam_x - 700.0 + fmod(anim_time * (22.0 + float(i) * 6.0) + float(i) * 430.0, 1540.0)
+			var by := 120.0 + float(i) * 34.0 + sin(anim_time * 1.3 + float(i)) * 12.0
+			var flap := sin(anim_time * 9.0 + float(i) * 1.7) * 4.0
+			draw_line(Vector2(bx - 8.0, by - flap), Vector2(bx, by), Color(0.20, 0.22, 0.26, 0.75), 2.0)
+			draw_line(Vector2(bx, by), Vector2(bx + 8.0, by - flap), Color(0.20, 0.22, 0.26, 0.75), 2.0)
+	# 나비·들풀 벌레 (봄·여름·가을)
+	if not bool(balance.get_value("background", "ambient_butterflies", true)) or winter or phase == Phase.NIGHT:
+		return
+	for i in range(8):
+		var bfx := cam_x - 640.0 + float((i * 211) % 1280) + sin(anim_time * 0.8 + float(i) * 1.1) * 36.0
+		var bfy := ground_y - 24.0 - float((i * 37) % 46) + sin(anim_time * 2.4 + float(i)) * 8.0
+		var wing := absf(sin(anim_time * 12.0 + float(i) * 1.3)) * 4.0 + 1.5
+		var col := Color(0.98, 0.80, 0.86) if season_idx == 0 else (Color(0.98, 0.96, 0.76) if season_idx == 1 else Color(0.90, 0.62, 0.30))
+		draw_rect(Rect2(bfx - wing, bfy - 2.0, wing, 4.0), Color(col.r, col.g, col.b, 0.82))
+		draw_rect(Rect2(bfx + 1.0, bfy - 2.0, wing, 4.0), Color(col.r, col.g, col.b, 0.72))
+		draw_rect(Rect2(bfx - 1.0, bfy - 2.0, 2.0, 4.0), Color(0.24, 0.20, 0.16, 0.85))
+
+
+func _draw_fish_jumps() -> void:
+	if fish_jumps.is_empty():
+		return
+	for fj in fish_jumps:
+		var prog := clampf(float(fj["age"]) / maxf(0.05, float(fj["life"])), 0.0, 1.0)
+		var dir := float(fj.get("dir", 1.0))
+		var fx := float(fj["x"]) + dir * prog * 28.0
+		var fy := water_y - 4.0 - sin(prog * PI) * 26.0
+		if prog < 0.82:
+			var face := 1.0 if dir >= 0.0 else -1.0
+			draw_rect(Rect2(fx - 7.0, fy - 2.0, 14.0, 4.0), Color(0.76, 0.84, 0.86))
+			draw_rect(Rect2(fx - 2.0, fy - 3.0, 6.0, 2.0), Color(0.92, 0.96, 0.98))
+			draw_rect(Rect2(fx + face * 7.0 - 2.0, fy - 3.0, 4.0, 5.0), Color(0.62, 0.72, 0.76))
+			draw_rect(Rect2(fx + face * 5.0 - 1.0, fy - 1.0, 2.0, 2.0), Color(0.10, 0.12, 0.14))
+		# 물보라 방울
+		for k in range(4):
+			var t0 := maxf(0.0, prog - 0.08 - float(k) * 0.05)
+			var sx := float(fj["x"]) + dir * t0 * 28.0 + float(k - 2) * 5.0
+			var sy := water_y - 2.0 - sin(t0 * PI) * (10.0 + float(k) * 4.0)
+			draw_rect(Rect2(sx, sy, 2.0, 2.0), Color(0.86, 0.96, 0.98, 0.75))
+		if prog > 0.82:
+			var rr := 8.0 + (prog - 0.82) / 0.18 * 18.0
+			draw_arc(Vector2(float(fj["x"]), water_y + 6.0), rr, 0.0, TAU, 16, Color(0.86, 0.96, 1.0, 0.55 * (1.0 - (prog - 0.82) / 0.18)), 2.0)
+
+
+func _draw_forests() -> void:
+	var gy := ground_y
+	for f in forests:
+		var fx := float(f["x"])
+		var rad := float(f["radius"])
+		var trees_left := int(f.get("trees_left", 0))
+		var total := maxi(1, int(f.get("trees", 6)))
+		var gone := bool(f.get("gone", false))
+		if not gone:
+			draw_rect(Rect2(fx - rad * 0.9, gy - 2.0, rad * 1.8, 4.0), Color(0.16, 0.24, 0.16, 0.55))
+		var offsets := [-0.74, -0.44, -0.14, 0.18, 0.48, 0.78]
+		for ti in range(total):
+			var tx := fx + float(offsets[ti % offsets.size()]) * rad + float((ti * 17) % 21 - 10)
+			var skip := false
+			for s in shops:
+				if absf(float(s["x"]) - tx) < 34.0:
+					skip = true
+			if absf(float(peddler["x"]) - tx) < 34.0 or absf(float(dice_board["x"]) - tx) < 34.0:
+				skip = true
+			if absf(float(farm_plots[1]["x"]) - tx) < 34.0 or absf(float(fire_carts[1]["x"]) - tx) < 34.0:
+				skip = true
+			if absf(float(hidden_tree["x"]) - tx) < 46.0:
+				skip = true
+			if skip:
+				tx += 46.0
+			if ti < trees_left:
+				var th := 84.0 + float((ti * 13) % 26)
+				draw_rect(Rect2(tx - 4.0, gy - 34.0, 8.0, 34.0), Color(0.34, 0.24, 0.14))
+				draw_rect(Rect2(tx - 4.0, gy - 34.0, 3.0, 34.0), Color(0.24, 0.16, 0.09))
+				draw_colored_polygon(PackedVector2Array([Vector2(tx - 30.0, gy - 28.0), Vector2(tx, gy - th), Vector2(tx + 30.0, gy - 28.0)]), Color(0.18, 0.42, 0.24))
+				draw_colored_polygon(PackedVector2Array([Vector2(tx - 23.0, gy - 46.0), Vector2(tx, gy - th - 12.0), Vector2(tx + 23.0, gy - 46.0)]), Color(0.22, 0.50, 0.28))
+				draw_colored_polygon(PackedVector2Array([Vector2(tx - 15.0, gy - 62.0), Vector2(tx, gy - th - 22.0), Vector2(tx + 15.0, gy - 62.0)]), Color(0.28, 0.58, 0.32))
+				draw_rect(Rect2(tx - 8.0, gy - 36.0, 16.0, 3.0), Color(0.30, 0.20, 0.12))
+			else:
+				draw_rect(Rect2(tx - 7.0, gy - 8.0, 14.0, 8.0), Color(0.42, 0.32, 0.20))
+				draw_rect(Rect2(tx - 7.0, gy - 9.0, 14.0, 3.0), Color(0.74, 0.62, 0.42))
+				draw_circle(Vector2(tx, gy - 8.0), 3.0, Color(0.56, 0.44, 0.28))
+		var sx := float(f.get("sign_x", fx))
+		draw_rect(Rect2(sx - 2.0, gy - 48.0, 4.0, 48.0), Color(0.36, 0.26, 0.16))
+		draw_rect(Rect2(sx - 32.0, gy - 66.0, 64.0, 20.0), Color(0.56, 0.42, 0.24))
+		draw_rect(Rect2(sx - 32.0, gy - 66.0, 64.0, 3.0), Color(0.70, 0.52, 0.30))
+		var lbl := "%s · 소나무 %d/%d" % [str(f["label"]).substr(0, 4), trees_left, total]
+		if gone:
+			lbl = "%s · 사라짐" % str(f["label"]).substr(0, 4)
+		_draw_nameplate(sx, gy - 74.0, lbl, Color(0.80, 1.0, 0.74) if not gone else Color(0.70, 0.66, 0.62))
+		if not gone:
+			for k in range(total):
+				var px := sx - float(total - 1) * 6.0 + float(k) * 12.0
+				draw_rect(Rect2(px - 3.0, gy - 90.0, 6.0, 5.0), Color(0.36, 0.72, 0.36) if k < trees_left else Color(0.36, 0.30, 0.24))
+			if int(f.get("cut_orders", 0)) > 0:
+				var bw := 40.0
+				var cut_t := float(balance.get_value("builder_work", "cut_time_per_tree", 2.0))
+				var prog := clampf(float(f.get("cut_work", 0.0)) / maxf(0.1, cut_t), 0.0, 1.0)
+				draw_rect(Rect2(sx - bw * 0.5, gy - 104.0, bw, 5.0), Color(0.10, 0.08, 0.08, 0.8))
+				draw_rect(Rect2(sx - bw * 0.5, gy - 104.0, bw * prog, 5.0), Color(0.86, 0.64, 0.32))
+				_draw_nameplate(sx, gy - 116.0, "벌목 대기 %d · 목수 작업" % int(f["cut_orders"]), Color(1.0, 0.86, 0.58))
+		if not gone and trees_left > 0:
+			var buf_w := rad * 1.5
+			draw_rect(Rect2(fx - buf_w * 0.5, gy + 4.0, buf_w, 2.0), Color(0.56, 0.86, 0.52, 0.30 + 0.08 * sin(anim_time * 2.0)))
+
+
+func _draw_stamina_spots() -> void:
+	var gy := ground_y
+	for i in range(stamina_spots.size()):
+		var sp: Dictionary = stamina_spots[i]
+		var sx := float(sp["x"])
+		var rad := float(sp.get("radius", 90.0))
+		var near := absf(king_x - sx) <= rad
+		draw_rect(Rect2(sx - rad * 0.8, gy - 3.0, rad * 1.6, 4.0), Color(0.30, 0.56, 0.40) if near else Color(0.30, 0.48, 0.34))
+		for k in range(5):
+			var gx := sx - rad * 0.6 + float(k) * rad * 0.3
+			draw_rect(Rect2(gx - 1.0, gy - 8.0 - float((k * 5) % 5), 2.0, 8.0), Color(0.46, 0.80, 0.48))
+			if str(sp["label"]) == "약수터":
+				draw_circle(Vector2(gx, gy - 4.0), 6.0, Color(0.30, 0.70, 0.86, 0.55))
+		var pulse := 0.5 + 0.5 * sin(anim_time * 3.0 + float(i))
+		draw_circle(Vector2(sx, gy - 18.0), 26.0 + pulse * 6.0, Color(0.46, 0.96, 0.72, 0.10 + 0.05 * pulse))
+		for k in range(4):
+			var t := fmod(anim_time * 0.9 + float(k) * 0.25 + float(i) * 0.2, 1.0)
+			draw_rect(Rect2(sx - 16.0 + float(k) * 9.0, gy - 14.0 - t * 34.0, 2.0, 2.0), Color(0.72, 1.0, 0.80, (1.0 - t) * 0.85))
+		_draw_nameplate(sx, gy - 46.0, "기력 회복 · %s" % str(sp["label"]), Color(0.72, 1.0, 0.84) if near else Color(0.78, 0.92, 0.84))
+		if near and mount_stamina < mount_max_stamina:
+			_draw_nameplate(sx, gy - 66.0, "+%.0f 기력/초" % float(balance.get_value("stamina", "spot_regen_per_sec", 30.0)), Color(0.86, 1.0, 0.76))
+
+
+func _draw_dusk_return_indicator() -> void:
+	if phase != Phase.DUSK_WARNING:
+		return
+	var info := get_dusk_return_info()
+	var tx := float(info["x"])
+	var dir := -1.0 if tx < king_x else 1.0
+	var pulse := 0.6 + 0.4 * sin(anim_time * 7.0)
+	var ax := king_x + dir * 76.0
+	var ay := ground_y - 96.0
+	for k in range(3):
+		var off := float(k) * 14.0
+		var a := (0.35 + 0.45 * pulse) * (1.0 - float(k) * 0.22)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(ax + dir * off, ay - 10.0), Vector2(ax + dir * (off + 14.0), ay), Vector2(ax + dir * off, ay + 10.0),
+		]), Color(1.0, 0.86, 0.44, a))
+	_draw_nameplate(king_x, ground_y - 122.0, "귀환 %s %dpx" % [str(info["label"]), int(info["dist"])], Color(1.0, 0.88, 0.52))
+	var cam_ref := cam.position.x if cam != null else king_x
+	if absf(tx - cam_ref) < 900.0:
+		draw_arc(Vector2(tx, ground_y - 20.0), 30.0 + pulse * 6.0, 0.0, TAU, 18, Color(1.0, 0.86, 0.44, 0.45 + 0.3 * pulse), 2.5)
+		draw_colored_polygon(PackedVector2Array([Vector2(tx, ground_y - 72.0), Vector2(tx - 9.0, ground_y - 88.0), Vector2(tx + 9.0, ground_y - 88.0)]), Color(1.0, 0.86, 0.44, 0.7 + 0.25 * pulse))

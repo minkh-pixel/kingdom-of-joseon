@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""킹덤오브조선 경제/밸런스 시뮬레이션 (Sprint 9~12 최종 수치 기준).
+"""킹덤오브조선 Sprint 14 밸런스 시뮬레이션.
 
-모델 요약 (실제 게임 코드의 공식과 동일한 결정론적 기대값 모델):
-- 낮 구간 길이 D=120초 (해질녘 경고 포함, cycle.day_duration_sec).
-- 사냥: get_wildlife_respawn_interval() 초마다 야생동물 1마리 리스폰(최대 4마리 유지),
-  토끼(1엽전)/사슴(3엽전) 번갈아 → 평균 2엽전/마리, 처치 효율 0.9.
-  * 3일차 이후: 간격 +4초/일 (상한 30초)
-  * 겨울(13~16일차, 이후 4일 주기): 간격 x1.5, 획득 엽전 x0.5 (소수 버림: 토끼 0, 사슴 1)
-- 농사: 농민 1명당 120 / get_farm_interval() 엽전.
-  * 3일차 이후: 간격 +4초/일 (상한 36초), 겨울: x2 (최대 72초)
-- 밤: 웨이브 = min(20, 2 + 2*(일-1)); 붉은 달(5일 간격, 5·10·15...) = ceil(x1.5);
-  붉은 달 다음날은 휴식일(군량 면제, 웨이브 -2). 처치율 0.85, 처치당 1엽전. 붉은 달 다음날 +3엽전.
-- 군량(녹봉): 3일차부터 매일 시작 시 지급. 가중치(vagrant 0, peasant/archer/builder/farmer/fire_master 1,
-  officer/general 2) x min(2.0, 1 + 0.15*(일-3)), 올림. 주머니 → 금고 순서로 차감.
-- 구매 계획: 일반적인 적극 플레이(매일 우선순위대로 구매) 가정.
+실제 게임 코드(scripts/main.gd)와 같은 수치/공식을 data/balance.json 에서 읽어,
+무방비 / 기본 방어 / 강화 방어 3개 시나리오의 1~10일차를 결정론적으로 모사한다.
+
+모델 요약:
+- 낮: 사냥터(수용량·들판 망루 효율) + 농사 + 밤 처치 보상(+1엽전/마리)
+- 구매: 시나리오별 일차 구매 계획 (부족하면 이월, 하한 0)
+- 밤(90초, 0.5초 틱):
+  * 편성: base_by_day[d] x 지역 배율 x 웨이브 위협 배수(귀문+영토) x 붉은 달(1.5) - 휴식일(-2)
+  * 변종 보장: 3일차+ 날도깨비, 4일차+ 거대 도깨비/어보도둑, 붉은 달 추가
+  * 3일차+ 양쪽 동시 압박(한 틱에 좌우 1마리), 스폰 간격 일차별 단축
+  * 방어: 활잡이(지상만) · 궁장 · 망루(Lv.2만 비행 격추 2.2x) · 화차/신기전(AoE, 불 1.75x vs brute,
+    경직) · 화포장 · 전초기지 · 목수 수리/긴급 복구
+  * 변종: 날도깨비=성벽 무시·도구 탈취(활잡이 1명 방랑자 강등), 거대 도깨비=바위(성벽 12)·잡귀 2 소환,
+    어보도둑=성벽 무시·세자 추격·0.9초 경고 후 어보 탈취(즉사 아님)
+  * 단계적 손실: 피격 시 엽전 2닢 흩어짐 → 0엽전에서 어보 떨어짐 → 어보 없는 상태 피격 시 패배
+- 뇌물(엽전 던지기)·탈것 특수능력·수동 회피는 시나리오에 포함하지 않은 보수적 값이다.
 """
 import json, math, os
 
@@ -22,44 +25,46 @@ with open(os.path.join(HERE, "..", "data", "balance.json"), encoding="utf-8") as
     B = json.load(f)
 
 DAY_SEC = B["cycle"]["day_duration_sec"]
-WINTER = B["season"]["winter"]
+NIGHT_SEC = B["cycle"]["night_duration_sec"]
+WS = B["wave_scaling"]
+DK = B["dokkaebi"]
+VAR = DK["variants"]
+BM = B["blood_moon"]
 ECO = B["economy"]
+WINTER = B["season"]["winter"]
+TOW = B["towers"]
+FC = B["fire_cart"]
+SHRINE = B["hidden_shrine"]
+BF = B["wall_defense"]
+LAYOUT = B["layout"]
+COSTS = B["costs"]
 
-# 일별 병력 구성 (가중치 합 계산용): archers, builders, farmers, peasants, vagrants, officers, fire_master
-COMP = {
-    1: dict(archer=2, builder=1, farmer=0, peasant=1, vagrant=2, officer=0, fire_master=0),
-    2: dict(archer=3, builder=1, farmer=1, peasant=1, vagrant=1, officer=0, fire_master=0),
-    3: dict(archer=3, builder=1, farmer=1, peasant=2, vagrant=1, officer=1, fire_master=0),
-    4: dict(archer=4, builder=1, farmer=2, peasant=1, vagrant=0, officer=1, fire_master=0),
-    5: dict(archer=4, builder=1, farmer=2, peasant=1, vagrant=0, officer=1, fire_master=1),
-    6: dict(archer=4, builder=1, farmer=2, peasant=1, vagrant=0, officer=1, fire_master=1),
-}
-for d in range(7, 21):
-    COMP[d] = dict(archer=5, builder=1, farmer=2, peasant=1, vagrant=0, officer=1, fire_master=1)
+WALL_X = {abs(float(w["x"])): w for w in LAYOUT["walls"]}
+LEFT_WALL_X = float(LAYOUT["walls"][0]["x"])
+RIGHT_WALL_X = float(LAYOUT["walls"][1]["x"])
+TOWER_SITES = LAYOUT["tower_sites"]
+FARM_X = [float(f["x"]) for f in LAYOUT["farm_plots"]]
+FC_SITES = LAYOUT["fire_cart_sites"]
+OUTPOSTS = B["outposts"]
+HUNTING = B["hunting_grounds"]
+TOWER_BONUS = TOW["field_bonus"]
+FORESTS = B.get("forests", [])
+STAM = B.get("stamina", {})
+BW = B.get("builder_work", {})
+DKK_WALL_PER_DAY = DK.get("wall_damage_per_day", 0.0)
 
-# 구매 계획 (신규 밸런스): 일별 지출 목록
-PURCHASES_NEW = {
-    1: [("wall_L1", 1), ("wall_R1", 1), ("tower_L1", 3), ("bow", 2), ("recruit", 1)],
-    2: [("farm_L", 3), ("wall_L2", 3), ("wall_R2", 3), ("bow", 2), ("recruit", 1)],
-    3: [("town2", 8), ("firecart_L", 6), ("tower_L2", 4)],
-    4: [("firecart_R", 6), ("wall_L3", 8), ("wall_R3", 8)],
-    5: [("town3", 16)],
-    6: [("haetae", 4)],
-    7: [("pouch1", 6), ("fire_master", 8)],
-    8: [("pouch2", 10)],
-    9: [("shrine", 5)],
-    10: [("cheongryong", 8)],
-    11: [("tower_R2", 4)],
-}
-# 구매 계획 (구 Sprint 8 밸런스에는 본진/화차/성황당/화포장/청룡/주머니 업그레이드 없음)
-PURCHASES_OLD = {
-    1: [("wall_L1", 1), ("wall_R1", 1), ("tower_L1", 3), ("bow", 2), ("recruit", 1)],
-    2: [("farm_L", 3), ("wall_L2", 3), ("wall_R2", 3), ("bow", 2), ("recruit", 1)],
-    3: [("tower_L2", 4), ("bow", 2), ("recruit", 1)],
-    4: [("wall_L3", 6), ("wall_L3", 6), ("tower_R1", 3)],
-    5: [("haetae", 4), ("bow", 2), ("recruit", 1)],
-    6: [("bow", 2), ("recruit", 1)],
-}
+def forest_slow_mult(x):
+    for f in FORESTS:
+        if abs(float(x) - float(f["x"])) <= float(f["radius"]):
+            return float(f.get("slow_mult", 0.6))
+    return 1.0
+
+
+def mt(cur, target, step):
+    d = target - cur
+    if abs(d) <= step:
+        return target
+    return cur + (step if d > 0 else -step)
 
 
 def season_name(day):
@@ -71,116 +76,863 @@ def is_winter(day):
     return season_name(day) == "겨울"
 
 
-def blood_moon(day):
-    bm = B["blood_moon"]
-    return day >= bm["first_day"] and (day - bm["first_day"]) % bm["every_days"] == 0
+def is_blood_moon(day):
+    return day >= BM["first_day"] and (day - BM["first_day"]) % BM["every_days"] == 0
 
 
-def rest_day(day):
-    bm = B["blood_moon"]
-    return day > bm["first_day"] and blood_moon(day - 1) and not blood_moon(day)
+def is_rest_day(day):
+    return day > 1 and is_blood_moon(day - 1)
 
 
-def old_rules_day(day, comp):
-    """Sprint 8 시점 밸런스: 3일차 이후 감쇠/군량/계절 페널티 없음, hp_per_day 0."""
-    hunt_respawn = 18.0
-    animals = DAY_SEC / hunt_respawn
-    hunt = animals * 2.0 * 0.9
-    farm = comp["farmer"] * (DAY_SEC / 20.0)
-    wave = min(20, 2 + 2 * (day - 1))
-    night = math.floor(wave * 0.85)
-    return hunt, farm, night, 0.0, 0
+def base_wave(day):
+    table = WS["base_by_day"]
+    return min(WS["base_cap"], table[min(day - 1, len(table) - 1)])
 
 
-def new_rules_day(day, comp):
+def spawn_interval(day):
+    cfg = WS["spawn_interval"]
+    v = cfg["base"]
+    if day >= cfg["from_day"]:
+        v -= (day - cfg["from_day"] + 1) * cfg["reduce_per_day"]
+    return max(cfg["min"], v)
+
+
+def build_scenario(defn):
+    """시나리오 건물/병력 상태를 만든다."""
+    return {
+        "walls": [0, 0],
+        "wall_hp": [0.0, 0.0],
+        "wall_max": [0.0, 0.0],
+        "collapsed": [False, False],
+        "towers": [0, 0, 0, 0],
+        "tower_disrupt": [0.0, 0.0, 0.0, 0.0],
+        "tower_cd": [0.0, 0.0, 0.0, 0.0],
+        "fire_carts": [0, 0],
+        "fire_cd": [0.0, 0.0],
+        "farms": [False, False],
+        "town_tier": 1,
+        "archers": 1,
+        "builders": 1,
+        "officers": 0,
+        "fire_master": False,
+        "fm_cd": 0.0,
+        "shrine": False,
+        "sapsal": False,
+        "outposts": [False, False],
+        "outpost_cd": [0.0, 0.0],
+        "pouch": 20,
+        "portals_destroyed": 0,
+    }
+
+
+def expansion_bonus(st):
+    cfg = WS["expansion"]
+    b = 0.0
+    b += sum(st["walls"]) * cfg["wall_tier"]
+    b += sum(st["towers"]) * cfg["tower_tier"]
+    b += sum(1 for f in st["farms"] if f) * cfg["farm_plot"]
+    b += sum(st["fire_carts"]) * cfg["fire_cart_tier"]
+    b += sum(1 for o in st["outposts"] if o) * cfg["outpost"]
+    b += max(0, st["town_tier"] - 1) * cfg["town_tier"]
+    return min(cfg["max_bonus"], b)
+
+
+def wave_scale(st):
+    return 1.0 + st["portals_destroyed"] * WS["portal_destroyed_bonus"] + expansion_bonus(st)
+
+
+def night_wave_count(day, st):
+    cnt = math.ceil(base_wave(day) * wave_scale(st))
+    if is_blood_moon(day):
+        cnt = math.ceil(cnt * BM["wave_mult"])
+    elif is_rest_day(day):
+        cnt = max(1, cnt - BM["rest_day_wave_reduction"])
+    return min(WS["scaled_cap"], cnt)
+
+
+def build_plan(day, st):
+    """게임의 _build_tonight_wave_plan 과 같은 보장 규칙(확률 가중 대신 결정론적 허용치)."""
+    cnt = night_wave_count(day, st)
+    counts = {"normal": cnt}
+    g = WS["guarantees"]
+    def need(target, n):
+        for donor in ("normal", "swift", "flyer"):
+            if donor == target:
+                continue
+            while n > 0 and counts.get(donor, 0) > 0:
+                counts[donor] -= 1
+                counts[target] = counts.get(target, 0) + 1
+                n -= 1
+    if day >= g["flyer_from_day"] and cnt >= g["flyer_min_wave"]:
+        n = g["flyer_min"] + (1 if is_blood_moon(day) else 0)
+        need("flyer", n - 0)
+    if day >= g["brute_from_day"] and cnt >= g["brute_min_wave"]:
+        n = g["brute_min"] + (g["blood_moon_brute_extra"] if is_blood_moon(day) else 0)
+        need("brute", n)
+    if day >= g["thief_from_day"] and cnt >= g["thief_min_wave"] and not is_rest_day(day):
+        n = g["thief_min"] + (g["blood_moon_thief_extra"] if is_blood_moon(day) else 0)
+        need("thief", n)
+    # 위험 변종을 뒤쪽에 배치 (게임과 동일한 정렬)
+    order = {"normal": 0, "swift": 1, "flyer": 2, "brute": 3, "thief": 4}
+    seq = []
+    for vid in sorted(counts.keys(), key=lambda k: order.get(k, 0)):
+        seq += [vid] * counts.get(vid, 0)
+    left, right = [], []
+    for i, vid in enumerate(seq):
+        (left if i % 2 == 0 else right).append(vid)
+    left.sort(key=lambda v: order.get(v, 0))
+    right.sort(key=lambda v: order.get(v, 0))
+    plan = []
+    for i in range(max(len(left), len(right))):
+        if i < len(left):
+            plan.append((-1, left[i]))
+        if i < len(right):
+            plan.append((1, right[i]))
+    return plan
+
+
+def hunting_capacity(st, idx):
+    hg = HUNTING[idx]
+    hx, hr = hg["x"], hg["radius"]
+    b = 0
+    for i, fx in enumerate(FARM_X):
+        if st["farms"][i] and abs(fx - hx) <= hr:
+            b += 1
+    for i, fx in enumerate(FC_SITES):
+        if st["fire_carts"][i] > 0 and abs(fx - hx) <= hr:
+            b += 1
+    for i, op in enumerate(OUTPOSTS):
+        if st["outposts"][i] and abs(op["x"] - hx) <= hr:
+            b += 1
+    return max(0, hg["max_wildlife"] - b * hg["building_capacity_cost"])
+
+
+def hunting_efficiency(st, idx):
+    hg = HUNTING[idx]
+    tiers = sum(st["towers"][i] for i, t in enumerate(TOWER_SITES)
+                if t["field"] and st["towers"][i] > 0 and abs(t["x"] - hg["x"]) <= hg["radius"])
+    return 1.0 + tiers * TOWER_BONUS["hunt_bonus_per_tier"]
+
+
+def day_income(day, st):
+    """낮 수입(사냥+농사) 기대값 — 게임 공식 준수."""
     w = is_winter(day)
-    respawn = min(ECO["wildlife_respawn_cap_sec"], ECO["wildlife_respawn_base_sec"] + max(0, day - 3) * ECO["wildlife_respawn_extra_sec_per_day_after_3"])
+    respawn = min(ECO["wildlife_respawn_cap_sec"],
+                  ECO["wildlife_respawn_base_sec"] + max(0, day - 3) * ECO["wildlife_respawn_extra_sec_per_day_after_3"])
     if w:
         respawn *= WINTER["wildlife_respawn_mult"]
-    animals = DAY_SEC / respawn
-    reward_rabbit = int(math.floor(1 * (WINTER["hunt_income_mult"] if w else 1.0)))
-    reward_deer = int(math.floor(3 * (WINTER["hunt_income_mult"] if w else 1.0)))
-    avg_reward = (reward_rabbit + reward_deer) / 2.0
-    hunt = animals * avg_reward * 0.9
-    farm_interval = min(ECO["farm_interval_cap_sec"], B["units"]["farmer_interval_sec"] + max(0, day - 3) * ECO["farm_interval_extra_sec_per_day_after_3"])
+    reward_r = math.floor(1 * (WINTER["hunt_income_mult"] if w else 1.0))
+    reward_d = math.floor(3 * (WINTER["hunt_income_mult"] if w else 1.0))
+    avg = (reward_r + reward_d) / 2.0
+    # 수용 가능한 사냥터만 (가장 효율 좋은 곳 기준)
+    caps = [(hunting_capacity(st, i), hunting_efficiency(st, i)) for i in range(len(HUNTING))]
+    caps = [c for c in caps if c[0] > 0]
+    if not caps:
+        hunt = 0.0
+    else:
+        cap_animals = sum(c[0] for c in caps)
+        eff = max(c[1] for c in caps)
+        # 수용 총량(최대 4마리 유지)과 게임 리스폰 간격 모델: 기존 4마리 유지 모델에 수용/4 비례 + 망루 효율
+        animals = (DAY_SEC / (respawn / eff)) * (cap_animals / 4.0)
+        hunt = animals * avg * 0.9
+    farm_interval = min(ECO["farm_interval_cap_sec"],
+                        B["units"]["farmer_interval_sec"] + max(0, day - 3) * ECO["farm_interval_extra_sec_per_day_after_3"])
     if w:
         farm_interval *= WINTER["farm_interval_mult"]
-    farm = comp["farmer"] * (DAY_SEC / farm_interval)
-    wave_cap = B["dokkaebi"]["wave_cap"]
-    wave = min(wave_cap, 2 + 2 * (day - 1))
-    if blood_moon(day):
-        wave = min(wave_cap, math.ceil(wave * B["blood_moon"]["wave_mult"]))
-    if rest_day(day):
-        wave = max(1, wave - B["blood_moon"]["rest_day_wave_reduction"])
-    night = math.floor(wave * 0.85)
-    bonus = B["blood_moon"]["next_day_bonus_coins"] if rest_day(day) else 0
-    # upkeep
-    weights = {"vagrant": 0, "peasant": 1, "archer": 1, "builder": 1, "farmer": 1, "officer": 2, "general": 2, "fire_master": 1}
-    total = sum(weights[k] * comp[k] for k in ("archer", "builder", "farmer", "peasant", "vagrant", "officer", "fire_master")) + weights["general"]
-    if day >= ECO["upkeep_start_day"]:
-        mult = min(ECO["upkeep_max_mult"], 1.0 + max(0, day - 3) * ECO["upkeep_growth_per_day_after_3"])
-        upkeep = math.ceil(total * mult)
-    else:
-        upkeep = 0
-    return hunt, farm, night, bonus, upkeep
+    n_farmers = sum(1 for f in st["farms"] if f)
+    farm = n_farmers * (DAY_SEC / farm_interval)
+    return hunt, farm
 
 
-def run(label, day_fn, purchases, days=14, spend_reserve=0):
-    pouch = 8
+def upkeep_for(day, st):
+    if day < ECO["upkeep_start_day"]:
+        return 0
+    weights = ECO["upkeep_weights"]
+    total = st["archers"] * weights["archer"] + st["builders"] * weights["builder"]
+    total += st["officers"] * weights["officer"] + (weights["fire_master"] if st["fire_master"] else 0)
+    total += weights["general"]
+    mult = min(ECO["upkeep_max_mult"], 1.0 + max(0, day - 3) * ECO["upkeep_growth_per_day_after_3"])
+    return math.ceil(total * mult)
+
+
+def apply_purchase(day, st, item):
+    name, cost = item
+    if name == "wall_L1":
+        st["walls"][0] = 1; st["wall_max"][0] = B["walls"]["hp_by_tier"][1]; st["wall_hp"][0] = st["wall_max"][0]
+    elif name == "wall_R1":
+        st["walls"][1] = 1; st["wall_max"][1] = B["walls"]["hp_by_tier"][1]; st["wall_hp"][1] = st["wall_max"][1]
+    elif name == "wall_L2":
+        st["walls"][0] = 2; st["wall_max"][0] = B["walls"]["hp_by_tier"][2]; st["wall_hp"][0] = st["wall_max"][0]
+    elif name == "wall_R2":
+        st["walls"][1] = 2; st["wall_max"][1] = B["walls"]["hp_by_tier"][2]; st["wall_hp"][1] = st["wall_max"][1]
+    elif name == "wall_L3":
+        st["walls"][0] = 3; st["wall_max"][0] = B["walls"]["hp_by_tier"][3]; st["wall_hp"][0] = st["wall_max"][0]
+    elif name == "wall_R3":
+        st["walls"][1] = 3; st["wall_max"][1] = B["walls"]["hp_by_tier"][3]; st["wall_hp"][1] = st["wall_max"][1]
+    elif name.startswith("tower_"):
+        idx = int(name.split("_")[1]); st["towers"][idx] = max(1, st["towers"][idx] + 1)
+    elif name == "firecart_L":
+        st["fire_carts"][0] = 1
+    elif name == "firecart_R":
+        st["fire_carts"][1] = 1
+    elif name == "firecart_L2":
+        st["fire_carts"][0] = 2
+    elif name == "firecart_R2":
+        st["fire_carts"][1] = 2
+    elif name == "farm_L":
+        st["farms"][0] = True
+    elif name == "farm_R":
+        st["farms"][1] = True
+    elif name == "bow":
+        st["archers"] += 1
+    elif name == "recruit":
+        st["builders"] += 0  # 방랑자 모집(전직 없음) — 제한적
+    elif name == "builder":
+        st["builders"] += 1  # 목수 1명 추가 (망치+모집 = 4엽전)
+    elif name == "town2":
+        st["town_tier"] = 2
+    elif name == "town3":
+        st["town_tier"] = 3
+    elif name == "fire_master":
+        st["fire_master"] = True
+    elif name == "shrine":
+        st["shrine"] = True
+    elif name == "sapsal":
+        st["sapsal"] = True
+    elif name == "outpost_W":
+        st["outposts"][0] = True
+    elif name == "outpost_E":
+        st["outposts"][1] = True
+
+
+PURCHASES = {
+    "무방비": {},
+    "기본 방어": {
+        1: [("wall_L1", 1), ("wall_R1", 1), ("tower_0", 3), ("bow", 2), ("recruit", 1)],
+        2: [("wall_L2", 3), ("wall_R2", 3), ("farm_L", 3), ("bow", 2), ("recruit", 1)],
+        3: [("town2", 8), ("firecart_L", 6), ("tower_0", 4)],
+        4: [("firecart_R", 6), ("wall_L3", 8), ("wall_R3", 8), ("bow", 2)],
+        5: [("tower_1", 4), ("recruit", 1)],
+        6: [("farm_R", 3), ("bow", 2), ("recruit", 1)],
+        7: [("fire_master", 8), ("tower_2", 3)],
+        8: [("shrine", 5), ("tower_2", 4)],
+        9: [("tower_3", 3), ("bow", 2)],
+        10: [("tower_3", 4), ("tower_1", 4)],
+    },
+    "강화 방어": {
+        1: [("wall_L1", 1), ("wall_R1", 1), ("tower_0", 3), ("bow", 2), ("recruit", 1)],
+        2: [("wall_L2", 3), ("wall_R2", 3), ("farm_L", 3), ("bow", 2), ("sapsal", 4)],
+        3: [("town2", 8), ("firecart_L", 6), ("tower_0", 4), ("bow", 2)],
+        4: [("firecart_R", 6), ("wall_L3", 8), ("wall_R3", 8), ("bow", 2)],
+        5: [("tower_1", 3), ("tower_1", 4), ("tower_2", 3)],
+        6: [("fire_master", 8), ("farm_R", 3), ("bow", 2)],
+        7: [("tower_2", 4), ("tower_3", 3), ("shrine", 5), ("bow", 2)],
+        8: [("tower_3", 4), ("outpost_W", 6), ("town3", 16)],
+        9: [("firecart_L2", 8), ("firecart_R2", 8), ("bow", 2)],
+        10: [("outpost_E", 6), ("bow", 2)],
+    },
+    "활잡이 우선": {
+        1: [("bow", 2), ("bow", 2), ("tower_0", 3), ("wall_L1", 1), ("wall_R1", 1)],
+        2: [("bow", 2), ("tower_0", 4), ("wall_L2", 3), ("wall_R2", 3)],
+        3: [("town2", 8), ("bow", 2), ("wall_L3", 8)],
+        4: [("wall_R3", 8), ("tower_1", 3), ("bow", 2)],
+        5: [("tower_1", 4), ("firecart_L", 6), ("bow", 2)],
+        6: [("farm_L", 3), ("farm_R", 3), ("bow", 2)],
+        7: [("fire_master", 8), ("bow", 2)],
+        8: [("tower_2", 3), ("shrine", 5)],
+        9: [("tower_2", 4), ("tower_3", 3)],
+        10: [("tower_3", 4), ("firecart_R", 6)],
+    },
+    "성벽 우선": {
+        1: [("wall_L1", 1), ("wall_R1", 1), ("wall_L2", 3), ("wall_R2", 3)],
+        2: [("wall_L3", 8), ("wall_R3", 8), ("town2", 8)],
+        3: [("tower_0", 3), ("tower_1", 3), ("tower_0", 4)],
+        4: [("tower_1", 4), ("tower_2", 3), ("town3", 16)],
+        5: [("tower_3", 3), ("firecart_L", 6)],
+        6: [("farm_L", 3), ("tower_2", 4), ("tower_3", 4)],
+        7: [("firecart_R", 6), ("shrine", 5)],
+        8: [("firecart_L2", 8), ("firecart_R2", 8)],
+        9: [("farm_R", 3), ("sapsal", 4)],
+        10: [("bow", 2), ("bow", 2)],
+    },
+}
+COST_MAP = {
+    "wall_L1": COSTS["wall_tier_1"], "wall_R1": COSTS["wall_tier_1"],
+    "wall_L2": COSTS["wall_tier_2"], "wall_R2": COSTS["wall_tier_2"],
+    "wall_L3": COSTS["wall_tier_3"], "wall_R3": COSTS["wall_tier_3"],
+    "tower_0": COSTS["tower_tier_1"], "tower_1": COSTS["tower_tier_1"],
+    "tower_2": COSTS["tower_tier_1"], "tower_3": COSTS["tower_tier_1"],
+    "firecart_L": COSTS["fire_cart_tier_1"], "firecart_R": COSTS["fire_cart_tier_1"],
+    "firecart_L2": FC["tier_costs"][2], "firecart_R2": FC["tier_costs"][2],
+    "farm_L": COSTS["farm_plot"], "farm_R": COSTS["farm_plot"],
+    "bow": COSTS["tool_bow"], "recruit": COSTS["recruit_vagrant"],
+    "town2": COSTS["town_tier_2"], "town3": COSTS["town_tier_3"],
+    "fire_master": COSTS["recruit_fire_master"], "shrine": COSTS["hidden_shrine_cost"],
+    "sapsal": B["companion_site"]["cost"], "outpost_W": B["outposts"][0]["cost"], "outpost_E": B["outposts"][1]["cost"],
+    "builder": COSTS["tool_hammer"] + COSTS["recruit_vagrant"],
+}
+
+
+def tower_upgrade_cost(cur_tier):
+    return COSTS["tower_tier_1"] if cur_tier == 0 else COSTS["tower_tier_2"]
+
+
+def run_night(day, st):
+    """밤 90초 시뮬레이션(0.5초 틱). 결과 dict 반환."""
+    rng = 1234567
+    def rnd():
+        nonlocal rng
+        rng = (rng * 1103515245 + 12345) & 0x7fffffff
+        return rng / 0x7fffffff
+
+    plan = build_plan(day, st)
+    queue = list(plan)
+    spawned = 0
+    defeated = 0
+    enemies = []
+    king_x = 0.0
+    king_coins = st["king_coins_snapshot"]
+    seal = st["has_seal_snapshot"]
+    seal_dropped = False
+    defeat = False
+    defeat_reason = ""
+    min_wall_hp = [st["wall_hp"][0], st["wall_hp"][1]]
+    coll_tiers = [st["walls"][0], st["walls"][1]]
+    collapsed = [st["collapsed"][0], st["collapsed"][1]]
+    work = [0.0, 0.0]
+    tools_stolen = 0
+    wall_hits = 0
+    wall_dmg_total = 0.0
+    thief_killed = 0
+    thief_stole = 0
+    archers = st["archers"]
+    builders = st["builders"]
+    dmg_mult = 1.1 if st["shrine"] else 1.0
+    cd_mult = 0.9 if st["shrine"] else 1.0
+    base_dmg = DK["attack_damage"]
+    base_cd = DK["attack_cooldown_sec"]
+    base_spd = B["king"]["speed"] * DK["speed_ratio_to_king"]
+    king_invuln = 0.0
+
+    def archer_positions(n):
+        if n <= 0:
+            return []
+        if n == 1:
+            return [0.0]
+        return [(-620 + 70) if i % 2 == 0 else (620 - 70) for i in range(n)]
+
+    def weakest_wall_side():
+        sl = st["walls"][0] * 100 + st["wall_hp"][0]
+        sr = st["walls"][1] * 100 + st["wall_hp"][1]
+        return 0 if sl <= sr else 1
+
+    def king_hit():
+        nonlocal king_coins, seal, seal_dropped, defeat, defeat_reason
+        if king_coins > 0:
+            king_coins = max(0, king_coins - 2)
+        elif seal:
+            seal = False; seal_dropped = True
+        else:
+            defeat = True; defeat_reason = "피격 누적(어보 상실)"
+
+    def add_enemy(side, vid, hp_override=None):
+        v = VAR[vid]
+        hp = (DK["base_hp"] + (day - 1) * DK["hp_per_day"]) * v["hp_mult"]
+        if is_blood_moon(day):
+            hp *= BM["hp_mult"]
+        if hp_override is not None:
+            hp = hp_override
+        enemies.append({
+            "side": side, "vid": vid, "hp": hp, "max_hp": hp, "x": (LEFT_WALL_X if side < 0 else RIGHT_WALL_X) * 1.77,
+            "cd": 0.0, "rock": v.get("rock_interval_sec", 5.0), "summon": v.get("summon_interval_sec", 10.0),
+            "stagger": 0.0, "windup": 0.0, "bribed": False,
+        })
+
+    spawn_t = 0.5
+    idx = 0
+    t = 0.0
+    dt = 0.5
+    dual = day >= WS["dual_pressure"]["from_day"]
+    interval = spawn_interval(day)
+    while t < NIGHT_SEC:
+        # spawn
+        spawn_t -= dt
+        if idx < len(queue) and spawn_t <= 0.0:
+            batch = 2 if dual else 1
+            for _ in range(batch):
+                if idx >= len(queue):
+                    break
+                side, vid = queue[idx]; idx += 1
+                add_enemy(side, vid); spawned += 1
+            spawn_t = interval
+        # defense cooldowns / attacks
+        king_invuln = max(0.0, king_invuln - dt)
+        # archers
+        for i, ax in enumerate(archer_positions(archers)):
+            target = None
+            for e in enemies:
+                if VAR[e["vid"]].get("flying"):
+                    continue
+                if abs(e["x"] - ax) <= 220 and (target is None or abs(e["x"] - ax) < abs(target["x"] - ax)):
+                    target = e
+            if target is not None:
+                target["hp"] -= 1.5 * dmg_mult / (1.1 * cd_mult) * dt
+        # general (defends weakest wall*0.85)
+        ws_side = weakest_wall_side()
+        gx = (LEFT_WALL_X if ws_side == 0 else RIGHT_WALL_X) * 0.85
+        target = None
+        for e in enemies:
+            if VAR[e["vid"]].get("flying"):
+                continue
+            if abs(e["x"] - gx) <= 260 and (target is None or abs(e["x"] - gx) < abs(target["x"] - gx)):
+                target = e
+        if target is not None:
+            target["hp"] -= 2.5 * dmg_mult / (0.9 * cd_mult) * dt
+        # towers
+        for ti, site in enumerate(TOWER_SITES):
+            tier = st["towers"][ti]
+            if tier <= 0:
+                continue
+            if st["tower_disrupt"][ti] > 0.0:
+                st["tower_disrupt"][ti] = max(0.0, st["tower_disrupt"][ti] - dt)
+                continue
+            st["tower_cd"][ti] -= dt
+            if st["tower_cd"][ti] > 0.0:
+                continue
+            rng_t = TOW["range_by_tier"][min(tier, 2)]
+            inc_fly = tier >= 2
+            target = None
+            for e in enemies:
+                if VAR[e["vid"]].get("flying") and not inc_fly:
+                    continue
+                if abs(e["x"] - site["x"]) <= rng_t and (target is None or abs(e["x"] - site["x"]) < abs(target["x"] - site["x"])):
+                    target = e
+            if target is not None:
+                st["tower_cd"][ti] = TOW["cooldown_by_tier"][min(tier, 2)] * cd_mult
+                mult = 1.0
+                if VAR[target["vid"]].get("flying"):
+                    mult = VAR[target["vid"]].get("tower_damage_mult", 2.2)
+                if target["vid"] == "thief":
+                    mult = VAR["thief"].get("tower_damage_mult", 1.2)
+                target["hp"] -= TOW["damage_by_tier"][min(tier, 2)] * dmg_mult * mult
+        # fire carts
+        for fi, fx in enumerate(FC_SITES):
+            tier = st["fire_carts"][fi]
+            if tier <= 0:
+                continue
+            st["fire_cd"][fi] -= dt
+            if st["fire_cd"][fi] > 0.0:
+                continue
+            cfg = FC["tiers"][tier]
+            target = None
+            for e in enemies:
+                if VAR[e["vid"]].get("flying"):
+                    continue
+                if abs(e["x"] - fx) <= cfg["range"] and (target is None or abs(e["x"] - fx) < abs(target["x"] - fx)):
+                    target = e
+            if target is not None:
+                st["fire_cd"][fi] = cfg["cooldown_sec"] * cd_mult
+                tx = target["x"]
+                for e in enemies:
+                    if abs(e["x"] - tx) <= cfg["radius"]:
+                        mult = 1.0
+                        if e["vid"] == "brute":
+                            mult = VAR["brute"].get("fire_damage_mult", 1.75)
+                            e["stagger"] = max(e["stagger"], VAR["brute"].get("stagger_sec", 0.7))
+                        elif VAR[e["vid"]].get("flying"):
+                            mult = VAR[e["vid"]].get("fire_damage_mult", 0.6)
+                        e["hp"] -= cfg["damage"] * dmg_mult * mult
+        # fire master
+        if st["fire_master"]:
+            st["fm_cd"] -= dt
+            if st["fm_cd"] <= 0.0:
+                fmx = (LEFT_WALL_X * 0.8) if st["walls"][0] <= st["walls"][1] else (RIGHT_WALL_X * 0.8)
+                target = None
+                for e in enemies:
+                    if VAR[e["vid"]].get("flying"):
+                        continue
+                    if abs(e["x"] - fmx) <= 320 and (target is None or abs(e["x"] - fmx) < abs(target["x"] - fmx)):
+                        target = e
+                if target is not None:
+                    st["fm_cd"] = 2.6 * cd_mult
+                    tx = target["x"]
+                    for e in enemies:
+                        if abs(e["x"] - tx) <= 90:
+                            mult = 1.0
+                            if e["vid"] == "brute":
+                                mult = VAR["brute"].get("fire_damage_mult", 1.75)
+                                e["stagger"] = max(e["stagger"], VAR["brute"].get("stagger_sec", 0.7))
+                            elif VAR[e["vid"]].get("flying"):
+                                mult = 0.6
+                            e["hp"] -= 1.8 * dmg_mult * mult
+        # outposts
+        for oi, op in enumerate(OUTPOSTS):
+            if not st["outposts"][oi]:
+                continue
+            st["outpost_cd"][oi] -= dt
+            if st["outpost_cd"][oi] > 0.0:
+                continue
+            target = None
+            for e in enemies:
+                if abs(e["x"] - op["x"]) <= op["range"] and (target is None or abs(e["x"] - op["x"]) < abs(target["x"] - op["x"])):
+                    target = e
+            if target is not None:
+                st["outpost_cd"][oi] = op["cooldown_sec"] * cd_mult
+                mult = 2.2 if VAR[target["vid"]].get("flying") else 1.0
+                target["hp"] -= op["damage"] * dmg_mult * mult
+        # enemy update
+        for e in list(enemies):
+            if e["hp"] <= 0.0:
+                if e["vid"] == "thief": thief_killed += 1
+                enemies.remove(e); defeated += 1
+                continue
+            if e["windup"] > 0.0:
+                e["windup"] -= dt
+                if e["windup"] <= 0.0:
+                    # steal
+                    thief_stole += 1
+                    if seal and not seal_dropped:
+                        seal = False; seal_dropped = True
+                    else:
+                        king_coins -= min(king_coins, 2)
+                    enemies.remove(e)
+                continue
+            if e["stagger"] > 0.0:
+                e["stagger"] = max(0.0, e["stagger"] - dt)
+                continue
+            v = VAR[e["vid"]]
+            spd = base_spd * v["speed_mult"]
+            e["cd"] = max(0.0, e["cd"] - dt)
+            if e["vid"] == "thief":
+                e["x"] = mt(e["x"], king_x, spd * dt)
+                if abs(e["x"] - king_x) <= 30.0 and e["cd"] <= 0.0:
+                    e["windup"] = v.get("steal_windup_sec", 0.9)
+                continue
+            if v.get("flying"):
+                # targets archer units (non-vagrant)
+                if archers > 0:
+                    ux = archer_positions(archers)[tools_stolen % min(archers, 2)]
+                    if abs(e["x"] - ux) > 8.0:
+                        e["x"] = mt(e["x"], ux, spd * dt)
+                    else:
+                        archers = max(0, archers - 1); tools_stolen += 1
+                        enemies.remove(e)
+                else:
+                    e["x"] = mt(e["x"], king_x, spd * dt)
+                    if abs(e["x"] - king_x) < 28.0 and e["cd"] <= 0.0:
+                        e["cd"] = 1.1
+                        if king_invuln <= 0.0:
+                            king_invuln = 1.0
+                            king_hit()
+                continue
+            # ground
+            if e["vid"] == "brute":
+                e["rock"] -= dt; e["summon"] -= dt
+                if e["rock"] <= 0.0:
+                    e["rock"] = v["rock_interval_sec"]
+                    wside = 0 if e["side"] < 0 else 1
+                    wxr = LEFT_WALL_X if wside == 0 else RIGHT_WALL_X
+                    if st["walls"][wside] > 0 and st["wall_hp"][wside] > 0 and abs(wxr - e["x"]) <= 380.0:
+                        wall_hits += 1; wall_dmg_total += v["rock_damage"]
+                        st["wall_hp"][wside] = max(0.0, st["wall_hp"][wside] - v["rock_damage"])
+                        min_wall_hp[wside] = min(min_wall_hp[wside], st["wall_hp"][wside])
+                        if st["wall_hp"][wside] <= 0.0:
+                            coll_tiers[wside] = st["walls"][wside]; st["walls"][wside] = 0; st["wall_max"][wside] = 0.0
+                            collapsed[wside] = True; work[wside] = 0.0
+                    else:
+                        for ti, site in enumerate(TOWER_SITES):
+                            if st["towers"][ti] > 0 and abs(site["x"] - e["x"]) <= 380.0:
+                                st["tower_disrupt"][ti] = v.get("tower_disrupt_sec", 3.0)
+                                break
+                if e["summon"] <= 0.0:
+                    e["summon"] = v["summon_interval_sec"]
+                    if len(enemies) < 36:
+                        for k in range(v["summon_count"]):
+                            add_enemy(e["side"], v["summon_variant"])
+                            enemies[-1]["x"] = e["x"] + (-28 if k % 2 == 0 else 28)
+                            spawned += 1
+            wside = 0 if e["side"] < 0 else 1
+            wx = LEFT_WALL_X if wside == 0 else RIGHT_WALL_X
+            gslow = forest_slow_mult(e["x"])
+            day_wscale = 1.0 + max(0, day - 1) * DKK_WALL_PER_DAY
+            if st["walls"][wside] > 0 and st["wall_hp"][wside] > 0.0:
+                if abs(e["x"] - wx) < 32.0:
+                    if e["cd"] <= 0.0:
+                        e["cd"] = base_cd * v["cd_mult"]
+                        wdmg_now = base_dmg * v["damage_mult"] * v["wall_damage_mult"] * day_wscale
+                        wall_hits += 1; wall_dmg_total += wdmg_now
+                        st["wall_hp"][wside] = max(0.0, st["wall_hp"][wside] - wdmg_now)
+                        min_wall_hp[wside] = min(min_wall_hp[wside], st["wall_hp"][wside])
+                        if st["wall_hp"][wside] <= 0.0:
+                            coll_tiers[wside] = st["walls"][wside]; st["walls"][wside] = 0; st["wall_max"][wside] = 0.0
+                            collapsed[wside] = True; work[wside] = 0.0
+                else:
+                    e["x"] = mt(e["x"], wx, spd * gslow * dt)
+            else:
+                if abs(e["x"] - king_x) < 28.0:
+                    if e["cd"] <= 0.0:
+                        e["cd"] = base_cd * v["cd_mult"]
+                        if king_invuln <= 0.0:
+                            king_invuln = 1.0
+                            king_hit()
+                else:
+                    e["x"] = mt(e["x"], king_x, spd * gslow * dt)
+        # builder repair / emergency rebuild
+        for wside in range(2):
+            wx_side = LEFT_WALL_X if wside == 0 else RIGHT_WALL_X
+            if collapsed[wside] and builders > 0:
+                work[wside] += dt * BF["builder_rush_mult"] * builders
+                if work[wside] >= BF["emergency_rebuild_sec"]:
+                    collapsed[wside] = False; st["walls"][wside] = 1
+                    st["wall_max"][wside] = B["walls"]["hp_by_tier"][1]
+                    st["wall_hp"][wside] = B["walls"]["hp_by_tier"][1] * BF["emergency_rebuild_hp_ratio"]
+                    min_wall_hp[wside] = min(min_wall_hp[wside], st["wall_hp"][wside])
+            elif builders > 0 and st["walls"][wside] > 0 and st["wall_hp"][wside] < st["wall_max"][wside]:
+                near_enemy = any((not VAR[e["vid"]].get("flying")) and VAR[e["vid"]].get("wall_damage_mult", 1.0) > 0.0 and abs(e["x"] - wx_side) <= 80.0 for e in enemies)
+                if not near_enemy:
+                    rate = B["walls"]["repair_per_sec"] * builders * (SHRINE["builder_repair_mult"] if st["shrine"] else 1.0)
+                    st["wall_hp"][wside] = min(st["wall_max"][wside], st["wall_hp"][wside] + rate * dt)
+        if defeat:
+            break
+        t += dt
+    # cleanup enemies at dawn (게임과 동일: 새벽 정산 시 소멸)
+    result = {
+        "plan_count": len(plan),
+        "variants": {k: sum(1 for _, v in plan if v == k) for k in set(v for _, v in plan)},
+        "defeated": defeated,
+        "spawned": spawned,
+        "min_wall_hp": min(min_wall_hp),
+        "wall_hp_l": st["wall_hp"][0], "wall_hp_r": st["wall_hp"][1],
+        "wall_tier_l": st["walls"][0], "wall_tier_r": st["walls"][1],
+        "collapsed": collapsed[0] or collapsed[1],
+        "defeat": defeat, "defeat_reason": defeat_reason,
+        "seal_lost": seal_dropped, "seal": seal, "king_coins_end": king_coins,
+        "tools_stolen": tools_stolen, "archers_left": archers,
+        "wall_hits": wall_hits, "wall_dmg_total": round(wall_dmg_total, 1),
+        "thief_killed": thief_killed, "thief_stole": thief_stole,
+        "alive_end": [(e["vid"], round(e["x"],1), round(e["hp"],1), round(e["windup"],2)) for e in enemies],
+    }
+    st["collapsed"] = collapsed
+    st["king_coins_snapshot"] = king_coins
+    st["has_seal_snapshot"] = seal
+    if seal_dropped:
+        st["has_seal_snapshot"] = True  # 떨어진 어보는 회수 가능하다고 보수적으로 가정
+        st["seal_lost_days"] = st.get("seal_lost_days", []) + [day]
+    return result
+
+
+def simulate(label, purchase_plan, days=10, reserve=0, flush=False, emergency_cost=None):
+    if emergency_cost is None:
+        emergency_cost = COSTS["tool_bow"]
+    st = build_scenario(label)
+    st["king_coins_snapshot"] = B["king"]["start_coins"]
+    st["has_seal_snapshot"] = True
+    coins = B["king"]["start_coins"]
     vault = 0
     rows = []
+    defeat_day = None
+    flush_total = 0
+    emergency_paid_total = 0
+    tools_lost_total = 0
+    rehired_total = 0
     for d in range(1, days + 1):
-        comp = COMP[d]
-        hunt, farm, night, bonus, upkeep = day_fn(d, comp)
-        income = hunt + farm + night + bonus
-        spend = sum(c for _, c in purchases.get(d, []))
-        # 구매는 수입 합산 후 지불 (부족하면 금고/주머니 차감, 음수 불가 → 미지출로 이월)
-        avail = pouch + vault + income
-        # 군량 차감 후 최소 보유(reserve)는 남긴다 (게임 코드 _apply_daily_upkeep와 동일)
-        reserve = int(ECO.get("upkeep_reserve_coins", 0))
-        payable = max(0, min(upkeep, avail - min(reserve, avail)))
-        pay_upkeep = payable
-        avail -= pay_upkeep
-        # spend_reserve>0 이면 구매도 최소 보유액을 남기고 지출 (플레이어가 완충을 유지하는 경우)
-        max_spend = avail - min(spend_reserve, avail) if spend_reserve > 0 else avail
-        pay_spend = min(spend, max(0, max_spend))
-        remaining = avail - pay_spend
-        # 주머니 상한 20 (업그레이드는 단순화를 위해 무시), 초과분은 금고로
-        pouch = min(20, remaining)
-        vault = max(0, remaining - pouch)
-        rows.append(dict(day=d, season=season_name(d), hunt=round(hunt, 1), farm=round(farm, 1), night=night, bonus=bonus,
-                         income=round(income, 1), upkeep=pay_upkeep, spend=pay_spend, end=pouch + vault,
-                         blood_moon=blood_moon(d), rest=rest_day(d)))
+        st["king_coins_snapshot"] = coins
+        # day income
+        hunt, farm = day_income(d, st)
+        income = hunt + farm
+        up = upkeep_for(d, st)
+        avail = coins + vault + income
+        payable = max(0, min(up, avail - min(3, avail)))
+        avail -= payable
+        # purchases (부족하면 우선순위대로 부분 실행)
+        spent = 0
+        for item in purchase_plan.get(d, []):
+            name = item[0]
+            if name.startswith("tower_"):
+                idx = int(name.split("_")[1])
+                cost = tower_upgrade_cost(st["towers"][idx])
+            else:
+                cost = COST_MAP[name]
+            if avail - spent - reserve >= cost:
+                # 해금 조건
+                if name == "town3" and st["town_tier"] < 2: continue
+                if (name == "fire_master") and st["town_tier"] < 2: continue
+                if name.startswith("tower_") and int(name.split("_")[1]) >= 2 and st["town_tier"] < 2: continue
+                if name in ("outpost_W", "outpost_E") and st["town_tier"] < 2: continue
+                if name.startswith("firecart") and st["town_tier"] < 2: continue
+                if name.startswith("wall_") and name.endswith("3") and st["town_tier"] < 2: continue
+                apply_purchase(d, st, (name, cost))
+                spent += cost
+        remain = avail - spent
+        if flush:
+            # 매일 엽전을 전액 소진하는 운영 (예비 0): 남은 돈을 잡화로 써버린다
+            flush_amt = max(0.0, remain)
+            remain -= flush_amt
+            flush_total += flush_amt
+        coins = min(st["pouch"], remain)
+        vault = max(0, remain - coins)
+        # night (밤에 들고 있는 주머니 엽전 = 낮 지출 후 남은 엽전)
+        st["king_coins_snapshot"] = coins
+        before_seal_lost = len(st.get("seal_lost_days", []))
+        before_scale = wave_scale(st)
+        night = run_night(d, st)
+        coins = night["king_coins_end"]
+        # 긴급 대응: 밤 사이(처치 보상 수령 전) 빼앗은 활 도구를 되찾아 줄 예비 엽전이 있는가
+        st["archers"] = night["archers_left"]
+        rehired = 0
+        tools_lost_total += night["tools_stolen"]
+        if night["tools_stolen"] > 0 and not night["defeat"]:
+            need_e = emergency_cost * night["tools_stolen"]
+            if coins >= need_e:
+                coins -= need_e
+                emergency_paid_total += need_e
+                rehired = night["tools_stolen"]
+                rehired_total += rehired
+                st["archers"] += rehired
+            else:
+                st["archers_lost_total"] = st.get("archers_lost_total", 0) + night["tools_stolen"]
+        # 밤 처치 보상 +1엽전/마리
+        coins += night["defeated"]
+        if d == BM["first_day"] or (d >= BM["first_day"] and (d - BM["first_day"]) % BM["every_days"] == 0):
+            coins += BM["next_day_bonus_coins"]
+        # 계획에 없던 밤 보상 반영: 주머니 상한
+        overflow = max(0, coins - st["pouch"])
+        coins = min(st["pouch"], coins)
+        vault += overflow
+        rows.append({
+            "day": d, "season": season_name(d), "wave": night["plan_count"], "variants": night["variants"],
+            "scale": before_scale, "wall_min": night["min_wall_hp"], "wall_end": min(night["wall_hp_l"], night["wall_hp_r"]),
+            "walls": "%d/%d" % (night["wall_tier_l"], night["wall_tier_r"]),
+            "coins": round(coins + vault, 1), "income": round(income + night["defeated"], 1), "upkeep": payable, "spend": spent,
+            "seal_lost": len(st.get("seal_lost_days", [])) > before_seal_lost,
+            "blood_moon": is_blood_moon(d), "rest": is_rest_day(d),
+            "defeat": night["defeat"], "reason": night["defeat_reason"],
+            "collapsed": night["collapsed"], "archers": st["archers"], "tools_stolen": night["tools_stolen"],
+            "defeated": night["defeated"], "wall_hits": night["wall_hits"], "wall_dmg_total": night["wall_dmg_total"],
+            "thief_killed": night["thief_killed"], "thief_stole": night["thief_stole"],
+            "hunt": round(hunt, 1), "farm": round(farm, 1), "rehired": rehired,
+            "flush_total": round(flush_total, 1), "emergency_paid": round(emergency_paid_total, 1),
+            "tools_lost_total": tools_lost_total, "rehired_total": rehired_total,
+        })
+        if night["defeat"]:
+            defeat_day = d
+            # 패배 후 시뮬레이션 중단
+            break
+    return rows, st, defeat_day
+
+
+def print_table(label, rows, defeat_day, st):
     print(f"\n=== {label} ===")
-    print("일 | 계절 | 사냥 | 농사 | 밤 | 보너스 | 총수입 | 군량 | 구매 | 기말보유 | 비고")
+    print("일 | 계절 | 웨이브(변종) | 위협 | 성벽 최소HP | 성벽 잔여(등급) | 엽전 | 패배 | 비고")
     for r in rows:
-        note = ("붉은달" if r["blood_moon"] else "") + (" 휴식일" if r["rest"] else "")
-        print(f"{r['day']:>2} | {r['season']} | {r['hunt']:>5} | {r['farm']:>4} | {r['night']:>3} | {r['bonus']:>2} | {r['income']:>6} | {r['upkeep']:>3} | {r['spend']:>4.1f} | {r['end']:>5.1f} | {note}")
-    return rows
+        vtxt = ",".join(f"{k}:{v}" for k, v in sorted(r["variants"].items()))
+        note = []
+        if r["blood_moon"]: note.append("붉은달")
+        if r["rest"]: note.append("휴식일")
+        if r["seal_lost"]: note.append("어보탈취")
+        if r["collapsed"]: note.append("성벽붕괴")
+        if r["defeat"]: note.append("패배:" + r["reason"])
+        print(f"{r['day']:>2} | {r['season']} | {r['wave']:>2} ({vtxt}) | x{r['scale']:.2f} | {r['wall_min']:>6.1f} | {r['wall_end']:>5.1f} ({r['walls']}) | {r['coins']:>5.1f} | {'예' if r['defeat'] else '아니오'} | {' '.join(note)}")
+    if defeat_day:
+        print(f"→ 패배: {defeat_day}일차 ({rows[-1]['reason']})")
+    else:
+        print("→ 10일차까지 생존")
 
 
 if __name__ == "__main__":
-    old = run("구 밸런스 (Sprint 8: 감쇠/군량/계절 페널티 없음)", old_rules_day, PURCHASES_OLD, days=14)
-    new = run("신규 밸런스 (Sprint 9~12 최종안)", new_rules_day, PURCHASES_NEW, days=14)
-    new_cushion = run("신규 밸런스 (구매도 3엽전 하한 유지 플레이)", new_rules_day, PURCHASES_NEW, days=14, spend_reserve=int(ECO.get("upkeep_reserve_coins", 0)))
-    print("\n=== 1~7일차 일별 보유 엽전 추이 (주머니+금고) ===")
-    print("일차:     " + "  ".join(f"{d:>4}일" for d in range(1, 8)))
-    print("구 밸런스: " + "  ".join(f"{old[d-1]['end']:>5.1f}" for d in range(1, 8)))
-    print("신규:     " + "  ".join(f"{new[d-1]['end']:>5.1f}" for d in range(1, 8)))
-    print("신규 밸런스 8~14일차 보유: " + ", ".join(f"{new[d-1]['end']:.1f}" for d in range(8, 15)))
-    print("구매 하한 유지: " + "  ".join(f"{new_cushion[d-1]['end']:>4.1f}" for d in range(1, 8)) + " | 8~14일차: " + ", ".join(f"{new_cushion[d-1]['end']:.1f}" for d in range(8, 15)))
-    # 겨울 비축 지표
-    winter_days = [d for d in range(1, 21) if is_winter(d)]
-    first_winter = [d for d in range(1, 21) if is_winter(d)][:4]
-    print(f"\n겨울 일차(첫 주기): {first_winter}")
-    w_hunt = sum(new_rules_day(d, COMP[d])[0] for d in first_winter)
-    w_farm = sum(new_rules_day(d, COMP[d])[1] for d in first_winter)
-    w_night = sum(new_rules_day(d, COMP[d])[2] for d in first_winter)
-    w_upkeep = sum(new_rules_day(d, COMP[d])[4] for d in first_winter)
-    print(f"겨울 4일 총수입 추정: 사냥 {w_hunt:.1f} + 농사 {w_farm:.1f} + 밤 {w_night} = {w_hunt + w_farm + w_night:.1f}엽전 / 군량 {w_upkeep}엽전 → 필요 비축 완충 {max(0, w_upkeep - (w_hunt + w_farm + w_night)):.1f}엽전")
-    # 겜블 기대값
-    for key in ("peddler", "dice_board"):
-        t = B[key]["loot_table"]
-        tw = sum(e["weight"] for e in t)
-        ev = sum(e["weight"] * e["coin_value"] for e in t) / tw
-        print(f"{key}: 가격 {B[key]['cost']}엽전, 기대값 {ev:.3f}엽전 (환급률 {ev / B[key]['cost'] * 100:.1f}%)")
+    print("킹덤오브조선 Sprint 14 밸런스 시뮬레이션 — 무방비 / 기본 방어 / 강화 방어 + seq80 검수 7항목")
+    print("가정: 뇌물·탈것 특수능력·수동 어보도둑 회피는 사용하지 않음(보수적). 떨어진 어보는 회수 가능으로 계산. 밤 90초 0.5초 틱 결정론 모사.")
+    core = ["무방비", "활잡이 우선", "성벽 우선", "기본 방어", "강화 방어"]
+    results = {}
+    for label in core:
+        rows, st, dd = simulate(label, PURCHASES[label], days=10)
+        print_table(label, rows, dd, st)
+        results[label] = (rows, st, dd)
+    print("\n=== 요약 (1~10일차) ===")
+    print("시나리오 | 패배 일차 | 어보 탈취 일차 | 성벽 붕괴 일차 | 성벽 최소 HP(전체) | 3일차 웨이브 | 5일차(붉은달) 웨이브 | 10일차 생존 | 최종 활잡이")
+    for label in core:
+        rows, st, dd = results[label]
+        wmin = min((r["wall_min"] for r in rows), default=0)
+        w3 = next((r["wave"] for r in rows if r["day"] == 3), 0)
+        w5 = next((r["wave"] for r in rows if r["day"] == 5), 0)
+        seal_days = st.get("seal_lost_days", [])
+        col_days = [r["day"] for r in rows if r["collapsed"]]
+        print(f"{label} | {dd if dd else '생존'} | {seal_days if seal_days else '없음'} | {col_days if col_days else '없음'} | {wmin:.1f} | {w3} | {w5} | {'예' if dd is None else '아니오'} | {rows[-1]['archers']}")
+
+    print("\n" + "=" * 70)
+    print("[seq80-1] 투입 순서: 활잡이 우선 vs 성벽 우선(거북이) vs 무방비 — 일차별 성벽 잔여 HP / 엽전 / 패배")
+    print("일 | 무방비(성벽HP·엽전·패배) | 활잡이 우선(성벽HP·엽전·활잡이) | 성벽 우선(성벽HP·등급·엽전·활잡이·패배)")
+    for d in range(1, 11):
+        def cell(label, with_archers=False):
+            rows, st, dd = results[label]
+            r = next((x for x in rows if x["day"] == d), None)
+            if r is None:
+                return "-"
+            t = f"{r['wall_min']:.0f}HP·{r['coins']:.0f}닢"
+            if with_archers:
+                t += f"·활{r['archers']}"
+            if r["defeat"]:
+                t += "·패배"
+            return t
+        print(f"{d:>2} | {cell('무방비'):<22} | {cell('활잡이 우선', True):<28} | {cell('성벽 우선', True)}")
+
+    print("\n[seq80-2] 낮/밤 리듬 수치")
+    cyc = B["cycle"]
+    print(f"- 낮 {cyc['day_duration_sec']}초 / 해질녘 경고 {cyc.get('dusk_warning_sec', '?')}초 / 밤 {cyc['night_duration_sec']}초 / 새벽 정산 {cyc.get('dawn_summary_sec', '?')}초")
+    ev = B.get("night_exposure", {})
+    print(f"- 밤에 성벽 밖(±620px 밖)에 있으면 {ev.get('spawn_interval_sec', 6)}초마다 추격 도깨비 1마리 추가 → 60초 노출 시 +{60 // int(ev.get('spawn_interval_sec', 6))}마리")
+    print(f"- 이정표 위치: {[w['x'] for w in LAYOUT.get('waypoints', [])][:4] if LAYOUT.get('waypoints') else '본진 외 2곳(+1550/-1550) 귀환'}")
+    print("- 해질녘 귀환 화살표 + 이정표 순간이동, 밤 성벽 밖 노출 배너·HUD 경고(코드/테스트 검증)")
+
+    print("\n[seq80-3] 벌목 트레이드오프 수치")
+    spd0 = B["king"]["speed"] * DK["speed_ratio_to_king"]
+    for f in FORESTS:
+        w = float(f["radius"]) * 2.0
+        t_normal = w / spd0
+        t_slow = t_normal / float(f["slow_mult"])
+        print(f"- {f['label']}: x={f['x']} 폭{w:.0f}px, 소나무 {f['trees']}그루, 감속 x{f['slow_mult']} → 지상 도깨비 통과 {t_normal:.2f}초→{t_slow:.2f}초 (+{t_slow - t_normal:.2f}초 완충/마리), 모두 베면 완충 0 · {f['near_label']} 소멸")
+    for i, hg in enumerate(HUNTING):
+        print(f"- 사냥터 {hg['name']}: 수용 {hg['max_wildlife']}마리, 반경 {hg['radius']:.0f}px — 건물 1채마다 -{hg['building_capacity_cost']}마리 (기본 방어: 서쪽 전초기지 후 서쪽 수용 2→1, 캠프 덮이면 모집 중단)")
+
+    print("\n[seq80-4] 수입 전환 (기본 방어): 사냥(초반 변동) vs 논(중반 안정), 겨울 비축")
+    rows16, st16, _ = simulate("기본 방어", PURCHASES["기본 방어"], days=16)
+    print("일 | 계절 | 사냥 기대수입 | 논 기대수입 | 합계 | 사냥 비중 | 일말 엽전")
+    for r in rows16:
+        tot = r["hunt"] + r["farm"]
+        share = (r["hunt"] / tot * 100.0) if tot > 0 else 0.0
+        print(f"{r['day']:>2} | {r['season']} | {r['hunt']:>6.1f} | {r['farm']:>6.1f} | {tot:>5.1f} | {share:>5.1f}% | {r['coins']:>6.1f}")
+    wrows = [r for r in rows16 if r["season"] == "겨울"]
+    w_income = sum(r["hunt"] + r["farm"] for r in wrows)
+    w_upkeep = sum(r["upkeep"] for r in wrows)
+    print(f"→ 겨울 4일(13~16일차): 기대 총수입 {w_income:.1f}닢 vs 녹봉 {w_upkeep}닢 → 차이 {w_upkeep - w_income:+.1f}닢 (겨울 전 비축 필요)")
+    avg_h_s1 = sum(r["hunt"] for r in rows16[:4]) / 4.0
+    avg_f_s1 = sum(r["farm"] for r in rows16[:4]) / 4.0
+    avg_h_s2 = sum(r["hunt"] for r in rows16[4:8]) / 4.0
+    avg_f_s2 = sum(r["farm"] for r in rows16[4:8]) / 4.0
+    print(f"→ 봄(1~4일) 사냥 {avg_h_s1:.1f}/일 vs 논 {avg_f_s1:.1f}/일 → 여름(5~8일) 사냥 {avg_h_s2:.1f}/일 vs 논 {avg_f_s2:.1f}/일 (논이 안정 수입으로 역전)")
+
+    print("\n[seq80-5] 목수 병목 수치")
+    wd = B["wall_defense"]
+    rp = B["walls"]["repair_per_sec"]
+    print(f"- 성벽 수리: 목수 1명 {rp:.1f}HP/초, 2명 {rp * 2:.1f}HP/초 (성황당 축복 x{SHRINE['builder_repair_mult']} → {rp * SHRINE['builder_repair_mult']:.1f} / {rp * 2 * SHRINE['builder_repair_mult']:.1f}) — 도깨비가 80px 내 붙으면 수리 불가")
+    print(f"- 성벽 긴급 복구: {wd['emergency_rebuild_sec']}초 작업 ÷ 급속 x{wd['builder_rush_mult']} → 목수 1명 {wd['emergency_rebuild_sec'] / wd['builder_rush_mult']:.2f}초, 2명 {wd['emergency_rebuild_sec'] / (wd['builder_rush_mult'] * 2):.2f}초 (목수 0명이면 불가)")
+    print(f"- 전초기지 건설: {BW.get('outpost_build_sec', 5)}초 작업 → 1명 {BW.get('outpost_build_sec', 5)}초, 2명 {BW.get('outpost_build_sec', 5) / 2:.2f}초 (목수 없으면 진행 0)")
+    trees0 = FORESTS[0]["trees"] if FORESTS else 6
+    print(f"- 숲 벌목: 그루당 {BW.get('cut_time_per_tree', 2)}초 → {trees0}그루 1명 {trees0 * BW.get('cut_time_per_tree', 2):.0f}초, 2명 {trees0 * BW.get('cut_time_per_tree', 2) / 2:.0f}초 · 대기 주문 최대 {BW.get('max_cut_orders', 2)}건")
+    print(f"- 목수 추가: 상점 망치({COSTS['tool_hammer']}닢) + 방랑자 모집({COSTS['recruit_vagrant']}닢) = {COSTS['tool_hammer'] + COSTS['recruit_vagrant']}닢 선택 지출")
+
+    print("\n[seq80-6] 탈것 기력 수치")
+    print(f"- 기본 재생 {STAM.get('base_regen_per_sec', 2.5)}/초 → 기력 160 가득까지 {160 / STAM.get('base_regen_per_sec', 2.5):.0f}초")
+    print(f"- 회복 지점 안(반경 {STAM.get('spot_radius', 90):.0f}px): +{STAM.get('spot_regen_per_sec', 30)}/초 → 160 가득까지 {160 / STAM.get('spot_regen_per_sec', 30):.1f}초")
+    for sp in STAM.get("spots", []):
+        print(f"  · {sp['label']} x={sp['x']} (본진에서 {abs(float(sp['x'])):.0f}px, 서쪽 전초 -1410에서 {abs(float(sp['x']) + 1410):.0f}px)")
+
+    print("\n[seq80-7] 예비 엽전 리스크 (기본 방어 동일 구매 계획)")
+    print("시나리오 | 패배 일차 | 성벽 붕괴 일차 | 어보 탈취 일차 | 빼앗긴 활 도구 | 긴급 재지급 성공 | 긴급 지출 엽전 | 잃은 활잡이 | 10일차 활잡이")
+    for label, kw in (("예비 3엽전 유지", dict(reserve=3)), ("매일 전액 지출(예비 0)", dict(flush=True))):
+        rows, st, dd = simulate(label, PURCHASES["기본 방어"], days=10, **kw)
+        seal_days = st.get("seal_lost_days", [])
+        col_days = [r["day"] for r in rows if r["collapsed"]]
+        last = rows[-1]
+        lost = st.get("archers_lost_total", 0) or 0
+        print(f"{label} | {dd if dd else '생존'} | {col_days if col_days else '없음'} | {seal_days if seal_days else '없음'} | {last['tools_lost_total']} | {last['rehired_total']}/{last['tools_lost_total']} | {last['emergency_paid']:.0f} | {lost} | {last['archers']}")
