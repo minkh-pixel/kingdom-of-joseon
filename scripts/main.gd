@@ -1394,7 +1394,7 @@ func _setup_camera_and_hud() -> void:
 	btn_dev.offset_right = -16.0
 	btn_dev.offset_top = 288.0
 	btn_dev.offset_bottom = 324.0
-	btn_dev.text = "개발자 모드: 끔 (F1)"
+	btn_dev.text = "개발자 모드: 켬 (F1)" if debug_mode else "개발자 모드: 끔 (F1)"
 	_style_hud_small_button(btn_dev)
 	btn_dev.add_theme_color_override("font_color", Color(0.72, 0.88, 0.98))
 	btn_dev.pressed.connect(func() -> void:
@@ -1412,7 +1412,7 @@ func _setup_camera_and_hud() -> void:
 	debug_label.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.08, 0.95))
 	debug_label.add_theme_constant_override("outline_size", 3)
 	debug_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	debug_label.visible = false
+	debug_label.visible = debug_mode
 	debug_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(debug_label)
 
@@ -3810,21 +3810,25 @@ func apply_debug_action(action: String) -> bool:
 				king_x = float(walls[0]["x"])
 			return true
 		"battle":
-			# 야간 전투 테스트: 밤으로 전환하고 성벽 앞에 도깨비를 배치
+			# 야간 전투 테스트: 밤으로 전환하고 세자 쪽 성벽 앞에 단단한 도깨비 3마리 배치
 			if phase != Phase.NIGHT:
 				_enter_night()
 			wave_spawn_queue = 0
 			wave_spawn_index = 0
 			tonight_wave_plan.clear()
 			dokkaebis.clear()
-			for side0 in [-1, 1]:
-				var wxi := 0 if side0 < 0 else 1
-				var wxp := float(walls[wxi]["x"])
+			var side0 := -1 if king_x < 0.0 else 1
+			var wxi := 0 if side0 < 0 else 1
+			var wxp := float(walls[wxi]["x"])
+			for k in range(3):
 				_spawn_dokkaebi(side0, "normal")
-				dokkaebis[dokkaebis.size() - 1]["x"] = wxp + float(side0) * 220.0
+				var de: Dictionary = dokkaebis[dokkaebis.size() - 1]
+				de["x"] = wxp + float(side0) * (140.0 + 70.0 * float(k))
+				de["hp"] = 8.0
+				de["max_hp"] = 8.0
 				night_dokkaebi_spawned += 1
 			phase_timer = maxf(phase_timer, 60.0)
-			add_banner("디버그: 야간 전투 테스트 — 성벽 앞 도깨비 2마리", 2.0)
+			add_banner("디버그: 야간 전투 테스트 — 세자 쪽 성벽 앞 도깨비 3마리", 2.0)
 			return true
 	return false
 
