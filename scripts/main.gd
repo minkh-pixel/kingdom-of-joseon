@@ -246,6 +246,7 @@ var vault_x := -75.0
 var has_royal_seal := true # 어보 (옥새)
 var has_protection_talisman := false # 1회 보호 부적
 var royal_seal_dropped := false
+var royal_seal_age := 0.0
 var royal_seal_x := 0.0
 var king_invuln := 0.0
 var move_input_override := 0.0
@@ -2906,8 +2907,11 @@ func step_simulation(delta: float) -> void:
 			add_banner("탈것의 기력이 돌아왔습니다 — 다시 전력질주할 수 있습니다", 2.0)
 	_check_mount_discoveries()
 
-	if royal_seal_dropped and absf(king_x - royal_seal_x) < 42.0:
+	if royal_seal_dropped:
+		royal_seal_age += delta
+	if royal_seal_dropped and royal_seal_age >= 0.5 and absf(king_x - royal_seal_x) < 34.0:
 		royal_seal_dropped = false
+		royal_seal_age = 0.0
 		has_royal_seal = true
 		add_banner("떨어진 어보를 되찾았습니다!", 2.5)
 		play_sfx("win")
@@ -7529,7 +7533,9 @@ func damage_king(variant_id: String = "") -> void:
 	elif has_royal_seal:
 		has_royal_seal = false
 		royal_seal_dropped = true
-		royal_seal_x = clampf(king_x - king_facing * 24.0, world_min_x + 40.0, world_max_x - 40.0)
+		# 어보는 세자 앞(바라보는 쪽) 70px 밖으로 튀어 떨어진다 — 0.5초 동안은 자동으로 되줍지 못하므로 달려가 주워야 한다
+		royal_seal_x = clampf(king_x - king_facing * 70.0, world_min_x + 40.0, world_max_x - 40.0)
+		royal_seal_age = 0.0
 		add_banner("엽전이 없어 어보가 떨어졌습니다! 다시 주우세요 — 도깨비가 가져가면 패배!", 3.2)
 		play_sfx("alert")
 		_autosave("royal_seal_dropped")

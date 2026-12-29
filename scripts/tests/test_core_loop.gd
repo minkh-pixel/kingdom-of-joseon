@@ -2823,9 +2823,12 @@ func _init() -> void:
 	main.damage_king("normal")
 	_assert(main.royal_seal_dropped == true and main.has_royal_seal == false and main.is_game_over == false, "S18-1: 엽전 0에서 피격 → 어보가 떨어짐 (즉시 패배 아님)")
 	var seal_x18: float = float(main.royal_seal_x)
+	_assert(absf(seal_x18 - main.king_x) >= 65.0 and main.royal_seal_dropped == true, "S18-1: 어보는 세자 앞 70px 밖으로 떨어짐 (즉시 자동 회수 아님 — %.0fpx)" % absf(seal_x18 - main.king_x))
+	main.step_simulation(0.2)
+	_assert(main.royal_seal_dropped == true and main.has_royal_seal == false, "S18-1: 떨어져 나온 직후 0.5초 안에는 자동 회수되지 않음 (달려가 주워야 함)")
 	main.king_x = seal_x18
-	main.step_simulation(0.1)
-	_assert(main.royal_seal_dropped == false and main.has_royal_seal == true, "S18-1: 떨어진 어보를 다시 주우면 회복")
+	main.step_simulation(0.6)
+	_assert(main.royal_seal_dropped == false and main.has_royal_seal == true, "S18-1: 떨어진 어보 자리로 가서 다시 주우면 회복")
 	# 어보가 떨어진 사이 도깨비가 어보 자리로 오면 패배 (기존 규칙 유지)
 	main.king_coins = 0
 	main.royal_seal_dropped = false
