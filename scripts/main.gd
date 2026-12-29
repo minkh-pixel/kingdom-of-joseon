@@ -1508,8 +1508,6 @@ func get_exploration_event_guide_text(ev: Dictionary) -> String:
 		parts.append("엽전 %d" % int(rw["coins"]))
 	if int(rw["jades"]) > 0:
 		parts.append("옥 %d" % int(rw["jades"]))
-	if int(rw["wood"]) > 0:
-		parts.append("목재 %d" % int(rw["wood"]))
 	if int(rw["talisman"]) > 0:
 		parts.append("보호 부적 1장")
 	var reward_txt := ", ".join(PackedStringArray(parts))
@@ -2509,7 +2507,7 @@ func _get_context_action() -> Dictionary:
 		if bool(nt.get("alive", true)):
 			var max_ot := int(balance.get_value("builder_work", "max_cut_orders", 2))
 			if int(nt.get("cut_orders", 0)) < max_ot:
-				return {"id": "lumber", "label": "나무 벌목 지시 (1엽전 · 목재 +1)", "enabled": king_coins >= 1}
+				return {"id": "lumber", "label": "나무 벌목 지시 (%d엽전 → 엽전 %d)" % [int(nt.get("order_cost", 1)), int(nt.get("yield_coins", 1))], "enabled": king_coins >= 1}
 			return {"id": "lumber", "label": "벌목 대기 밀림 (%d/%d)" % [int(nt.get("cut_orders", 0)), max_ot], "enabled": false}
 	if not dice_board.is_empty() and absf(king_x - float(dice_board.get("x", 680.0))) <= 90.0:
 		return {"id": "dice", "label": "주사위 굴리기 (%d엽전)" % int(dice_board.get("cost", 2)), "enabled": can_roll_dice()}
@@ -4874,7 +4872,7 @@ func get_nearby_guide_text() -> String:
 # ---------------- Sprint 13: 디버그 단축 (F9) ----------------
 func toggle_debug_mode() -> bool:
 	debug_mode = not debug_mode
-	add_banner(("개발자 모드 ON — 좌표·웨이브·디버그 키 표시 (N 밤/낮 · R 비 · C 엽전 · W 목재 · E 성벽 · B 전투)" if debug_mode else "유저 모드로 전환했습니다"), 2.5)
+	add_banner(("개발자 모드 ON — 좌표·웨이브·디버그 키 표시 (N 밤/낮 · R 비 · C 엽전 · W 엽전 드롭 · E 성벽 · B 전투)" if debug_mode else "유저 모드로 전환했습니다"), 2.5)
 	if btn_dev != null:
 		btn_dev.text = "개발자 모드: 켬 (F1)" if debug_mode else "개발자 모드: 끔 (F1)"
 	if debug_label != null:
