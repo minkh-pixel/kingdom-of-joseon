@@ -9549,7 +9549,6 @@ func _draw() -> void:
 	_draw_landmarks()
 	_draw_shipyard()
 	_draw_mount_sites()
-	_draw_mount_appearances()
 	_draw_signposts()
 	# 3m3. Sprint 14: 외곽 전초기지 · 삽살개 바위굴
 	_draw_outposts()
@@ -9666,6 +9665,8 @@ func _draw() -> void:
 	_draw_torches()
 	# 3t. Crown Prince on mount (세자, 기마 자세)
 	_draw_crown_prince_and_mount()
+	# Sprint 19: 영수 등장 이벤트(솟아오름·하늘 강림)는 세자 앞에 그려 확실히 보이게 한다
+	_draw_mount_appearances()
 	# 3t1. Sprint 14: 삽살개 동반자 · 후퇴선 안내 · 해질녘 귀환 화살표
 	_draw_sapsal_companion()
 	_draw_retreat_guide()
@@ -10633,7 +10634,7 @@ func _draw_mount_appearances() -> void:
 				for bi in range(pts.size() - 1):
 					draw_line(pts[bi], pts[bi + 1], Color(0.86, 0.96, 1.0, 0.78 * bolt_vis), 3.0)
 			# 4) 청룡 하강 (p 0.20~0.88 동안 gy-300 → gy, ease-in)
-			var land_p := clampf((p - 0.20) / 0.68, 0.0, 1.0)
+			var land_p := clampf((p - 0.18) / 0.70, 0.0, 1.0)
 			var y_off := -300.0 * (1.0 - land_p * land_p)
 			if p >= 0.16:
 				draw_circle(Vector2(mx, gy + y_off - 30.0), 72.0, Color(0.40, 0.86, 1.0, 0.16))
@@ -10665,7 +10666,7 @@ func _draw_mount_appearances() -> void:
 				var gx := mx + float(gi - 1) * split * 0.55
 				draw_line(Vector2(gx, gy + 1.0), Vector2(gx, gy - 10.0 - crack_p * 26.0 - sin(anim_time * 12.0 + float(gi)) * 6.0), Color(0.44, 0.98, 0.82, 0.70 * crack_p), 2.5)
 			# 해태 솟아오름 (p 0.22~0.90 동안 gy+88 → gy, smoothstep)
-			var rise_p := clampf((p - 0.22) / 0.68, 0.0, 1.0)
+			var rise_p := clampf((p - 0.18) / 0.70, 0.0, 1.0)
 			var smooth := rise_p * rise_p * (3.0 - 2.0 * rise_p)
 			var rise_off := 88.0 * (1.0 - smooth)
 			if p >= 0.16:
