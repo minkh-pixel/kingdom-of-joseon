@@ -143,6 +143,9 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			loaded: 0,
 			done: false,
 		};
+		if (fileSize && fileSize > 1000000) {
+			return loadFetchResilient(file, tracker[file], fileSize, raw);
+		}
 		return fetch(file).then(function (response) {
 			if (!response.ok) {
 				return Promise.reject(new Error(`Failed loading file '${file}'`));
@@ -152,6 +155,101 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 				return Promise.resolve(tr);
 			}
 			return tr.arrayBuffer();
+		});
+	}
+
+	// Resilient ranged loader for large files on slow/flaky links.
+	function loadFetchResilient(file, stat, fileSize, raw) {
+		const CHUNK = 131072;
+		const CONCURRENCY = 6;
+		const MIN_SPLIT = 32768;
+		const REQ_TIMEOUT_MS = 18000;
+		const LEAF_ATTEMPTS = 10;
+		const n = Math.ceil(fileSize / CHUNK);
+		const chunks = new Array(n);
+		let nextIdx = 0;
+
+		function fetchRange(start, end, attemptsLeft) {
+			return new Promise(function (resolve, reject) {
+				const ctrl = new AbortController();
+				const timer = setTimeout(function () {
+					ctrl.abort();
+					reject(new Error('timeout'));
+				}, REQ_TIMEOUT_MS);
+				fetch(file, { headers: { 'Range': `bytes=${start}-${end}` }, signal: ctrl.signal }).then(function (response) {
+					if (response.status !== 206 && response.status !== 200) {
+						throw new Error('bad status ' + response.status);
+					}
+					if (response.status === 200) {
+						return response.arrayBuffer().then(function (buf) { return buf.slice(start, end + 1); });
+					}
+					return response.arrayBuffer();
+				}).then(function (buf) {
+					clearTimeout(timer);
+					if (!buf || buf.byteLength !== (end - start + 1)) {
+						throw new Error('short read');
+					}
+					resolve(buf);
+				}).catch(function (err) {
+					clearTimeout(timer);
+					reject(err);
+				});
+			}).catch(function (err) {
+				const len = end - start + 1;
+				if (len > MIN_SPLIT) {
+					const mid = start + Math.floor(len / 2) - 1;
+					return Promise.all([fetchRange(start, mid, LEAF_ATTEMPTS), fetchRange(mid + 1, end, LEAF_ATTEMPTS)]).then(function (parts) {
+						const a = new Uint8Array(parts[0]);
+						const b = new Uint8Array(parts[1]);
+						const out = new Uint8Array(a.length + b.length);
+						out.set(a, 0);
+						out.set(b, a.length);
+						return out.buffer;
+					});
+				}
+				if (attemptsLeft <= 1) {
+					return Promise.reject(err);
+				}
+				return new Promise(function (r) { setTimeout(r, 600); }).then(function () {
+					return fetchRange(start, end, attemptsLeft - 1);
+				});
+			});
+		}
+
+		function worker() {
+			if (nextIdx >= n) {
+				return Promise.resolve();
+			}
+			const idx = nextIdx++;
+			const start = idx * CHUNK;
+			const end = Math.min(fileSize - 1, start + CHUNK - 1);
+			return fetchRange(start, end, LEAF_ATTEMPTS).then(function (buf) {
+				chunks[idx] = new Uint8Array(buf);
+				stat.loaded += buf.byteLength;
+				return worker();
+			});
+		}
+
+		const workers = [];
+		for (let w = 0; w < Math.min(CONCURRENCY, n); w++) {
+			workers.push(worker());
+		}
+		return Promise.all(workers).then(function () {
+			const all = new Uint8Array(fileSize);
+			let off = 0;
+			for (let i = 0; i < n; i++) {
+				all.set(chunks[i], off);
+				off += chunks[i].length;
+			}
+			stat.loaded = fileSize;
+			stat.done = true;
+			const isWasm = file.indexOf('.wasm') >= 0;
+			const blob = new Blob([all], { type: isWasm ? 'application/wasm' : 'application/octet-stream' });
+			const resp = new Response(blob, { status: 200, headers: { 'content-type': blob.type, 'content-length': String(fileSize) } });
+			if (raw) {
+				return Promise.resolve(resp);
+			}
+			return resp.arrayBuffer();
 		});
 	}
 
@@ -782,7 +880,7 @@ const Engine = (function () {
 			 * @return {!Promise} A Promise that resolves once the file is loaded.
 			 */
 			preloadFile: function (file, path) {
-				const size = typeof (file) == 'string' ? this.config.fileSizes[file] : 0;
+				const size = typeof (file) == 'string' ? (this.config.fileSizes[file] || this.config.fileSizes[file.split('?')[0]] || 0) : 0;
 				return preloader.preload(file, path, size);
 			},
 
