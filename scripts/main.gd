@@ -513,6 +513,7 @@ func _apply_balance() -> void:
 	day_duration = float(balance.get_value("cycle", "day_duration_sec", day_duration))
 	dusk_warning_sec = float(balance.get_value("cycle", "dusk_warning_sec", dusk_warning_sec))
 	night_duration = float(balance.get_value("cycle", "night_duration_sec", night_duration))
+	dawn_summary_sec = float(balance.get_value("cycle", "dawn_summary_sec", dawn_summary_sec))
 	water_y = ground_y + float(balance.get_value("water", "y_offset", 88.0))
 	gallop_ramp_sec = float(balance.get_value("movement", "gallop_ramp_sec", 0.9))
 	gallop_mult = float(balance.get_value("movement", "gallop_mult", 1.28))
@@ -1270,18 +1271,25 @@ func _update_merchant(delta: float) -> void:
 			play_sfx("coin")
 			merchant["trip_count"] = int(merchant.get("trip_count", 0)) + 1
 			merchant["mode"] = "home"
-			merchant["timer"] = 0.0
+			# Sprint 20: 귀환 후 재출발 쿨다운 — 한 번 다녀오면 rest_cooldown_sec 동안 쉰다
+			merchant["timer"] = float(mcfg.get("rest_cooldown_sec", 65.0))
 			_autosave("merchant_return")
 
 
 func _merchant_offer_coin() -> bool:
 	if merchant.is_empty():
 		return false
-	if str(merchant.get("mode", "home")) != "home":
+	var mcfg: Dictionary = balance.data.get("merchant", {}) if balance.data.get("merchant", {}) is Dictionary else {}
+	var mode_now := str(merchant.get("mode", "home"))
+	if mode_now != "home":
 		king_coins = mini(king_max_coins, king_coins + 1)
 		add_banner("보부상이 멀리 다녀오는 중입니다 (남은 시간 %.0f초)" % maxf(0.0, float(merchant.get("timer", 0.0))), 2.0)
 		return false
-	var mcfg: Dictionary = balance.data.get("merchant", {}) if balance.data.get("merchant", {}) is Dictionary else {}
+	if float(merchant.get("timer", 0.0)) > 0.0:
+		# Sprint 20: 귀환 직후 재출발 쿨다운 — 엽전을 돌려주고 남은 시간을 알린다
+		king_coins = mini(king_max_coins, king_coins + 1)
+		add_banner("보부상이 쉬고 있습니다 — 다음 출발까지 %.0f초" % float(merchant.get("timer", 0.0)), 2.0)
+		return false
 	var home := float(merchant.get("home_x", 150.0))
 	var coin_cost := int(mcfg.get("advance_cost", 1))
 	merchant["coins"] = int(merchant.get("coins", 0)) + 1
@@ -3050,8 +3058,8 @@ func step_simulation(delta: float) -> void:
 
 
 func get_dokkaebi_speed() -> float:
-	var ratio := float(balance.get_value("dokkaebi", "speed_ratio_to_king", 0.6))
-	return king_speed * ratio
+	# Sprint 20: 도깨비 속도는 탈것과 무관한 절대 속도(px/s) — 탈것 업그레이드가 추격전에서 실제 이득이 된다
+	return float(balance.get_value("dokkaebi", "speed", 190.0))
 
 
 func get_wave_count_for_day(d: int) -> int:
@@ -3381,74 +3389,92 @@ func get_night_wave_count(for_day: int = -1) -> int:
 	return mini(cnt, cap)
 
 
-func _build_tonight_wave_plan(for_day: int = -1) -> Array[Dictionary]:
-	# Sprint 14: 당일 밤 웨이브 편성표를 미리 만들어 삽살개 예고와 양쪽 동시 압박에 쓴다
+func _half_up(x: float) -> int:
+	# Sprint 20: GDScript round() 와 Python round() 의 .5 경계 차이를 없애기 위한 공용 반올림
+	return int(floor(x + 0.5))
+
+
+func get_direction_share_left(for_day: int = -1) -> float:
+	# Sprint 20: 일차별 방향 분배 — 왼쪽(−1)으로 오는 비율 (표가 없으면 0.5)
+	var d := day if for_day < 0 else for_day
+	var shares: Variant = balance.get_value("wave_scaling", "direction_share_left_by_day", [])
+	if shares is Array and (shares as Array).size() > 0:
+		var arr: Array = shares
+		return clampf(float(arr[(maxi(1, d) - 1) % arr.size()]), 0.0, 1.0)
+	return 0.5
+
+
+func get_tonight_wave_counts(for_day: int = -1) -> Dictionary:
+	# Sprint 20: 일차별 결정론적 웨이브 구성 — 수량 곡선(base_by_day·확장·붉은 달) 위에
+	# 특수 개체 등장 시점(from_day·최소 수·비율·상한)을 표로 고정한다.
 	var d := day if for_day < 0 else for_day
 	var cnt := get_night_wave_count(d)
+	var g: Dictionary = balance.get_value("wave_scaling", "guarantees", {})
+	var bm := is_blood_moon_night(d)
+	var rest := is_rest_day(d)
+	var flyer := 0
+	if d >= int(g.get("flyer_from_day", 3)) and cnt >= int(g.get("flyer_min_wave", 4)):
+		flyer = maxi(int(g.get("flyer_min", 1)), _half_up(float(cnt) * float(g.get("flyer_share", 0.12))))
+		if bm:
+			flyer += int(g.get("blood_moon_flyer_extra", 1))
+		flyer = mini(flyer, int(g.get("flyer_max", 5)))
+	var brute := 0
+	if d >= int(g.get("brute_from_day", 4)) and cnt >= int(g.get("brute_min_wave", 5)):
+		brute = maxi(int(g.get("brute_min", 1)), _half_up(float(cnt) * float(g.get("brute_share", 0.08))))
+		if bm:
+			brute += int(g.get("blood_moon_brute_extra", 1))
+		brute = mini(brute, int(g.get("brute_max", 3)))
+	var thief := 0
+	if d >= int(g.get("thief_from_day", 4)) and cnt >= int(g.get("thief_min_wave", 5)) and not rest:
+		thief = maxi(int(g.get("thief_min", 1)), _half_up(float(cnt) * float(g.get("thief_share", 0.05))))
+		if bm:
+			thief += int(g.get("blood_moon_thief_extra", 1))
+		var tmax := int(g.get("thief_max_per_night_blood_moon", 3)) if bm else int(g.get("thief_max_per_night", 1))
+		thief = mini(thief, tmax)
+	var swift := 0
+	if d >= int(g.get("swift_from_day", 2)):
+		swift = maxi(int(g.get("swift_min", 1)), _half_up(float(cnt) * float(g.get("swift_share", 0.25))))
+	# 합이 cnt 를 넘으면 swift → flyer → brute → thief 순으로 줄인다
+	var over := swift + flyer + brute + thief - cnt
+	if over > 0:
+		var cut := mini(over, swift)
+		swift -= cut
+		over -= cut
+	if over > 0:
+		var cut2 := mini(over, flyer)
+		flyer -= cut2
+		over -= cut2
+	if over > 0:
+		var cut3 := mini(over, brute)
+		brute -= cut3
+		over -= cut3
+	if over > 0:
+		thief = maxi(0, thief - over)
+	var normal := maxi(0, cnt - swift - flyer - brute - thief)
+	return {"normal": normal, "swift": swift, "flyer": flyer, "brute": brute, "thief": thief, "total": cnt}
+
+
+func _build_tonight_wave_plan(for_day: int = -1) -> Array[Dictionary]:
+	# Sprint 14: 당일 밤 웨이브 편성표를 미리 만들어 삽살개 예고와 양쪽 동시 압박에 쓴다
+	# Sprint 20: 변종별 수량은 일차별 결정론 표(get_tonight_wave_counts), 좌우 배분은 direction_share_left_by_day
+	var d := day if for_day < 0 else for_day
 	var plan: Array[Dictionary] = []
+	var cnt := get_night_wave_count(d)
 	if cnt <= 0:
 		return plan
-	var variants: Dictionary = balance.get_value("dokkaebi", "variants", {})
-	var g: Dictionary = balance.get_value("wave_scaling", "guarantees", {})
-	var ids: Array = []
-	for vid in variants.keys():
-		if d >= int((variants[vid] as Dictionary).get("from_day", 1)):
-			ids.append(str(vid))
-	if ids.is_empty():
-		ids = ["normal"]
-	var total_w := 0
-	for vid in ids:
-		total_w += int((variants[vid] as Dictionary).get("weight", 1))
-	# 1) 기본 분배 (가중치) — 변종별 최소 보장
-	var counts: Dictionary = {}
-	for i in range(cnt):
-		var roll := randi_range(1, maxi(1, total_w))
-		var acc := 0
-		var chosen := str(ids[0])
-		for vid in ids:
-			acc += int((variants[vid] as Dictionary).get("weight", 1))
-			if roll <= acc:
-				chosen = str(vid)
-				break
-		counts[chosen] = int(counts.get(chosen, 0)) + 1
-	var max_thief := 1 if d < int(balance.get_value("blood_moon", "first_day", 5)) else 2
-	if int(counts.get("thief", 0)) > max_thief:
-		var excess := int(counts["thief"]) - max_thief
-		counts["thief"] = max_thief
-		counts["normal"] = int(counts.get("normal", 0)) + excess
-	# 2) 보장: 날도깨비 / 거대 도깨비 / 어보도둑
-	var need_flyer := 0
-	if d >= int(g.get("flyer_from_day", 3)) and cnt >= int(g.get("flyer_min_wave", 6)):
-		need_flyer = int(g.get("flyer_min", 1))
-		if is_blood_moon_night(d):
-			need_flyer += 1
-	while int(counts.get("flyer", 0)) < need_flyer:
-		_promote_plan_variant(counts, "flyer", ids)
-	var need_brute := 0
-	if d >= int(g.get("brute_from_day", 4)) and cnt >= int(g.get("brute_min_wave", 7)):
-		need_brute = int(g.get("brute_min", 1))
-		if is_blood_moon_night(d):
-			need_brute += int(g.get("blood_moon_brute_extra", 1))
-	while int(counts.get("brute", 0)) < need_brute:
-		_promote_plan_variant(counts, "brute", ids)
-	var need_thief := 0
-	if d >= int(g.get("thief_from_day", 4)) and cnt >= int(g.get("thief_min_wave", 6)) and not is_rest_day(d):
-		need_thief = int(g.get("thief_min", 1))
-		if is_blood_moon_night(d):
-			need_thief += int(g.get("blood_moon_thief_extra", 1))
-	while int(counts.get("thief", 0)) < need_thief:
-		_promote_plan_variant(counts, "thief", ids)
-	# 3) 편성 -> 양쪽 교대 배치 (3일차부터 양쪽 동시 압박: 좌/우 한 마리씩 쌍으로)
+	var counts := get_tonight_wave_counts(d)
+	var left_share := get_direction_share_left(d)
 	var left_list: Array = []
 	var right_list: Array = []
-	var li := 0
-	for vid2 in counts.keys():
-		for k in range(int(counts[vid2])):
-			if li % 2 == 0:
-				left_list.append(str(vid2))
-			else:
-				right_list.append(str(vid2))
-			li += 1
+	for vid in ["normal", "swift", "flyer", "brute", "thief"]:
+		var v := int(counts.get(vid, 0))
+		if v <= 0:
+			continue
+		var lv := clampi(_half_up(float(v) * left_share), 0, v)
+		for k in range(lv):
+			left_list.append(vid)
+		for k in range(v - lv):
+			right_list.append(vid)
 	# 위험 변종을 뒤쪽에 배치해 긴장감을 유지
 	left_list.sort_custom(func(a, b): return _plan_sort_key(a) < _plan_sort_key(b))
 	right_list.sort_custom(func(a, b): return _plan_sort_key(a) < _plan_sort_key(b))
@@ -3468,19 +3494,6 @@ func _plan_sort_key(vid: String) -> int:
 		"flyer": return 5
 		"swift": return 3
 	return 1
-
-
-func _promote_plan_variant(counts: Dictionary, target: String, ids: Array) -> void:
-	if not ids.has(target):
-		return
-	# 치환 가능한 변종(일반 -> 그 외 순)에서 하나 빼서 target으로
-	for donor in ["normal", "swift", "flyer"]:
-		if donor == target:
-			continue
-		if int(counts.get(donor, 0)) > 0:
-			counts[donor] = int(counts[donor]) - 1
-			counts[target] = int(counts.get(target, 0)) + 1
-			return
 
 
 func get_tonight_wave_plan() -> Array[Dictionary]:
@@ -7798,7 +7811,8 @@ func _enter_night() -> void:
 	else:
 		tonight_wave_plan = _build_tonight_wave_plan(day)
 		wave_spawn_queue = tonight_wave_plan.size()
-	wave_spawn_timer = 0.5
+	# Sprint 20: 첫 출현 타이밍 — 해가 진 뒤 정비할 틈을 주는 first_spawn_delay_sec(2.0초, 기존 0.5초)
+	wave_spawn_timer = float(balance.get_value("wave_scaling", "first_spawn_delay_sec", 2.0))
 	night_dokkaebi_spawned = 0
 	night_dokkaebi_defeated = 0
 	night_coins_earned = 0
@@ -11648,6 +11662,8 @@ func _draw_merchant() -> void:
 		var lbl := "보부상 · 1엽전 → %d엽전" % int(balance.get_value("merchant", "return_coins", 8))
 		if not gift_done:
 			lbl = "보부상 · 첫 방문 무료 %d엽전" % int(balance.get_value("merchant", "first_gift_coins", 8))
+		elif float(merchant.get("timer", 0.0)) > 0.0:
+			lbl = "보부상 · 휴식 중 (다음 출발까지 %d초)" % int(ceil(float(merchant.get("timer", 0.0))))
 		_draw_nameplate(mx, gy - 86.0, lbl, Color(1.0, 0.94, 0.66))
 	elif mode == "away":
 		_draw_nameplate(mx, gy - 66.0, "보부상 · 장에 다녀오는 중 %d초" % int(ceil(maxf(0.0, float(merchant.get("timer", 0.0))))), Color(0.86, 0.86, 0.74))

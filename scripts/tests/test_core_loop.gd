@@ -27,13 +27,13 @@ func _init() -> void:
 	# [v0] Balance, State Machine, First Build, First Night, Seal Loss
 	# =========================================================
 	_assert(main.king_coins == 10 and main.king_max_coins == 20, "v0(18): King starts with 10/20 coins (엽전=체력 · 시작 10)")
-	_assert(is_equal_approx(main.get_dokkaebi_speed(), main.king_speed * 0.6), "v0: Dokkaebi speed is 0.6x king speed")
-	_assert(main.get_wave_count_for_day(1) == 3, "v0: Night 1 wave count = 3 (Sprint 15 상향)")
-	_assert(main.get_wave_count_for_day(2) == 5, "v0: Night 2 wave count = 5 (Sprint 15 상향)")
-	_assert(main.get_wave_count_for_day(15) == 26, "v0: Night wave capped at 26 (Sprint 15 base table)")
-	_assert(is_equal_approx(main.day_duration, 120.0), "v0: Day duration is 120s")
-	_assert(is_equal_approx(main.dusk_warning_sec, 10.0), "v0: Dusk warning is 10s")
-	_assert(is_equal_approx(main.night_duration, 90.0), "v0: Night duration is 90s")
+	_assert(is_equal_approx(main.get_dokkaebi_speed(), 190.0) and is_equal_approx(float(main.balance.get_value("dokkaebi", "speed", 0.0)), 190.0) and main.balance.get_value("dokkaebi", "speed_ratio_to_king", null) == null, "v0(S20): Dokkaebi speed = 탈것 무관 절대 190 px/s (기존 0.6x 탈것속도)")
+	_assert(main.get_wave_count_for_day(1) == 4, "v0(S20): Night 1 wave count = 4 (Sprint 20 웨이브 곡선)")
+	_assert(main.get_wave_count_for_day(2) == 6, "v0(S20): Night 2 wave count = 6 (Sprint 20 웨이브 곡선)")
+	_assert(main.get_wave_count_for_day(15) == 37, "v0(S20): Night wave capped at 37 (Sprint 20 base table)")
+	_assert(is_equal_approx(main.day_duration, 90.0), "v0(S20): Day duration is 90s (Sprint 20 · 기존 120s)")
+	_assert(is_equal_approx(main.dusk_warning_sec, 15.0), "v0(S20): Dusk warning is 15s (Sprint 20 · 기존 10s)")
+	_assert(is_equal_approx(main.night_duration, 75.0), "v0(S20): Night duration is 75s (Sprint 20 · 기존 90s)")
 	_assert(main.has_royal_seal == true, "v0: Starts with royal seal")
 
 	# Movement right to wall_R (Sprint 14: 분산 배치로 x=620) & first build (cost 1)
@@ -557,9 +557,9 @@ func _init() -> void:
 	main.has_quarry_tech = true
 	main.game_started = true
 	_assert(main.is_blood_moon_night(5) and main.is_blood_moon_night(10) and not main.is_blood_moon_night(4), "S10: Blood Moon every 5th day (5, 10, ...)")
-	_assert(main.get_night_wave_count(5) == 21 and main.get_wave_count_for_day(5) == 14, "S10: Blood Moon night wave = ceil(14*1.5) = 21")
+	_assert(main.get_night_wave_count(5) == 23 and main.get_wave_count_for_day(5) == 15, "S10/S20: Blood Moon night wave = ceil(15*1.5) = 23 (Sprint 20 표)")
 	_assert(main.is_rest_day(6) == true and main.is_rest_day(5) == false, "S10: Day after Blood Moon is a rest day")
-	_assert(main.get_night_wave_count(6) == 15, "S10: Rest day night wave = 17 - 2 = 15")
+	_assert(main.get_night_wave_count(6) == 16, "S10/S20: Rest day night wave = 18 - 2 = 16 (Sprint 20 표)")
 	main.day = 5
 	main.king_coins = 5
 	main.vault_coins = 0
@@ -567,7 +567,7 @@ func _init() -> void:
 	main.dropped_coins.clear()
 	main.dokkaebis.clear()
 	main._enter_night()
-	_assert(main.wave_spawn_queue == 21 and main.is_blood_moon_night(), "S10: _enter_night on day 5 queues Blood Moon wave of 21")
+	_assert(main.wave_spawn_queue == 23 and main.is_blood_moon_night(), "S10/S20: _enter_night on day 5 queues Blood Moon wave of 23")
 	main.night_dokkaebi_defeated = 12
 	main.night_dokkaebi_spawned = 15
 	main.dokkaebis.clear()
@@ -778,7 +778,7 @@ func _init() -> void:
 	main.day = 1
 	main._spawn_dokkaebi(1, "normal")
 	_assert(is_equal_approx(float(main.dokkaebis[0]["max_hp"]), float(main.balance.get_value("dokkaebi", "base_hp", 3.4)) * 1.35), "S12(18): Region 2 dokkaebi HP x1.35 (기본 %.1f -> %.2f)" % [float(main.balance.get_value("dokkaebi", "base_hp", 3.4)), float(main.dokkaebis[0]["max_hp"])])
-	_assert(main.get_night_wave_count(1) == 4, "S12: Region 2 wave x1.15 (ceil 3*1.15 = 4)")
+	_assert(main.get_night_wave_count(1) == 5, "S12/S20: Region 2 wave x1.15 (ceil 4*1.15 = 5)")
 	main.dokkaebis.clear()
 
 	# --- 화포장 (Fire Master) ---
@@ -1164,7 +1164,7 @@ func _init() -> void:
 	main.has_quarry_tech = true
 	main.game_started = true
 	var ws_table: Array = main.balance.get_value("wave_scaling", "base_by_day", [])
-	_assert(ws_table.size() >= 12 and main.get_wave_count_for_day(1) == 3 and main.get_wave_count_for_day(2) == 5 and main.get_wave_count_for_day(3) == 8, "S14: 웨이브 스케일링 표(1일 3·2일 5·3일 8마리 — Sprint 15 상향)")
+	_assert(ws_table.size() >= 12 and main.get_wave_count_for_day(1) == 4 and main.get_wave_count_for_day(2) == 6 and main.get_wave_count_for_day(3) == 9, "S14/S20: 웨이브 스케일링 표(1일 4·2일 6·3일 9마리 — Sprint 20 웨이브 곡선)")
 	_assert(is_equal_approx(main.get_wave_scale_multiplier(), 1.0), "S14: 신규 시작은 위협 배수 x1.00")
 	_assert(is_equal_approx(main.get_wave_spawn_interval(1), 1.6) and main.get_wave_spawn_interval(3) < 1.6 and main.get_wave_spawn_interval(20) >= 0.8, "S14: 웨이브 간격 3일차부터 단축·최소 0.8s")
 	# 영토 확장(성벽·망루·논·화차·본진)이 위협을 키운다
@@ -2997,11 +2997,12 @@ func _init() -> void:
 	main.dropped_coins.clear()
 	main.king_coins = 5
 	main.drop_coin()
-	_assert(main.merchant.get("mode", "") == "away" and main.king_coins == 4 and float(main.merchant.get("timer", 0.0)) > 10.0, "S18-3: 보부상에게 1엽전을 주면(드롭) 멀리 다녀오는 중 (12초)")
-	for _i in range(165):
+	_assert(main.merchant.get("mode", "") == "away" and main.king_coins == 4 and float(main.merchant.get("timer", 0.0)) > 45.0, "S18-3/S20: 보부상에게 1엽전을 주면(드롭) 멀리 다녀오는 중 (trip_sec 50초)")
+	# Sprint 20: 왕복 54.5초(나가기 2.3 + 체류 50 + 귀환 2.15) → 60초를 진행해야 돌아온다
+	for _i in range(600):
 		main.step_simulation(0.1)
 	var merchant_returned18: int = main.dropped_coins.size() + maxi(0, main.king_coins - 4)
-	_assert(main.merchant.get("mode", "") == "home" and int(main.merchant.get("trip_count", 0)) == 1 and merchant_returned18 >= 8, "S18-3: 보부상이 돌아와 엽전 8닢을 왕 앞에 뿌림 (여행 %d회 · 바닥+회수 %d닢)" % [int(main.merchant.get("trip_count", 0)), merchant_returned18])
+	_assert(main.merchant.get("mode", "") == "home" and int(main.merchant.get("trip_count", 0)) == 1 and merchant_returned18 >= 8, "S18-3/S20: 보부상이 돌아와 엽전 8닢을 왕 앞에 뿌림 (여행 %d회 · 바닥+회수 %d닢)" % [int(main.merchant.get("trip_count", 0)), merchant_returned18])
 	_assert(int(main.balance.get_value("merchant", "advance_cost", 0)) == 1 and int(main.balance.get_value("merchant", "return_coins", 0)) == 8 and int(main.balance.get_value("merchant", "first_gift_coins", 0)) == 8, "S18-3: 보부상 수치 — 1엽전 → 8엽전 · 첫 방문 무료 8엽전")
 	# 기존 행상인 봇짐(3엽전 겜블)·탐험 이벤트 보부상 막사와 역할 분리 확인
 	_assert(str(main.balance.get_value("peddler", "label", "")).find("행상인") != -1 and str(main.balance.get_value("merchant", "label", "")) == "보부상", "S18-3: 역할 정리 — 행상인 봇짐(겜블 스탠드)과 보부상 NPC 분리")
@@ -3178,7 +3179,7 @@ func _init() -> void:
 	var x_dash0_18: float = float(dk18["x"])
 	main.step_simulation(0.1)
 	var dash_move18: float = absf(float(dk18["x"]) - x_dash0_18)
-	_assert(str(dk18.get("dash_state", "")) == "dash" and absf(dash_move18 - 37.4) < 3.0, "S18-8: 돌진 속도 x2.4 (0.1초 %.1fpx ≈ 정상 15.6px의 2.4배 37.4px)" % dash_move18)
+	_assert(str(dk18.get("dash_state", "")) == "dash" and absf(dash_move18 - float(main.get_dokkaebi_speed()) * 2.4 * 0.1) < 3.0, "S18-8/S20: 돌진 속도 x2.4 (0.1초 %.1fpx ≈ 정상 %.1fpx의 2.4배 %.1fpx)" % [dash_move18, float(main.get_dokkaebi_speed()) * 0.1, float(main.get_dokkaebi_speed()) * 2.4 * 0.1])
 	main.step_simulation(0.1)
 	_assert(main.king_coins == 8 and main.dropped_coins.size() == 2 and str(dk18.get("dash_state", "")) == "" and float(dk18.get("dash_cd_timer", 0.0)) > 0.0 and float(dk18.get("attack_timer", 0.0)) > 0.0, "S18-8: 돌진 적중 → 엽전 2닢 튀어 흩어짐 · 돌진 쿨다운 2.4초 · 같은 도깨비 공격 쿨다운 1.1초")
 	# 피하기: 예비 동작 중에 세자가 멀어지면 빗나감
@@ -3281,7 +3282,7 @@ func _init() -> void:
 	var st1_18: float = main.mount_stamina
 	_assert(main.stamina_tired == true and absf(st1_18 - 6.0) < 0.5, "S18-9: 멈추면 기력 회복 +6.0/초 (1초 후 %.1f · 아직 지침 — 해제 기준 30%%)" % st1_18)
 	main.step_simulation(4.2)
-	_assert(main.stamina_tired == false and main.mount_stamina >= 30.0, "S18-9: 30%(%.1f) 회복되면 지침 해제 — 다시 전력질주 가능" % [float(main.mount_max_stamina) * 0.3])
+	_assert(main.stamina_tired == false and main.mount_stamina >= 30.0, "S18-9: 30%%(%.1f) 회복되면 지침 해제 — 다시 전력질주 가능" % [float(main.mount_max_stamina) * 0.3])
 	_assert(is_equal_approx(float(main.balance.get_value("stamina", "regen_idle_per_sec", 0.0)), 6.0) and is_equal_approx(float(main.balance.get_value("stamina", "regen_walk_per_sec", 0.0)), 3.0) and is_equal_approx(float(main.balance.get_value("stamina", "regen_run_per_sec", 0.0)), 1.5) and is_equal_approx(float(main.balance.get_value("stamina", "tired_recover_threshold", 0.0)), 0.3), "S18-9: 지구력 회복 규칙 — 정지 6/초 · 걷기 3/초 · 달리기 1.5/초 · 해제 30%")
 	var mounts18: Dictionary = main.balance.data.get("mounts", {})
 	_assert(is_equal_approx(float(mounts18["horse"]["speed"]), 260.0) and is_equal_approx(float(mounts18["horse"]["sprint_drain_per_sec"]), 12.0) and is_equal_approx(float(mounts18["haetae"]["speed"]), 310.0) and is_equal_approx(float(mounts18["haetae"]["sprint_drain_per_sec"]), 13.0) and is_equal_approx(float(mounts18["cheongryong"]["speed"]), 350.0) and is_equal_approx(float(mounts18["cheongryong"]["sprint_drain_per_sec"]), 14.0), "S18-9: 탈것별 속도·지구력 — 말 260/12(8.3초) · 해태 310/13(10초) · 청룡 350/14(11.4초)")
@@ -3584,6 +3585,174 @@ func _init() -> void:
 	_assert(main.load_game() == true and main.haetae_unlocked == false and int(main._get_mount_site_runtime("haetae").get("paid_jades", 0)) == 0 and bool(main._get_mount_site_runtime("haetae").get("appearing", false)) == false and main.current_mount == "horse", "S19-PT: 구버전 v8 세이브 호환 — 봉헌 진행도·강림 상태는 안전 기본값(0·꺼짐)")
 
 
+	# ======================================================================
+	# 20. Sprint 20: 웨이브 난이도 곡선 · 보부상 하향 · 하루 길이/탐험 · 도깨비 vs 왕 속도
+	# ======================================================================
+	main.restart_game()
+	main.has_quarry_tech = true
+	main._init_world()
+	main.has_quarry_tech = true
+	main.game_started = true
+	# --- 20-1. 일차별 수량 = 난이도 곡선: 1→10일차 매일 증가, 이후 비감소, 상한 유지 ---
+	var tbl20: Array = main.balance.get_value("wave_scaling", "base_by_day", [])
+	var mono20 := true
+	for i20 in range(9):
+		if int(tbl20[i20]) >= int(tbl20[i20 + 1]):
+			mono20 = false
+	var nondec20 := true
+	for i20 in range(tbl20.size() - 1):
+		if int(tbl20[i20]) > int(tbl20[i20 + 1]):
+			nondec20 = false
+	_assert(mono20 and nondec20 and tbl20.size() >= 12, "S20-1: 웨이브 표 1~10일차 매일 증가 + 이후 비감소 (%s)" % str(tbl20.slice(0, 10)))
+	_assert(main.get_wave_count_for_day(1) == 4 and main.get_wave_count_for_day(2) == 6 and main.get_wave_count_for_day(5) == 15 and main.get_wave_count_for_day(10) == 30 and main.get_wave_count_for_day(15) == 37, "S20-1: 일차별 수량 1일 4·2일 6·5일 15·10일 30·15일 37(상한)")
+	# 특수 개체 등장 시점: 잡귀 2일차 · 날도깨비 3일차 · 거대/어보도둑 4일차
+	var c20_1: Dictionary = main.get_tonight_wave_counts(1)
+	var c20_2: Dictionary = main.get_tonight_wave_counts(2)
+	var c20_3: Dictionary = main.get_tonight_wave_counts(3)
+	var c20_4: Dictionary = main.get_tonight_wave_counts(4)
+	_assert(int(c20_1["normal"]) == 4 and int(c20_1["swift"]) == 0 and int(c20_1["flyer"]) == 0 and int(c20_1["brute"]) == 0 and int(c20_1["thief"]) == 0, "S20-1: 1일차는 일반 도깨비 4마리만")
+	_assert(int(c20_2["swift"]) == 1 and int(c20_2["flyer"]) == 0 and int(c20_2["brute"]) == 0 and int(c20_2["thief"]) == 0, "S20-1: 2일차부터 잡귀 등장 (1마리 · 날도깨비/거대/어보도둑 없음)")
+	_assert(int(c20_3["flyer"]) == 1 and int(c20_3["brute"]) == 0 and int(c20_3["thief"]) == 0, "S20-1: 3일차부터 날도깨비 등장 (1마리 · 거대/어보도둑 없음)")
+	_assert(int(c20_4["brute"]) == 1 and int(c20_4["thief"]) == 1 and int(c20_4["flyer"]) == 1 and int(c20_4["swift"]) == 2 and int(c20_4["total"]) == 12, "S20-1: 4일차 거대 도깨비·어보도둑 등장 (일반 7·잡귀 2·날 1·거대 1·어보도둑 1 = 12)")
+	var c20_5: Dictionary = main.get_tonight_wave_counts(5)
+	_assert(int(c20_5["total"]) == 23 and int(c20_5["flyer"]) == 3 and int(c20_5["brute"]) == 2 and int(c20_5["thief"]) == 2, "S20-1: 붉은 달(5일차) 급증 — 15x1.5=23 · 날도깨비 3·거대 2·어보도둑 2")
+	var c20_6: Dictionary = main.get_tonight_wave_counts(6)
+	_assert(int(c20_6["total"]) == 16 and int(c20_6["thief"]) == 0, "S20-1: 휴식일(6일차) 18-2=16 · 어보도둑 없음")
+	# 방향 분배: 일차별 좌우 비율(왼쪽) 표 — 2일차 2/4 · 3일차 6/3 · 4일차 4/8
+	var dir2 := _count_plan_sides(main._build_tonight_wave_plan(2))
+	var dir3 := _count_plan_sides(main._build_tonight_wave_plan(3))
+	var dir4 := _count_plan_sides(main._build_tonight_wave_plan(4))
+	var dir5 := _count_plan_sides(main._build_tonight_wave_plan(5))
+	_assert(int(dir2.x) == 2 and int(dir2.y) == 4 and int(dir3.x) == 6 and int(dir3.y) == 3 and int(dir4.x) == 4 and int(dir4.y) == 8 and int(dir5.x) == 13 and int(dir5.y) == 10, "S20-1: 방향 분배 — 2일차 2/4 · 3일차 6/3 · 4일차 4/8 · 5일차(붉은달) 13/10")
+	_assert(is_equal_approx(main.get_direction_share_left(2), 0.33) and is_equal_approx(main.get_direction_share_left(4), 0.42) and is_equal_approx(main.get_direction_share_left(7), 0.6), "S20-1: direction_share_left_by_day 표(2일 0.33 · 4일 0.42 · 7일 0.6)")
+	var plan20_sum := 0
+	var plan20_by_day: Array = []
+	for d20 in range(1, 11):
+		plan20_by_day.append(main.get_tonight_wave_counts(d20)["total"])
+	plan20_sum = int(plan20_by_day[9])
+	_assert(plan20_sum == 45 and int(plan20_by_day[4]) == 23 and int(plan20_by_day[0]) == 4, "S20-1: 1~10일차 편성 수량 [%s] — 10일차 붉은 달 45 · 상한 50" % str(plan20_by_day))
+
+	# --- 20-2. 보부상 하향: 왕복 54.5초 + 재출발 쿨다운 65초 · 1회 순이익 +7 ---
+	_assert(is_equal_approx(float(main.balance.get_value("merchant", "trip_sec", 0.0)), 50.0) and is_equal_approx(float(main.balance.get_value("merchant", "rest_cooldown_sec", 0.0)), 65.0) and int(main.balance.get_value("merchant", "advance_cost", 0)) == 1 and int(main.balance.get_value("merchant", "return_coins", 0)) == 8, "S20-2: 보부상 수치 — 체류 50초(trip_sec) · 재출발 쿨다운 65초 · 1→8엽전")
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 400.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_x = 100.0
+	main.step_simulation(0.1)
+	_assert(main.merchant.get("first_gift_done", false) == true, "S20-2: 보부상 첫 방문 무료 선물 유지")
+	main.dropped_coins.clear()
+	main.king_coins = 5
+	main.drop_coin()
+	_assert(main.merchant.get("mode", "") == "away" and main.king_coins == 4, "S20-2: 보부상에게 1엽전 지불 → 장에 다녀오는 중(away)")
+	var t20 := 0.0
+	for _i20 in range(700):
+		if main.merchant.get("mode", "") == "home":
+			break
+		main.step_simulation(0.1)
+		t20 += 0.1
+	_assert(t20 >= 51.5 and t20 <= 56.0 and int(main.merchant.get("trip_count", 0)) == 1, "S20-2: 왕복+체류 %.1f초에 귀환 (장 체류 50초[나가기 포함] + 귀환 2.15 ≈ 52.2초 · 기존 14.2초)" % t20)
+	var cd20: float = float(main.merchant.get("timer", 0.0))
+	_assert(cd20 >= 64.0 and cd20 <= 65.01, "S20-2: 귀환 직후 재출발 쿨다운 %.1f초(rest_cooldown_sec 65) 부여" % cd20)
+	var coins_before_cd20: int = main.king_coins
+	main.drop_coin()
+	_assert(main.merchant.get("mode", "") == "home" and main.king_coins == coins_before_cd20 and main.banner_override_text.find("쉬고") != -1, "S20-2: 쿨다운 중에는 출발 불가 — 엽전 반환 + 안내 (mode home · 엽전 %d 유지)" % main.king_coins)
+	var t20b := 0.0
+	for _i20 in range(700):
+		if float(main.merchant.get("timer", 0.0)) <= 0.0:
+			break
+		main.step_simulation(0.1)
+		t20b += 0.1
+	_assert(t20b >= 63.5 and t20b <= 66.0, "S20-2: 쿨다운 %.1f초를 기다려야 다시 출발 가능" % t20b)
+	main.drop_coin()
+	_assert(main.merchant.get("mode", "") == "away", "S20-2: 쿨다운이 끝나면 다시 출발 (전체 주기 ≈ %.1f초)" % (t20 + cd20))
+	var cycle20: float = 52.2 + 65.0
+	_assert(cycle20 > main.day_duration and 52.2 + cycle20 > main.day_duration + main.night_duration, "S20-2: 전체 주기 %.1f초 · 두 번째 왕복 완료는 %.1f초 → 하루(낮+밤 %.0f초) 최대 1회 = 순 +7엽전 (기존 낮 120초에 8회 +56)" % [cycle20, 52.2 + cycle20, main.day_duration + main.night_duration])
+	# 하루 최대 수입 비교: 보부상 +7 vs 농장 1칸 4.5 · 2칸 9 · 사냥터 1곳 10 (낮 90초 기준)
+	var farm20: float = main.day_duration / float(main.balance.get_value("units", "farmer_interval_sec", 20.0)) * float(main.balance.get_value("units", "farmer_income", 1))
+	var hunt20: float = main.day_duration / float(main.balance.get_value("economy", "wildlife_respawn_base_sec", 18.0)) * 2.0
+	_assert(absf(farm20 - 4.5) < 0.01 and absf(hunt20 - 10.0) < 0.01 and 7.0 > farm20 and 7.0 < hunt20 * 2.0, "S20-2: 하루 수입 비교 — 보부상 +7 < 농장 2칸 %.1f · 사냥터 1곳 %.1f (보조 수입 수준)" % [farm20 * 2.0, hunt20])
+	main.dropped_coins.clear()
+
+	# --- 20-3. 하루 길이 · 해질녘 경고 · 밤 · 첫 출현 타이밍 ---
+	_assert(is_equal_approx(main.day_duration, 90.0) and is_equal_approx(main.dusk_warning_sec, 15.0) and is_equal_approx(main.night_duration, 75.0) and is_equal_approx(main.dawn_summary_sec, 4.0), "S20-3: 낮 90초 · 해질녘 경고 15초 · 밤 75초 · 새벽 정산 4초 (총 주기 169초 · 기존 210초)")
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.dusk_triggered_today = false
+	main.dokkaebis.clear()
+	main.phase_timer = 15.2
+	main.step_simulation(0.1)
+	var still_day20: bool = main.phase == main.Phase.DAY
+	main.step_simulation(0.2)
+	_assert(still_day20 and main.phase == main.Phase.DUSK_WARNING and float(main.phase_timer) <= 15.0, "S20-3: 해질녘 경고는 밤까지 15초 남은 시점에 시작 (경고 후 15초간 귀환)")
+	main.phase_timer = 0.05
+	main.step_simulation(0.1)
+	_assert(main.phase == main.Phase.NIGHT and is_equal_approx(float(main.phase_timer), main.night_duration), "S20-3: 경고가 끝나면 밤 시작 — 밤 길이 %.0f초" % main.night_duration)
+	_assert(float(main.wave_spawn_timer) >= 1.8 and float(main.wave_spawn_timer) <= 2.0, "S20-3: 밤 시작 직후 첫 출현까지 2.0초 대기(first_spawn_delay_sec · 기존 0.5초 · 같은 틱에 0.1초 경과 %.1f)" % float(main.wave_spawn_timer))
+	main.dokkaebis.clear()
+	for _i20 in range(15):
+		main.step_simulation(0.1)
+	_assert(main.night_dokkaebi_spawned == 0 and main.dokkaebis.is_empty(), "S20-3: 밤 시작 1.5초 시점에는 아직 도깨비 없음 (정비 틈)")
+	main.wave_spawn_timer = 0.01
+	main.step_simulation(0.1)
+	_assert(main.night_dokkaebi_spawned >= 1 and main.dokkaebis.size() >= 1, "S20-3: 첫 출현 후 웨이브가 진행됨")
+	main.dokkaebis.clear()
+	main.wave_spawn_queue = 0
+	main.phase = main.Phase.DAY
+	# 왕복 가능 거리 (낮 90초, 경고 전 실제 이동 75초 포함)
+	var horse20: float = float(main.balance.data["mounts"]["horse"]["speed"])
+	var haetae20: float = float(main.balance.data["mounts"]["haetae"]["speed"])
+	var cheong20: float = float(main.balance.data["mounts"]["cheongryong"]["speed"])
+	_assert(absf(main.day_duration * horse20 / 2.0 - 11700.0) < 1.0 and absf(main.day_duration * haetae20 / 2.0 - 13950.0) < 1.0 and absf(main.day_duration * cheong20 / 2.0 - 15750.0) < 1.0, "S20-3: 낮 90초 왕복 가능 편도 거리(달리기) — 말 11,700 · 해태 13,950 · 청룡 15,750px (기존 120초: 15,600·18,600·21,000)")
+	_assert(8850.0 * 2.0 / horse20 <= main.day_duration and 19055.0 * 2.0 / cheong20 > main.day_duration, "S20-3: 첫 외곽 이정표(8,850) 왕복 %.0f초 <= 낮 90초 · 해태 제단(19,055) 왕복 말 %.0f초 > 90초(전력질주·이정표 귀환 필요)" % [8850.0 * 2.0 / horse20, 19055.0 * 2.0 / horse20])
+
+	# --- 20-4. 도깨비 속도 vs 왕 속도: 절대 190 px/s · '전력질주 > 도깨비 > 지친 걷기' · 추격 시뮬레이션 ---
+	var dk_spd20: float = main.get_dokkaebi_speed()
+	var var20: Dictionary = main.balance.get_value("dokkaebi", "variants", {})
+	var swift20: float = dk_spd20 * float(var20["swift"]["speed_mult"])
+	var thief20: float = dk_spd20 * float(var20["thief"]["speed_mult"])
+	var slow20: float = float(main.balance.get_value("trees", "slow_mult", 0.85))
+	_assert(is_equal_approx(dk_spd20, 190.0) and dk_spd20 > 175.0, "S20-4: 도깨비 기본 속도 절대 190px/s — 탈것과 무관(청룡 지친 걷기 175보다 빠름)")
+	var ineq20 := true
+	var ineq_txt20: Array = []
+	for mk20 in ["horse", "haetae", "cheongryong"]:
+		var msp20: float = float(main.balance.data["mounts"][mk20]["speed"])
+		var w20: float = msp20 * 0.5
+		var s20: float = msp20 * 1.5
+		if not (s20 > swift20 and dk_spd20 > w20 and s20 > dk_spd20):
+			ineq20 = false
+		ineq_txt20.append("%s: 걷기%.0f < 도깨비%.0f < 질주%.0f" % [str(main.balance.data["mounts"][mk20]["label"]), w20, dk_spd20, s20])
+	_assert(ineq20, "S20-4: 모든 탈것에서 '전력질주 > 최속 지상 도깨비(잡귀 %.0f) > 일반 도깨비 %.0f > 지친 걷기' 성립 (%s)" % [swift20, dk_spd20, " · ".join(ineq_txt20)])
+	_assert(swift20 > 260.0 and swift20 < 390.0 and thief20 > 260.0 and thief20 < 390.0, "S20-4: 잡귀 %.0f·어보도둑 %.0f는 기본 말 달리기 260보다 빨라 전력질주(390)로만 따돌림 · 해태(310)/청룡(350)은 달리기로 따돌림" % [swift20, thief20])
+	_assert(dk_spd20 * slow20 > 155.0 and dk_spd20 * slow20 < 175.0 and swift20 * slow20 < 260.0, "S20-4: 나무 감속 x%.2f — 일반 %.0f(해태 걷기 155보다 빠름 · 청룡 걷기 175보다 느림) · 잡귀 %.0f는 감속 중 말 달리기 260으로 따돌림" % [slow20, dk_spd20 * slow20, swift20 * slow20])
+	# 추격 시뮬레이션: 200px 뒤 도깨비, 세자는 전력질주(기력 소진까지) → 지친 걷기
+	var chase_ok := true
+	var chase_txt: Array = []
+	for mk20 in ["horse", "haetae", "cheongryong"]:
+		var m20: Dictionary = main.balance.data["mounts"][mk20]
+		var msp20b: float = float(m20["speed"])
+		var t_sprint20: float = float(m20["max_stamina"]) / float(m20["sprint_drain_per_sec"])
+		var gap20: float = 200.0 + (msp20b * 1.5 - dk_spd20) * t_sprint20
+		var catch20: float = gap20 / (dk_spd20 - msp20b * 0.5)
+		# 이산 시뮬(0.1초): 질주 중 간격이 벌어지고, 지친 걷기에서 결국 따라잡힌다
+		var gap_sim20: float = 200.0
+		var tt20 := 0.0
+		while gap_sim20 > 0.0 and tt20 < 400.0:
+			var ksp20: float = (msp20b * 1.5) if tt20 < t_sprint20 else (msp20b * 0.5)
+			gap_sim20 -= (dk_spd20 - ksp20) * 0.1
+			tt20 += 0.1
+		var expect_total20: float = t_sprint20 + catch20
+		if absf(tt20 - expect_total20) > maxf(1.5, expect_total20 * 0.02):
+			chase_ok = false
+		chase_txt.append("%s: 질주 %.1f초 후 간격 %.0fpx → 지친 걷기 %.1f초 만에 추격(합 %.1f초)" % [str(m20["label"]), t_sprint20, gap20, catch20, expect_total20])
+	_assert(chase_ok, "S20-4: 추격 시뮬레이션(도깨비 200px 뒤) — %s" % " · ".join(chase_txt))
+	# 달리기(전력질주 아님)로는 일반 도깨비에게 잡히지 않는다
+	_assert(260.0 - dk_spd20 > 0.0 and 310.0 > swift20 and 350.0 > swift20, "S20-4: 일반 도깨비 %.0f는 달리기(말 260)로 따돌림 · 잡귀 %.0f는 해태(310)·청룡(350) 달리기로 따돌림" % [dk_spd20, swift20])
+
 	main.queue_free()
 
 	if failures.is_empty():
@@ -3610,6 +3779,18 @@ func _wait_mount_appearance(main: Node, mount_id: String) -> void:
 		if not bool(ms.get("appearing", false)):
 			break
 		main.step_simulation(0.1)
+
+
+func _count_plan_sides(plan: Array) -> Vector2i:
+	# Sprint 20: 편성표의 왼쪽(-1)/오른쪽(+1) 마리 수
+	var l := 0
+	var r := 0
+	for e in plan:
+		if int(e.get("side", 1)) < 0:
+			l += 1
+		else:
+			r += 1
+	return Vector2i(l, r)
 
 
 func _tree_by_id(main: Node, tid: String) -> Dictionary:

@@ -35,9 +35,10 @@
     "hit_drop_jades": 1
   },
   "cycle": {
-    "day_duration_sec": 120.0,
-    "dusk_warning_sec": 10.0,
-    "night_duration_sec": 90.0
+    "day_duration_sec": 90.0,
+    "dusk_warning_sec": 15.0,
+    "night_duration_sec": 75.0,
+    "dawn_summary_sec": 4.0
   },
   "costs": {
     "recruit_vagrant": 1,
@@ -376,8 +377,7 @@
   "dokkaebi": {
     "base_hp": 3.4,
     "hp_per_day": 0.95,
-    "speed_ratio_to_king": 0.6,
-    "speed": 156.0,
+    "speed": 190.0,
     "attack_damage": 7.0,
     "attack_cooldown_sec": 1.1,
     "base_wave_count": 2,
@@ -979,25 +979,25 @@
   },
   "wave_scaling": {
     "base_by_day": [
-      3,
-      5,
-      8,
-      11,
-      14,
-      17,
-      20,
-      22,
+      4,
+      6,
+      9,
+      12,
+      15,
+      18,
+      21,
       24,
-      26,
-      26,
-      26,
-      26,
-      26,
-      26,
-      26
+      27,
+      30,
+      32,
+      34,
+      35,
+      36,
+      37,
+      37
     ],
-    "base_cap": 26,
-    "scaled_cap": 38,
+    "base_cap": 37,
+    "scaled_cap": 50,
     "portal_destroyed_bonus": 0.2,
     "expansion": {
       "wall_tier": 0.03,
@@ -1031,19 +1031,39 @@
       "flyer_from_day": 3,
       "flyer_min": 1,
       "flyer_min_wave": 4,
-      "flyer_share": 0.12,
+      "flyer_share": 0.08,
       "brute_from_day": 4,
       "brute_min": 1,
       "brute_min_wave": 5,
-      "brute_share": 0.08,
+      "brute_share": 0.05,
       "thief_from_day": 4,
       "thief_min": 1,
       "thief_min_wave": 5,
       "blood_moon_brute_extra": 1,
       "blood_moon_thief_extra": 1,
-      "thief_max_per_night": 2,
-      "thief_max_per_night_blood_moon": 3
-    }
+      "thief_max_per_night": 1,
+      "thief_max_per_night_blood_moon": 2,
+      "swift_from_day": 2,
+      "swift_min": 1,
+      "swift_share": 0.15,
+      "flyer_max": 4,
+      "brute_max": 2,
+      "thief_share": 0.03,
+      "blood_moon_flyer_extra": 1
+    },
+    "first_spawn_delay_sec": 2.0,
+    "direction_share_left_by_day": [
+      0.5,
+      0.33,
+      0.56,
+      0.42,
+      0.5,
+      0.4,
+      0.6,
+      0.5,
+      0.35,
+      0.5
+    ]
   },
   "bribe": {
     "radius": 170.0,
@@ -2426,7 +2446,7 @@
     "home_x": 150.0,
     "advance_cost": 1,
     "return_coins": 8,
-    "trip_sec": 12.0,
+    "trip_sec": 50.0,
     "leave_walk_sec": 2.2,
     "depart_distance": 560.0,
     "return_walk_sec": 2.0,
@@ -2434,6 +2454,7 @@
     "first_gift_delay_sec": 6.0,
     "arrive_radius": 110.0,
     "interact_radius": 60.0,
-    "daily_limit": 0
+    "daily_limit": 0,
+    "rest_cooldown_sec": 65.0
   }
 }

@@ -227,36 +227,75 @@ def night_wave_count(day, st):
     return min(WS["scaled_cap"], cnt)
 
 
-def build_plan(day, st):
-    """게임의 _build_tonight_wave_plan 과 같은 보장 규칙(확률 가중 대신 결정론적 허용치)."""
+def half_up(x):
+    """Sprint 20: GDScript _half_up 과 같은 반올림 (.5 는 위로)."""
+    return int(math.floor(x + 0.5))
+
+
+def direction_share_left(day):
+    shares = WS.get("direction_share_left_by_day", [])
+    if not shares:
+        return 0.5
+    return max(0.0, min(1.0, float(shares[(max(1, day) - 1) % len(shares)])))
+
+
+def wave_counts(day, st):
+    """Sprint 20: 게임의 get_tonight_wave_counts 와 같은 일차별 결정론적 편성."""
     cnt = night_wave_count(day, st)
-    counts = {"normal": cnt}
     g = WS["guarantees"]
-    def need(target, n):
-        for donor in ("normal", "swift", "flyer"):
-            if donor == target:
-                continue
-            while n > 0 and counts.get(donor, 0) > 0:
-                counts[donor] -= 1
-                counts[target] = counts.get(target, 0) + 1
-                n -= 1
+    bm = is_blood_moon(day)
+    rest = is_rest_day(day)
+    flyer = 0
     if day >= g["flyer_from_day"] and cnt >= g["flyer_min_wave"]:
-        n = g["flyer_min"] + (1 if is_blood_moon(day) else 0)
-        need("flyer", n - 0)
+        flyer = max(g["flyer_min"], half_up(cnt * g["flyer_share"]))
+        if bm:
+            flyer += g.get("blood_moon_flyer_extra", 1)
+        flyer = min(flyer, g.get("flyer_max", 5))
+    brute = 0
     if day >= g["brute_from_day"] and cnt >= g["brute_min_wave"]:
-        n = g["brute_min"] + (g["blood_moon_brute_extra"] if is_blood_moon(day) else 0)
-        need("brute", n)
-    if day >= g["thief_from_day"] and cnt >= g["thief_min_wave"] and not is_rest_day(day):
-        n = g["thief_min"] + (g["blood_moon_thief_extra"] if is_blood_moon(day) else 0)
-        need("thief", n)
-    # 위험 변종을 뒤쪽에 배치 (게임과 동일한 정렬)
+        brute = max(g["brute_min"], half_up(cnt * g["brute_share"]))
+        if bm:
+            brute += g["blood_moon_brute_extra"]
+        brute = min(brute, g.get("brute_max", 3))
+    thief = 0
+    if day >= g["thief_from_day"] and cnt >= g["thief_min_wave"] and not rest:
+        thief = max(g["thief_min"], half_up(cnt * g["thief_share"]))
+        if bm:
+            thief += g["blood_moon_thief_extra"]
+        tmax = g["thief_max_per_night_blood_moon"] if bm else g["thief_max_per_night"]
+        thief = min(thief, tmax)
+    swift = 0
+    if day >= g.get("swift_from_day", 2):
+        swift = max(g.get("swift_min", 1), half_up(cnt * g.get("swift_share", 0.25)))
+    over = swift + flyer + brute + thief - cnt
+    if over > 0:
+        cut = min(over, swift); swift -= cut; over -= cut
+    if over > 0:
+        cut = min(over, flyer); flyer -= cut; over -= cut
+    if over > 0:
+        cut = min(over, brute); brute -= cut; over -= cut
+    if over > 0:
+        thief = max(0, thief - over)
+    normal = max(0, cnt - swift - flyer - brute - thief)
+    return {"normal": normal, "swift": swift, "flyer": flyer, "brute": brute, "thief": thief, "total": cnt}
+
+
+def build_plan(day, st):
+    """게임의 _build_tonight_wave_plan 과 같은 Sprint 20 결정론 편성 + 일차별 좌우 배분."""
+    cnt = night_wave_count(day, st)
+    if cnt <= 0:
+        return []
+    counts = wave_counts(day, st)
+    share = direction_share_left(day)
     order = {"normal": 0, "swift": 1, "flyer": 2, "brute": 3, "thief": 4}
-    seq = []
-    for vid in sorted(counts.keys(), key=lambda k: order.get(k, 0)):
-        seq += [vid] * counts.get(vid, 0)
     left, right = [], []
-    for i, vid in enumerate(seq):
-        (left if i % 2 == 0 else right).append(vid)
+    for vid in ("normal", "swift", "flyer", "brute", "thief"):
+        v = counts[vid]
+        if v <= 0:
+            continue
+        lv = max(0, min(v, half_up(v * share)))
+        left += [vid] * lv
+        right += [vid] * (v - lv)
     left.sort(key=lambda v: order.get(v, 0))
     right.sort(key=lambda v: order.get(v, 0))
     plan = []
@@ -514,7 +553,7 @@ def run_night(day, st):
     cd_mult = 0.9 if st["shrine"] else 1.0
     base_dmg = DK["attack_damage"]
     base_cd = DK["attack_cooldown_sec"]
-    base_spd = B["king"]["speed"] * DK["speed_ratio_to_king"]
+    base_spd = float(DK.get("speed", 190.0))  # Sprint 20: 절대 속도(탈것과 무관)
     king_invuln = 0.0
 
     def archer_positions(n):
@@ -553,7 +592,7 @@ def run_night(day, st):
             "stagger": 0.0, "windup": 0.0, "bribed": False, "reached": False,
         })
 
-    spawn_t = 0.5
+    spawn_t = float(WS.get("first_spawn_delay_sec", 2.0))  # Sprint 20: 첫 출현 지연
     idx = 0
     t = 0.0
     dt = 0.5
@@ -954,8 +993,8 @@ def print_table(label, rows, defeat_day, st):
 
 
 if __name__ == "__main__":
-    print("킹덤오브조선 Sprint 16 밸런스 시뮬레이션 — 전 구간 분산 나무·자연 방벽 감속(x0.85)·목재 수급 재검증 + Sprint 15/14 검수 항목")
-    print("가정: 뇌물·탈것 특수능력·수동 어보도둑 회피는 사용하지 않음(보수적). 떨어진 어보는 회수 가능으로 계산. 밤 90초 0.5초 틱 결정론 모사.")
+    print("킹덤오브조선 Sprint 20 밸런스 시뮬레이션 — S15~19 검수 항목 유지 + Sprint 20(웨이브 곡선·보부상·하루 길이·속도)")
+    print("가정: 뇌물·탈것 특수능력·수동 어보도둑 회피는 사용하지 않음(보수적). 떨어진 어보는 회수 가능으로 계산. 밤 %.0f초 0.5초 틱 결정론 모사." % NIGHT_SEC)
     core = ["무방비", "활잡이 우선", "성벽 우선", "기본 방어", "강화 방어"]
     results = {}
     for label in core:
@@ -1050,7 +1089,7 @@ if __name__ == "__main__":
     print("- 해질녘 귀환 화살표 + 이정표 순간이동, 밤 성벽 밖 노출 배너·HUD 경고(코드/테스트 검증)")
 
     print("\n[seq80-3] 벌목 트레이드오프 수치")
-    spd0 = B["king"]["speed"] * DK["speed_ratio_to_king"]
+    spd0 = float(DK.get("speed", 190.0))
     for f in FORESTS:
         w = float(f["radius"]) * 2.0
         t_normal = w / spd0
@@ -1126,7 +1165,7 @@ if __name__ == "__main__":
     poi_xs = [float(p["x"]) for p in B.get("layout", {}).get("walls", [])] + [float(p["x"]) for p in B.get("hunting_grounds", [])] + [float(p["x"]) for p in DISPERSED_TREES]
     min_poi = min(abs(x - px) for x in TREE_XS for px in [float(v) for v in [B["world"]["left_portal_x"], B["world"]["right_portal_x"]]])
     print(f"  · 감속 범위: 나무마다 반경 {TREE_RADIUS:.0f}px(지름 {TREE_RADIUS * 2:.0f}px), 배율 x{TREE_SLOW} (이전 x0.55 → x0.85 조정) · 여러 나무 겹침 비중첩(1회 적용) · 날도깨비(flying) 제외 · 벌목 시 즉시 제거")
-    spd0 = B["king"]["speed"] * DK["speed_ratio_to_king"]
+    spd0 = float(DK.get("speed", 190.0))
     t_one = TREE_RADIUS * 2.0 / spd0
     t_one_slow = t_one / TREE_SLOW
     print(f"  · 나무 1그루(지름 {TREE_RADIUS * 2:.0f}px) 통과: 정상 {t_one:.2f}초 → {t_one_slow:.2f}초 (+{t_one_slow - t_one:.2f}초)")
@@ -1198,7 +1237,7 @@ if __name__ == "__main__":
     print(f"- 작은 귀문: 체력 {float(B['regions'][0]['portal_hp']) * float(SG.get('hp_ratio_to_big', 0.5)):.0f} · 수비 도깨비 {SG.get('guard_count')}마리(체력 x{SG.get('guard_hp_mult')}) · 파괴 보상 엽전 +{SG.get('reward_coins')}·옥 +{SG.get('reward_jade')} · 낮 한정 공격")
     print(f"- 무관(공격력 {B['officer']['attack_damage']}·쿨 {B['officer']['attack_cooldown_sec']}초·사거리 {B['officer']['attack_range']}) 1명 기준 작은 귀문 파괴: {float(B['regions'][0]['portal_hp']) * float(SG.get('hp_ratio_to_big', 0.5)) / (B['officer']['attack_damage'] / B['officer']['attack_cooldown_sec']):.1f}초 + 접근 이동")
 
-    dk_base_spd = B["king"]["speed"] * DK["speed_ratio_to_king"]
+    dk_base_spd = float(DK.get("speed", 190.0))
 
     def path_time(x_from, x_to, use_slow=True):
         step = 1.0 if x_to >= x_from else -1.0
@@ -1219,7 +1258,7 @@ if __name__ == "__main__":
     print(f"- 도달 시간(지상 도깨비 {dk_base_spd:.0f}px/s, 살아 있는 나무 감속 x{TREE_SLOW} 포함):")
     print(f"  · 작은 귀문→성벽: 좌 {abs(SMALL_GATE_X[-1] - left_wall):.0f}px {small_l_t:.1f}초 · 우 {abs(SMALL_GATE_X[1] - right_wall):.0f}px {small_r_t:.1f}초")
     print(f"  · 큰 귀문→성벽:   좌 {abs(BIG_PORTAL_X[-1] - left_wall):.0f}px {big_l_t:.1f}초 · 우 {abs(BIG_PORTAL_X[1] - right_wall):.0f}px {big_r_t:.1f}초")
-    print(f"  → 초반 도달 시간 {big_l_t:.1f}초→{small_l_t:.1f}초 (약 {big_l_t / small_l_t:.1f}배 빨라짐). 밤 90초 중 도달 가능 시간: 큰 귀문 {max(0.0, 90.0 - big_l_t):.1f}초 → 작은 귀문 {max(0.0, 90.0 - small_l_t):.1f}초")
+    print(f"  → 초반 도달 시간 {big_l_t:.1f}초→{small_l_t:.1f}초 (약 {big_l_t / small_l_t:.1f}배 빨라짐). 밤 {NIGHT_SEC:.0f}초 중 도달 가능 시간: 큰 귀문 {max(0.0, NIGHT_SEC - big_l_t):.1f}초 → 작은 귀문 {max(0.0, NIGHT_SEC - small_l_t):.1f}초")
     print("- 초반 압박 완화 규칙: 큰 귀문 비활성(1~5일차) 동안 특수 개체(어보도둑·거대·날도깨비)는 먼 큰 귀문에서 출현 (일반·잡귀는 작은 귀문)")
     print("\n일차 | 계절 | 큰귀문 | 좌 스폰 귀문 | 우 스폰 귀문 | 좌 도달(초) | 우 도달(초) | 기본방어 벽도달 | 벽 손실HP | 밤후 최소HP | 비고")
     rows17 = results["기본 방어"][0]
@@ -1559,3 +1598,140 @@ if __name__ == "__main__":
     print("- 획득 전 기본 이동 수단: 기본 말 (속도 260 · 기력 100 · 전력질주 8.3초=3,250px)")
     print("- 예상 도달 시점: 해태 — 동쪽 외곽 보석 2~3곳(7,160~16,995, 상자당 엽전 2닢)+무관 승급 4엽전 → 대략 3~5일차 도달(말 달리기 편도 73.3초 · 전력질주 48.9초)")
     print("  청룡 — 본진 2단계(12엽전)+옥 4개+해태로 31,900px(달리기 102.9초, 하루 안 편도) → 대략 7~10일차 도달(말 달리기 편도 122.7초로 낮 120초 초과)")
+
+    # =========================================================
+    # S20: Sprint 20 — 웨이브 곡선 · 보부상 하향 · 하루 길이/탐험 거리 · 도깨비 vs 왕 속도
+    # =========================================================
+    print("\n" + "=" * 78)
+    print("[S20] Sprint 20 — 난이도(웨이브 곡선) · 보부상 하향 · 하루 길이/탐험 거리 · 속도 부등식")
+
+    # --- S20-1. 일차별 웨이브 표 (신규 시작 = 위협 x1.00 기준) ---
+    print("\n[S20-1] 새 웨이브 표 — 일차별 수량·구성·좌우 분배 (위협 x1.00, 확장 없음 기준)")
+    print("일 | 기본 | 붉은달/휴식 | 최종 수량 | 구성(일반·잡귀·날·거대·어보도둑) | 왼쪽/오른쪽 | 특수 해금")
+    base_tbl = WS["base_by_day"]
+    mono_ok = all(base_tbl[i] < base_tbl[i + 1] for i in range(min(9, len(base_tbl) - 1))) and all(base_tbl[i] <= base_tbl[i + 1] for i in range(len(base_tbl) - 1))
+    prev_total = 0
+    for d in range(1, 11):
+        st0 = build_scenario("무방비")
+        cnt = night_wave_count(d, st0)
+        counts = wave_counts(d, st0)
+        share = direction_share_left(d)
+        l_sum = sum(max(0, min(counts[v], half_up(counts[v] * share))) for v in ("normal", "swift", "flyer", "brute", "thief"))
+        note = "붉은달 x%.1f" % BM["wave_mult"] if is_blood_moon(d) else ("휴식일 -%d" % BM["rest_day_wave_reduction"] if is_rest_day(d) else "-")
+        unlocks = []
+        if d == WS["guarantees"]["swift_from_day"]: unlocks.append("잡귀")
+        if d == WS["guarantees"]["flyer_from_day"]: unlocks.append("날도깨비")
+        if d == WS["guarantees"]["brute_from_day"]: unlocks.append("거대")
+        if d == WS["guarantees"]["thief_from_day"]: unlocks.append("어보도둑")
+        print(f"{d:>2} | {base_wave(d):>2} | {note:<9} | {cnt:>2} | {counts['normal']}·{counts['swift']}·{counts['flyer']}·{counts['brute']}·{counts['thief']} | {l_sum}/{cnt - l_sum} | {'·'.join(unlocks) if unlocks else '-'}")
+    print(f"  · 단조 증가(1→10일차 기본 수량 {base_tbl[:10]}) = {mono_ok} · cap base {WS['base_cap']} / scaled {WS['scaled_cap']}")
+    print(f"  · 특수 등장 시점: 잡귀 {WS['guarantees']['swift_from_day']}일차(비율 {WS['guarantees']['swift_share']*100:.0f}%) · 날도깨비 {WS['guarantees']['flyer_from_day']}일차(비율 {WS['guarantees']['flyer_share']*100:.0f}%, 상한 {WS['guarantees']['flyer_max']}) · 거대 {WS['guarantees']['brute_from_day']}일차(비율 {WS['guarantees']['brute_share']*100:.0f}%, 상한 {WS['guarantees']['brute_max']}) · 어보도둑 {WS['guarantees']['thief_from_day']}일차(밤 최대 {WS['guarantees']['thief_max_per_night']}, 붉은달 {WS['guarantees']['thief_max_per_night_blood_moon']})")
+    print(f"  · 붉은 달: 수량 x{BM['wave_mult']} + 날도깨비 +{WS['guarantees'].get('blood_moon_flyer_extra', 1)} · 거대 +{WS['guarantees']['blood_moon_brute_extra']} · 어보도둑 +{WS['guarantees']['blood_moon_thief_extra']} · HP x{BM['hp_mult']} · 다음날 +{BM['next_day_bonus_coins']}엽전 · 휴식일 수량 -{BM['rest_day_wave_reduction']}·낮 +{BM['rest_day_day_sec_bonus']:.0f}초")
+    print(f"  · 좌우 분배 비율(왼쪽): {WS['direction_share_left_by_day']} (10일 주기 반복)")
+    print(f"  · 첫 출현 지연 {WS['first_spawn_delay_sec']:.1f}초(기존 0.5초) · 스폰 간격 {WS['spawn_interval']['base']}초에서 3일차부터 {WS['spawn_interval']['reduce_per_day']}초/일 단축(최소 {WS['spawn_interval']['min']}초) · 3일차부터 양쪽 동시 압박 {WS['dual_pressure']['from_day']}일차")
+
+    print("\n[S20-1b] 1~10일차 시뮬레이션 요약 (무방비/기본 방어/활잡이 우선/성벽 우선 · 벽 손실=최소HP·붕괴, 어보 탈취 여부)")
+    print("시나리오 | 패배 | 어보 탈취 일차 | 성벽 붕괴(밤 끝까지) 일차 | 3일차 수량 | 5일차(붉은달) 수량 | 10일차 생존 | 10일차 활잡이")
+    for name in ("무방비", "기본 방어", "활잡이 우선", "성벽 우선"):
+        rows, st, dd = results[name]
+        seal = st.get("seal_lost_days", [])
+        col = [r["day"] for r in rows if r["collapsed"]]
+        w3 = next((r["wave"] for r in rows if r["day"] == 3), 0)
+        w5 = next((r["wave"] for r in rows if r["day"] == 5), 0)
+        print(f"{name} | {dd if dd else '생존'} | {seal if seal else '없음'} | {col if col else '없음'} | {w3} | {w5} | {'예' if dd is None else '아니오'} | {rows[-1]['archers']}")
+    print("일 | " + " | ".join(f"{n}(수량·벽최소HP·탈취)" for n in ("무방비", "기본 방어", "활잡이 우선", "성벽 우선")))
+    for d in range(1, 11):
+        cells = []
+        for name in ("무방비", "기본 방어", "활잡이 우선", "성벽 우선"):
+            rows, st, dd = results[name]
+            r = next((x for x in rows if x["day"] == d), None)
+            if r is None:
+                cells.append("-")
+            else:
+                cells.append(f"{r['wave']}·{r['wall_min']:.0f}HP·{'탈취' if r['seal_lost'] else '-'}{'·패배' if r['defeat'] else ''}")
+        print(f"{d:>2} | " + " | ".join(cells))
+
+    # --- S20-2. 보부상 경제: 왕복+체류 + 재출발 쿨다운, 하루 최대 수입 vs 농장/사냥 ---
+    print("\n[S20-2] 보부상 경제 (Sprint 20: 왕복+체류 연장 · 재출발 쿨다운)")
+    M = B["merchant"]
+    out_walk = float(M["depart_distance"]) / 240.0
+    ret_walk = float(M["depart_distance"]) / 260.0
+    round_trip = float(M["trip_sec"]) + ret_walk  # trip_sec 는 나가기 이동(2.3초)을 포함한 장 체류 타이머
+    cycle = round_trip + float(M.get("rest_cooldown_sec", 0.0))
+    day_sec = float(B["cycle"]["day_duration_sec"])
+    night_sec = float(B["cycle"]["night_duration_sec"])
+    full_day = day_sec + night_sec
+    def trips_in(window):
+        return (int((window - round_trip) // cycle) + 1) if window >= round_trip else 0
+    trips_day = trips_in(day_sec)
+    trips_full = trips_in(full_day)
+    per_trip_net = int(M["return_coins"]) - int(M["advance_cost"])
+    farm_iv = float(B["units"]["farmer_interval_sec"])
+    farm_day = day_sec / farm_iv * float(B["units"]["farmer_income"])
+    respawn0 = float(ECO["wildlife_respawn_base_sec"])
+    avg_hunt = (float(B["units"]["rabbit_income"]) + float(B["units"]["deer_income"])) / 2.0
+    hunt_day = (day_sec / respawn0) * avg_hunt
+    print(f"- 왕복+체류: 장에 나가 머무는 {M['trip_sec']:.0f}초(나가기 이동 {out_walk:.2f}초 포함) + 귀환 {ret_walk:.2f}초 = {round_trip:.1f}초 (기존 trip 12초 → 왕복 14.2초)")
+    print(f"- 재출발 쿨다운: {float(M.get('rest_cooldown_sec', 0.0)):.0f}초 (기존 없음) → 전체 주기 {cycle:.1f}초 (기존 14.2초 · 약 {cycle/14.15:.1f}배)")
+    print(f"- 1회 순이익: {M['advance_cost']}엽전 → {M['return_coins']}엽전 = +{per_trip_net}엽전 · 첫 방문 무료 {M['first_gift_coins']}엽전(1회)")
+    print(f"- 하루 최대 왕복: 낮 {day_sec:.0f}초 기준 {trips_day}회(왕복 {round_trip:.1f}초 = 낮의 {round_trip/day_sec*100:.0f}%) → 순 +{trips_day * per_trip_net}엽전 · 낮+밤 {full_day:.0f}초 기준 {trips_full}회 → 순 +{trips_full * per_trip_net}엽전 (기존: 왕복 14.2초·쿨다운 없음 → 낮 120초에 8회 = +56엽전)")
+    print("수입원 | 하루(낮 %.0f초) 최대 기대 수입 | 비고" % day_sec)
+    print(f"보부상 (1회 왕복) | +{trips_day * per_trip_net} (낮) · +{trips_full * per_trip_net} (낮+밤) | 첫날 무료 +{M['first_gift_coins']} 별도 · 엽전 1닢 투입 필요")
+    print(f"농장 1칸 (농민 1) | {farm_day:.1f} | 수확 1엽전 / {farm_iv:.0f}초 · 겨울 x{B['season']['winter']['farm_interval_mult']} 간격")
+    print(f"농장 2칸 (농민 2) | {farm_day * 2:.1f} | 동일")
+    print(f"사냥터 1곳 (활잡이 1, 수용 2마리 · 리스폰 {respawn0:.0f}초) | {hunt_day:.1f} | 평균 {avg_hunt:.1f}엽전/마리 · 망루 보너스 시 증가")
+    print(f"  → 보부상 순이익은 농장 1칸({farm_day:.1f})과 사냥터({hunt_day:.1f}) 사이의 보조 수입 수준 (기존 +56은 사냥터의 {56/hunt_day:.1f}배)")
+
+    # --- S20-3. 하루 길이 · 왕복 가능 거리 ---
+    print("\n[S20-3] 하루 길이와 탐험 왕복 가능 거리 (낮 %.0f초 · 해질녘 경고 %.0f초 · 밤 %.0f초 · 새벽 정산 %.0f초)" % (day_sec, B["cycle"]["dusk_warning_sec"], night_sec, B["cycle"].get("dawn_summary_sec", 4)))
+    print(f"- 낮 {day_sec:.0f}초 = 실제 이동 시간(경고 전) {day_sec - B['cycle']['dusk_warning_sec']:.0f}초 + 해질녘 경고 {B['cycle']['dusk_warning_sec']:.0f}초 · 밤 {night_sec:.0f}초 · 총 주기 {full_day + B['cycle'].get('dawn_summary_sec', 4):.0f}초 (기존 낮 120·경고 10·밤 90 = 210초)")
+    print("탈것 | 걷기(x0.5) | 달리기(x1.0) | 전력질주(x1.5) | 왕복 가능 편도(걷기/달리기/전력질주 지속거리) | 기력·질주 지속")
+    for mk in ("horse", "haetae", "cheongryong"):
+        m = B["mounts"][mk]
+        sp = float(m["speed"]); stm = float(m["max_stamina"]); dr = float(m["sprint_drain_per_sec"])
+        walk = sp * 0.5; run = sp; sprint = sp * 1.5
+        one_walk = walk * day_sec / 2.0
+        one_run = run * day_sec / 2.0
+        burst = sprint * (stm / dr)
+        one_sprint_burst = (sprint * (stm / dr) + run * (day_sec - stm / dr)) / 2.0 if day_sec > stm / dr else sprint * day_sec / 2.0
+        print(f"{m['label']} | {walk:.0f} | {run:.0f} | {sprint:.0f} | {one_walk:,.0f} / {one_run:,.0f} / {one_sprint_burst:,.0f}px | 기력 {stm:.0f} · 질주 {stm/dr:.1f}초 = {burst:,.0f}px")
+    print(f"- 기준 지점: 첫 외곽 이정표 ±8,850 · 해태 제단 19,055 · 청룡 연못 31,900 · 맵 끝 32,500")
+    print(f"- 낮 {day_sec:.0f}초에 첫 외곽 이정표(8,850) 왕복: 말 달리기 {8850*2/260:.1f}초({8850*2/260/day_sec*100:.0f}% 소요) · 해태 {8850*2/310:.1f}초 · 청룡 {8850*2/350:.1f}초 → 남는 시간에 사냥·수집")
+    print(f"- 해태 제단(19,055) 왕복: 말 달리기 {19055*2/260:.1f}초·해태 {19055*2/310:.1f}초·청룡 {19055*2/350:.1f}초 → 낮 {day_sec:.0f}초 초과(전력질주/이정표 귀환 필요) · 기존 낮 120초에는 말 달리기 {19055*2/260:.1f}초로 불가, 청룡 {19055*2/350:.1f}초로 겨우 가능")
+    print(f"- 해질녘 경고 {B['cycle']['dusk_warning_sec']:.0f}초면 말 달리기로 {260*B['cycle']['dusk_warning_sec']:,.0f}px(경고 시점 위치 → 본진/가까운 이정표), 말 걷기로는 {130*B['cycle']['dusk_warning_sec']:,.0f}px")
+    print(f"- 밤 성벽 밖 노출: {B['night_exposure'].get('spawn_interval_sec', 6)}초마다 추격 도깨비 1마리 · 첫 출현 {WS['first_spawn_delay_sec']:.1f}초 후")
+
+    # --- S20-4. 도깨비 속도 vs 왕 속도: 부등식 + 추격 시뮬레이션 ---
+    print("\n[S20-4] 도깨비 vs 왕 속도 — 절대 속도(탈것 무관)와 부등식 '전력질주 > 도깨비 > 지친 걷기'")
+    dk_base = float(DK["speed"])
+    print(f"- 도깨비 기본 속도: {dk_base:.0f}px/s (절대 · 탈것 무관 · 기존 0.6x탈것속도 = 말 156/해태 186/청룡 210)")
+    print("개체 | 배수 | 속도(px/s) | 나무 감속(x%.2f) | 지상/비행 | 비고" % TREE_SLOW)
+    for vid in ("normal", "swift", "flyer", "brute", "thief"):
+        v = VAR[vid]
+        spd = dk_base * float(v.get("speed_mult", 1.0))
+        print(f"{v['label']} | x{v.get('speed_mult', 1.0):.2f} | {spd:.1f} | {spd*TREE_SLOW:.1f} | {'비행' if v.get('flying') else '지상'} | {('돌진 x'+str(v.get('dash_speed_mult'))) if v.get('dash_speed_mult') else ('어보 탈취' if vid=='thief' else '-')}")
+    print("탈것 | 걷기(지침) | 달리기 | 전력질주 | 일반 도깨비(%.0f) | 잡귀(%.0f) | 어보도둑(%.0f) | 부등식: 전력질주>일반>걷기" % (dk_base, dk_base * VAR["swift"]["speed_mult"], dk_base * VAR["thief"]["speed_mult"]))
+    ineq_ok = True
+    for mk in ("horse", "haetae", "cheongryong"):
+        m = B["mounts"][mk]; sp = float(m["speed"])
+        walk, run, sprint = sp * 0.5, sp, sp * 1.5
+        ok = sprint > dk_base * VAR["swift"]["speed_mult"] and dk_base > walk and sprint > dk_base
+        ineq_ok = ineq_ok and ok
+        print(f"{m['label']} | {walk:.0f} | {run:.0f} | {sprint:.0f} | {dk_base:.0f} {'<' if dk_base < run else '>'} 달리기 | {'<' if dk_base*VAR['swift']['speed_mult'] < sprint else '>'} 전력질주 | {'<' if dk_base*VAR['thief']['speed_mult'] < run else '>'} 달리기 | {'OK' if ok else 'FAIL'}")
+    print(f"  → 모든 탈것에서 '전력질주 > 잡귀(최속 지상) > 일반 도깨비 > 지친 걷기' 성립 = {ineq_ok} · 거대 도깨비(x{VAR['brute']['speed_mult']})는 느린 대신 체력·벽피해형 예외")
+    print(f"  → 말 달리기({260:.0f})는 잡귀({dk_base*VAR['swift']['speed_mult']:.0f})보다 느려 잡귀는 전력질주로만 따돌림 · 해태·청룡은 달리기로도 따돌림 · 나무 감속(x{TREE_SLOW}) 중에는 말 달리기로도 잡귀를 따돌림")
+    print("\n추격 시뮬레이션 — 도깨비가 200px 뒤에서 추격, 세자는 전력질주 후 기력 소진 → 지친 걷기 (나무 감속 없음 / 있음)")
+    print("탈것 | 도깨비 | 질주 시간 | 질주 중 벌어지는 거리 | 기력0 시점 간격 | 지친 걷기 추격 시간 | 나무 감속 시 추격 시간 | 결과")
+    for mk in ("horse", "haetae", "cheongryong"):
+        m = B["mounts"][mk]; sp = float(m["speed"])
+        t_sprint = float(m["max_stamina"]) / float(m["sprint_drain_per_sec"])
+        walk = sp * 0.5
+        for vid in ("normal", "swift", "thief"):
+            vspd = dk_base * float(VAR[vid]["speed_mult"])
+            gained = (sp * 1.5 - vspd) * t_sprint
+            gap_after = 200.0 + gained
+            catch = (gap_after / (vspd - walk)) if vspd > walk else float("inf")
+            catch_slow = (gap_after / (vspd * TREE_SLOW - walk)) if vspd * TREE_SLOW > walk else float("inf")
+            res = "절대 안 잡힘(걷기>=도깨비)" if vspd <= walk else "따라잡힘"
+            print(f"{m['label']} | {VAR[vid]['label']} | {t_sprint:.1f}초 | +{gained:.0f}px | {gap_after:.0f}px | {('%.1f초' % catch) if catch != float('inf') else '안 잡힘'} | {('%.1f초' % catch_slow) if catch_slow != float('inf') else '안 잡힘'} | {res}")
+    print("  ※ 기력 0 → 지침 상태는 30% 회복까지 걷기만 가능(걷기 회복 3.0/초 → 30%까지 약 10초) · 질주 중 벌어지는 거리 = (전력질주 − 도깨비) × 질주시간")
