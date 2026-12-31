@@ -25,6 +25,7 @@ class WorldMapCanvas extends Control:
 	var current_idx: int = 0
 	var anim_t: float = 0.0
 	var font: Font
+	var roadmap_text: String = ""
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -95,6 +96,8 @@ class WorldMapCanvas extends Control:
 
 		if font != null:
 			draw_string(font, Vector2(22.0, 32.0), "조선 팔도 뱃길 — 섬 월드맵", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1.0, 0.92, 0.70))
+			if roadmap_text != "":
+				draw_string(font, Vector2(22.0, 54.0), roadmap_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.98, 0.84, 0.52, 0.95))
 			draw_string(font, Vector2(w - 190.0, h - 14.0), "섬을 눌러 출항 · M 닫기", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.80, 0.86, 0.90, 0.85))
 
 	func _draw_dashed_route(a: Vector2, b: Vector2, col: Color, seed_i: int) -> void:
@@ -485,6 +488,26 @@ var debug_label: Label
 var speed_label: Label
 var stamina_bar: ProgressBar
 var pouch_text_label: Label
+# ---- Sprint 22: 어보 탈취 연출·추격 / 마을 붕괴 / 직업 HUD / 캠페인 / 승선 명단 ----
+var seal_alert_timer := 0.0
+var seal_slowmo_timer := 0.0
+var seal_slowmo_scale := 0.3
+var seal_carrier_x := 0.0
+var seal_stolen_time := 0.0
+var game_over_kind := ""
+var float_texts: Array[Dictionary] = []
+var job_loss_flash_timer := 0.0
+var tools_lost_events := 0
+var vagrant_demote_events := 0
+var village_collapse_timer := 0.0
+var village_collapse_triggered := false
+var hangang_route_passed := false
+var job_hud_label: Label
+var seal_alert_label: Label
+var stage_hud_label: Label
+var roadmap_label: Label
+var boarding_label: Label
+var title_intro_label: Label
 
 
 func _ready() -> void:
@@ -531,6 +554,14 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	var kept_cheong_disc := false
 	var kept_cheong_unl := false
 	var kept_stamina_bonus := 0
+	var kept_hermit := false
+	var kept_sapsal := false
+	var kept_companion_disc := false
+	if keep_voyage_progress:
+		# Sprint 22: 배 승선 시 은둔자 장수·삽살개는 동행한다
+		kept_hermit = hermit_unlocked
+		kept_sapsal = has_sapsal
+		kept_companion_disc = companion_discovered
 	if keep_voyage_progress and not shipyard.is_empty():
 		kept_ship_stage = int(shipyard.get("stage", 0))
 		kept_ship_coins = int(shipyard.get("coins", 0))
@@ -586,6 +617,20 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	has_protection_talisman = false
 	royal_seal_dropped = false
 	royal_seal_x = 0.0
+	royal_seal_age = 0.0
+	seal_alert_timer = 0.0
+	seal_slowmo_timer = 0.0
+	seal_carrier_x = 0.0
+	seal_stolen_time = 0.0
+	game_over_kind = ""
+	float_texts.clear()
+	job_loss_flash_timer = 0.0
+	tools_lost_events = 0
+	vagrant_demote_events = 0
+	village_collapse_timer = 0.0
+	village_collapse_triggered = false
+	if not keep_voyage_progress:
+		hangang_route_passed = false
 	king_invuln = 0.0
 	pointer_held = false
 	pointer_dir = 0.0
@@ -784,7 +829,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	peddler_departed = false
 	# Sprint 15: 옥·석재 기술·새 POI 상태 초기화 (Sprint 18: 목재 자원 제거)
 	has_quarry_tech = false
-	hermit_unlocked = false
+	hermit_unlocked = kept_hermit if keep_voyage_progress else false
 	statue_guard = false
 	statue_harvest = false
 	dropped_jades.clear()
@@ -811,8 +856,8 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 			"x": float(cs_cfg.get("x", -2150.0)), "cost": int(cs_cfg.get("cost", 4)),
 			"discover_radius": float(cs_cfg.get("discover_radius", 100.0)), "coins": 0,
 		}
-	has_sapsal = false
-	companion_discovered = false
+	has_sapsal = kept_sapsal if keep_voyage_progress else false
+	companion_discovered = kept_companion_disc if keep_voyage_progress else false
 	tools_stolen = 0
 	bribes_used = 0
 	dokkaebis_bribed = 0
@@ -1030,12 +1075,13 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 		"bubble": "",
 	}
 
-	# Starter units
-	var sv: Array = layout.get("starter_vagrants", [-700.0, -1300.0, 1450.0])
-	for svi in range(sv.size()):
-		_spawn_unit(Job.VAGRANT, float(sv[svi]))
-	_spawn_unit(Job.ARCHER, -60.0)
-	_spawn_unit(Job.BUILDER, 60.0)
+	# Starter units — Sprint 22: 출항(keep_voyage_progress) 시에는 새 섬 기본 주민 대신 승선 명단 유닛을 싣는다
+	if not keep_voyage_progress:
+		var sv: Array = layout.get("starter_vagrants", [-700.0, -1300.0, 1450.0])
+		for svi in range(sv.size()):
+			_spawn_unit(Job.VAGRANT, float(sv[svi]))
+		_spawn_unit(Job.ARCHER, -60.0)
+		_spawn_unit(Job.BUILDER, 60.0)
 
 	# Starter wildlife in the hunting grounds (토끼/사슴)
 	var sw: Array = layout.get("starter_wildlife", [
@@ -2108,10 +2154,45 @@ func _setup_camera_and_hud() -> void:
 	status_label.add_theme_color_override("font_color", Color(0.88, 0.90, 0.94))
 	hud_layer.add_child(status_label)
 
+	# Sprint 22: 남은 직업 백성 수 + 현재 캠페인 단계 (유저 모드에서도 항상 표시)
+	var job_bg := Panel.new()
+	job_bg.position = Vector2(12, 84)
+	job_bg.size = Vector2(560, 58)
+	var jsb := StyleBoxFlat.new()
+	jsb.bg_color = Color(0.07, 0.08, 0.10, 0.72)
+	jsb.border_width_left = 2
+	jsb.border_width_right = 2
+	jsb.border_width_top = 2
+	jsb.border_width_bottom = 2
+	jsb.border_color = Color(0.72, 0.58, 0.34)
+	jsb.corner_radius_top_left = 8
+	jsb.corner_radius_top_right = 8
+	jsb.corner_radius_bottom_left = 8
+	jsb.corner_radius_bottom_right = 8
+	job_bg.add_theme_stylebox_override("panel", jsb)
+	job_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(job_bg)
+	job_hud_label = Label.new()
+	job_hud_label.position = Vector2(14, 3)
+	job_hud_label.size = Vector2(540, 26)
+	job_hud_label.add_theme_font_override("font", KOREAN_FONT)
+	job_hud_label.add_theme_font_size_override("font_size", 17)
+	job_hud_label.add_theme_color_override("font_color", Color(0.94, 0.92, 0.84))
+	job_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	job_bg.add_child(job_hud_label)
+	stage_hud_label = Label.new()
+	stage_hud_label.position = Vector2(14, 30)
+	stage_hud_label.size = Vector2(540, 24)
+	stage_hud_label.add_theme_font_override("font", KOREAN_FONT)
+	stage_hud_label.add_theme_font_size_override("font_size", 15)
+	stage_hud_label.add_theme_color_override("font_color", Color(0.98, 0.84, 0.54))
+	stage_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	job_bg.add_child(stage_hud_label)
+
 	# Clear onboarding goal & controls hint (center-top)
 	guide_label = Label.new()
-	guide_label.position = Vector2(280, 92)
-	guide_label.size = Vector2(720, 56)
+	guide_label.position = Vector2(280, 148)
+	guide_label.size = Vector2(720, 46)
 	guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	guide_label.add_theme_font_override("font", KOREAN_FONT)
 	guide_label.add_theme_font_size_override("font_size", 18)
@@ -2121,7 +2202,7 @@ func _setup_camera_and_hud() -> void:
 	hud_layer.add_child(guide_label)
 
 	banner_label = Label.new()
-	banner_label.position = Vector2(280, 152)
+	banner_label.position = Vector2(280, 198)
 	banner_label.size = Vector2(720, 38)
 	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_label.add_theme_font_override("font", KOREAN_FONT)
@@ -2130,6 +2211,20 @@ func _setup_camera_and_hud() -> void:
 	banner_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.04, 0.9))
 	banner_label.add_theme_constant_override("outline_size", 4)
 	hud_layer.add_child(banner_label)
+
+	# Sprint 22: 어보 낙하/탈취 경고·추격 거리·귀문까지 남은 시간 (조건 충족 시 표시)
+	seal_alert_label = Label.new()
+	seal_alert_label.position = Vector2(190, 240)
+	seal_alert_label.size = Vector2(900, 44)
+	seal_alert_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	seal_alert_label.add_theme_font_override("font", KOREAN_FONT)
+	seal_alert_label.add_theme_font_size_override("font_size", 22)
+	seal_alert_label.add_theme_color_override("font_color", Color(1.0, 0.44, 0.36))
+	seal_alert_label.add_theme_color_override("font_outline_color", Color(0.06, 0.04, 0.04, 0.95))
+	seal_alert_label.add_theme_constant_override("outline_size", 6)
+	seal_alert_label.visible = false
+	seal_alert_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(seal_alert_label)
 
 	# Prominent Top-Right Yeopjeon Counter + Pouch Fill Bar (designed for seq 49 compatibility)
 	var coin_bg := Panel.new()
@@ -2702,6 +2797,11 @@ func _do_mount_special() -> void:
 func _process(delta: float) -> void:
 	if is_headless_test:
 		return
+	# Sprint 22: 어보 낙하·탈취 순간 짧은 슬로모션 (실시간 _process에만 적용 — 테스트 step_simulation 불변)
+	var real_delta := delta
+	if seal_slowmo_timer > 0.0:
+		seal_slowmo_timer = maxf(0.0, seal_slowmo_timer - real_delta)
+		delta = real_delta * seal_slowmo_scale
 	anim_time += delta
 	if not game_started:
 		queue_redraw()
@@ -2884,6 +2984,10 @@ func step_simulation(delta: float) -> void:
 		banner_override_timer = maxf(0.0, banner_override_timer - delta)
 		if banner_override_timer <= 0.0:
 			banner_override_text = ""
+	if seal_alert_timer > 0.0:
+		seal_alert_timer = maxf(0.0, seal_alert_timer - delta)
+	if job_loss_flash_timer > 0.0:
+		job_loss_flash_timer = maxf(0.0, job_loss_flash_timer - delta)
 	if tap_nudge_timer > 0.0:
 		tap_nudge_timer = maxf(0.0, tap_nudge_timer - delta)
 	if ripple_timer > 0.0:
@@ -3067,6 +3171,9 @@ func step_simulation(delta: float) -> void:
 
 	# 9. Sprint 21: 부랑자 리젠 — 낮/해질녘 동안 꾸준히 보충 (캠프 상한·캠프별 상한·전체 상한)
 	_update_vagrant_respawn(delta)
+
+	# 9b. Sprint 22: 마을 붕괴 판정 — 직업 백성 0명 + 회복 불가 상태가 유예 시간 동안 유지될 때만 게임오버
+	_update_village_collapse(delta)
 
 
 func get_dokkaebi_speed() -> float:
@@ -3713,6 +3820,87 @@ func is_camp_displaced(idx: int) -> bool:
 	return false
 
 
+func get_employed_villager_count() -> int:
+	# Sprint 22: '직업 백성' = 활잡이·목수·농민·무관 (도구 없는 백성·방랑자는 제외)
+	return count_units(Job.ARCHER) + count_units(Job.BUILDER) + count_units(Job.FARMER) + count_units(Job.OFFICER)
+
+
+func get_job_hud_text() -> String:
+	return "활잡이 %d · 목수 %d · 농민 %d · 무관 %d  |  백성 %d · 방랑자 %d" % [
+		count_units(Job.ARCHER), count_units(Job.BUILDER), count_units(Job.FARMER), count_units(Job.OFFICER),
+		count_units(Job.PEASANT), count_units(Job.VAGRANT),
+	]
+
+
+func get_available_recovery_funds() -> int:
+	# 회복에 쓸 수 있는 엽전 = 세자 소지 + 금고 + 바닥 미회수 엽전 + 상점 도구 재고(이미 지불)
+	var funds := king_coins + vault_coins
+	for c in dropped_coins:
+		if not bool(c.get("claimed", false)):
+			funds += 1
+	for sh in shops:
+		funds += int(sh.get("stock", 0))
+	return funds
+
+
+func get_village_collapse_status() -> Dictionary:
+	# Sprint 22 '마을 붕괴' 판정 기준:
+	#  - 직업 백성(활잡이·목수·농민·무관) > 0 → 회복됨
+	#  - 도구 없는 백성(PEASANT) > 0 → 최소 도구값 min_tool_cost(2)로 재고용 가능
+	#  - 모집 가능한 방랑자 = 현재 방랑자 수 + (낮·해질녘엔 방랑자 보충 경로가 있으므로 1명; 밤은 보충 없음)
+	#    → 방랑자 1명 고용(recruit_cost 1) + 최소 도구값(2) = 3닢 필요
+	#  - 회수 가능 엽전 = 세자 소지 + 금고 + 바닥 미회수 엽전 + 상점 도구 재고
+	#  - 위 어느 경로도 불가(need<0 또는 funds<need)가 grace_sec(2.5초) 유지되면 '마을 붕괴' 게임오버
+	var cfg: Dictionary = balance.data.get("village_collapse", {}) if balance.data.get("village_collapse", {}) is Dictionary else {}
+	var employed := get_employed_villager_count()
+	var peasants := count_units(Job.PEASANT)
+	var vagrants := count_units(Job.VAGRANT)
+	var funds := get_available_recovery_funds()
+	var min_tool := int(cfg.get("min_tool_cost", 2))
+	var recruit_cost := int(cfg.get("recruit_cost", 1))
+	var day_respawn := (phase == Phase.DAY or phase == Phase.DUSK_WARNING)
+	# 방랑자 보충 경로(캠프 10초 / 캠프가 모두 막히면 떠돌이 방랑자 20초)는 항상 존재하고, 밤에는 다음 낮에 이어진다.
+	# 따라서 '모집 가능한 방랑자' = 현재 방랑자 + 보충 경로 1명 (무한 보충이라 붕괴가 영영 막히지 않도록, 실제 관문은 엽전)
+	var potential_vagrants := vagrants + 1
+	var need := 0
+	var path := "employed"
+	if employed > 0:
+		need = 0
+		path = "employed"
+	elif peasants > 0:
+		need = min_tool
+		path = "rearm_peasant"
+	elif potential_vagrants > 0:
+		need = recruit_cost + min_tool
+		path = "recruit_vagrant"
+	else:
+		need = -1
+		path = "no_workers"
+	var can_recover := employed > 0 or (need >= 0 and funds >= need)
+	return {"employed": employed, "peasants": peasants, "vagrants": vagrants, "potential_vagrants": potential_vagrants,
+		"funds": funds, "need": need, "path": path, "can_recover": can_recover, "day_respawn": day_respawn}
+
+
+func _update_village_collapse(delta: float) -> void:
+	var cfg: Dictionary = balance.data.get("village_collapse", {}) if balance.data.get("village_collapse", {}) is Dictionary else {}
+	if not bool(cfg.get("enabled", true)):
+		return
+	if is_game_over or village_collapse_triggered:
+		return
+	# 어보가 바닥에 떨어졌거나 도깨비가 들고 도망치는 동안에는 어보 탈취/회수가 우선 — 마을 붕괴 판정을 잠시 멈춘다
+	if royal_seal_dropped or not _find_seal_carrier().is_empty():
+		village_collapse_timer = 0.0
+		return
+	var st := get_village_collapse_status()
+	if bool(st["can_recover"]):
+		village_collapse_timer = 0.0
+		return
+	village_collapse_timer += delta
+	if village_collapse_timer >= float(cfg.get("grace_sec", 2.5)):
+		village_collapse_triggered = true
+		_trigger_game_over("마을 붕괴 — 직업 백성이 모두 사라지고, 다시 일으킬 방랑자도 엽전도 없습니다.", "collapse")
+
+
 func _update_vagrant_respawn(delta: float) -> void:
 	# Sprint 21: 부랑자 리젠 규칙 (data/balance.json vagrant_respawn)
 	#  - 낮·해질녘에만 진행, interval_sec(10초)마다 1명씩 보충
@@ -4073,6 +4261,133 @@ func can_sail_to(idx: int) -> bool:
 	return get_island_status(idx) == "available"
 
 
+func get_campaign_cfg() -> Dictionary:
+	var v: Variant = balance.data.get("campaign", {})
+	return v if v is Dictionary else {}
+
+
+func get_campaign_intro_text() -> String:
+	return str(get_campaign_cfg().get("intro", ""))
+
+
+func is_roadmap_node_done(node: Dictionary) -> bool:
+	var kind := str(node.get("kind", "island"))
+	if kind == "route":
+		return hangang_route_passed or region_idx > 3
+	var ridx := int(node.get("region_idx", 0))
+	return cleared_regions.has(ridx) or region_idx > ridx
+
+
+func is_roadmap_node_current(node: Dictionary) -> bool:
+	var kind := str(node.get("kind", "island"))
+	if kind == "route":
+		return (not hangang_route_passed) and region_idx == 2 and is_region_cleared()
+	var ridx := int(node.get("region_idx", 0))
+	return ridx == region_idx and not cleared_regions.has(ridx)
+
+
+func get_campaign_roadmap_text() -> String:
+	var parts: Array = []
+	for node in (get_campaign_cfg().get("roadmap", []) as Array):
+		if not (node is Dictionary):
+			continue
+		var mark := "　"
+		if is_roadmap_node_done(node):
+			mark = "[완료]"
+		elif is_roadmap_node_current(node):
+			mark = "[현재]"
+		parts.append("%s %s %s" % [str(node.get("stage", "")), str(node.get("name", "")), mark])
+	return "캠페인: " + " → ".join(PackedStringArray(parts))
+
+
+func get_stage_hud_text() -> String:
+	var reg := _get_region()
+	return "%s — %s" % [str(reg.get("subtitle", "")), str(reg.get("island_name", reg.get("name", "")))]
+
+
+func get_title_intro_text() -> String:
+	var intro := get_campaign_intro_text()
+	if intro == "":
+		intro = "정치세력에 밀려 유배도로 보내진 세자. 본토는 도깨비에게 잠식되어 폐허가 되었고, 세자가 다시 조선을 구하러 뱃길에 오릅니다."
+	return intro
+
+
+func _announce_stage_start() -> void:
+	var cc := get_campaign_cfg()
+	var txt := str(cc.get("stage0_banner", "제1단계 · 유배도 — 유배의 작은 섬에서 첫 불씨를 지펴라"))
+	if region_idx > 0:
+		var arr: Array = cc.get("stage_banners", [])
+		if region_idx < arr.size() and str(arr[region_idx]) != "":
+			txt = str(arr[region_idx])
+	add_banner(txt, 5.0)
+
+
+func get_boarding_cfg() -> Dictionary:
+	var v: Variant = balance.data.get("boarding", {})
+	return v if v is Dictionary else {}
+
+
+func get_boarding_limit_for_job(job: int) -> int:
+	var bcfg := get_boarding_cfg()
+	match job:
+		Job.BUILDER: return int(bcfg.get("builders_max", 3))
+		Job.ARCHER: return int(bcfg.get("archers_max", 4))
+		Job.OFFICER: return int(bcfg.get("officers_max", 3))
+	return 0
+
+
+func get_boarding_roster() -> Dictionary:
+	var bcfg := get_boarding_cfg()
+	var builders := count_units(Job.BUILDER)
+	var archers := count_units(Job.ARCHER)
+	var officers := count_units(Job.OFFICER)
+	var farmers := count_units(Job.FARMER)
+	var bcap := int(bcfg.get("builders_max", 3))
+	var acap := int(bcfg.get("archers_max", 4))
+	var ocap := int(bcfg.get("officers_max", 3))
+	var comp: Dictionary = bcfg.get("companions", {}) if bcfg.get("companions", {}) is Dictionary else {}
+	return {
+		"builders": {"available": builders, "board": mini(builders, bcap), "cap": bcap},
+		"archers": {"available": archers, "board": mini(archers, acap), "cap": acap},
+		"officers": {"available": officers, "board": mini(officers, ocap), "cap": ocap, "label": "분대"},
+		"farmers": {"available": farmers, "board": 0, "cap": 0, "stays": bool(bcfg.get("farmers_stay", true))},
+		"vagrants": count_units(Job.VAGRANT), "peasants": count_units(Job.PEASANT),
+		"hermit": hermit_unlocked, "sapsal": has_sapsal,
+		"hermit_label": str(comp.get("hermit", "은둔자 장수 동행")) if hermit_unlocked else "은둔자 없음",
+		"sapsal_label": str(comp.get("sapsal", "삽살개 동행")) if has_sapsal else "삽살개 없음",
+	}
+
+
+func get_boarding_summary_text() -> String:
+	var r := get_boarding_roster()
+	return "승선 명단 — 목수 %d/%d · 활잡이 %d/%d · 무관 %d/%d분대\n%s · %s · 농민 %d명은 섬에 남아 농사 유지 (방랑자·백성 승선 제외)" % [
+		int(r["builders"]["board"]), int(r["builders"]["cap"]), int(r["archers"]["board"]), int(r["archers"]["cap"]),
+		int(r["officers"]["board"]), int(r["officers"]["cap"]), str(r["hermit_label"]), str(r["sapsal_label"]), int(r["farmers"]["available"])]
+
+
+func _select_boarding_units() -> Array:
+	# Sprint 22: 목수 3 · 활잡이 4 · 무관 3분대만 승선 (세자와 가까운 순). 농민·방랑자·백성은 섬에 남는다
+	var picks: Array = []
+	for job in [Job.BUILDER, Job.ARCHER, Job.OFFICER]:
+		var cap := get_boarding_limit_for_job(job)
+		var cand: Array = []
+		for i in range(units.size()):
+			if int(units[i]["job"]) == job:
+				cand.append({"i": i, "d": absf(float(units[i]["x"]) - king_x)})
+		cand.sort_custom(func(a, b): return float(a["d"]) < float(b["d"]))
+		for ci in range(mini(cap, cand.size())):
+			picks.append({"job": job})
+	return picks
+
+
+func _restore_boarding_units(picks: Array) -> void:
+	var slot := 0
+	for pk in picks:
+		var jx := clampf(-160.0 + float(slot) * 46.0, world_min_x + 120.0, world_max_x - 120.0)
+		_spawn_unit(int(pk["job"]), jx)
+		slot += 1
+
+
 func get_world_map_summary_text() -> String:
 	var regs: Array = balance.data.get("regions", [])
 	var parts: Array = []
@@ -4171,9 +4486,12 @@ func _refresh_world_map() -> void:
 	if world_map_canvas != null:
 		world_map_canvas.islands = islands
 		world_map_canvas.current_idx = region_idx
+		world_map_canvas.roadmap_text = get_campaign_roadmap_text()
 		world_map_canvas.queue_redraw()
 	if world_map_summary_label != null:
 		world_map_summary_label.text = get_world_map_summary_text()
+	if boarding_label != null:
+		boarding_label.text = get_boarding_summary_text()
 
 
 func _on_world_map_island_pressed(idx: int) -> void:
@@ -4196,15 +4514,31 @@ func sail_to_region(idx: int) -> bool:
 	var from_idx := region_idx
 	var from_name := str(_get_region().get("name", ""))
 	var to_name := str(regs[idx].get("name", ""))
+	var boarded := _select_boarding_units()
+	var left_farmers := count_units(Job.FARMER)
 	close_world_map()
 	_init_world(idx, true)
+	_restore_boarding_units(boarded)
 	game_started = true
-	sailing_anim_timer = 2.2
+	var cc := get_campaign_cfg()
+	var is_hangang := from_idx == 2 and idx == 3
+	sailing_anim_timer = 4.5 if is_hangang else 2.2
 	sailing_anim_from = from_idx
 	sailing_anim_to = idx
-	add_banner("출항! %s → %s 도착" % [from_name, to_name], 4.0)
-	play_sfx("win")
+	if is_hangang:
+		hangang_route_passed = true
+		add_banner("출항! 한강 뱃길 — %s" % str(cc.get("hangang_arrival_banner", "제4단계 · 한양 본토 상륙 — 폐허가 된 한양을 되찾으라")), 5.0)
+	else:
+		var sb_arr: Array = cc.get("stage_banners", [])
+		var sb_txt := str(sb_arr[idx]) if idx < sb_arr.size() else ""
+		if sb_txt != "":
+			add_banner("출항! %s → %s 도착 · %s" % [from_name, to_name, sb_txt], 4.5)
+		else:
+			add_banner("출항! %s → %s 도착" % [from_name, to_name], 4.0)
+	if left_farmers > 0:
+		add_banner("%s · 농민 %d명은 이전 섬에 남아 농사를 유지합니다" % [banner_override_text, left_farmers], 5.0)
 	_autosave("sail_to_%s" % str(regs[idx].get("id", idx)))
+	play_sfx("win")
 	return true
 
 
@@ -4346,6 +4680,8 @@ func _try_bribe_with_coin(cx: float, coin: Dictionary) -> bool:
 		if bool(e.get("bribed", false)):
 			continue
 		if bool(get_variant_cfg(str(e.get("variant", "normal"))).get("bribe_immune", false)):
+			continue
+		if bool(e.get("carrying_seal", false)):
 			continue
 		var dd := absf(float(e["x"]) - cx)
 		if dd <= radius:
@@ -5484,6 +5820,21 @@ func _build_sfx() -> void:
 		[_synth_tone(233.08, 0.18, 0.28, 7.0, "square"), 0.02],
 		[_synth_noise(0.20, 0.50, 16.0, 0.55), 0.26],
 		[_synth_tone(220.0, 0.20, 0.24, 7.0, "square"), 0.28],
+	]))
+	# Sprint 22: 어보 낙하·탈취 전용 경고 효과음 (하강 경종)
+	sfx_streams["seal_drop"] = _make_wav(_mix_new(1.05, [
+		[_synth_tone(659.25, 0.30, 0.55, 5.0, "square"), 0.0],
+		[_synth_tone(523.25, 0.30, 0.55, 5.0, "square"), 0.18],
+		[_synth_tone(392.0, 0.45, 0.60, 4.0, "square"), 0.36],
+		[_synth_tone(196.0, 0.45, 0.34, 3.0), 0.0],
+		[_synth_noise(0.16, 0.35, 26.0), 0.0],
+	]))
+	sfx_streams["seal_stolen"] = _make_wav(_mix_new(0.95, [
+		[_synth_tone(784.0, 0.16, 0.52, 16.0, "pluck"), 0.0],
+		[_synth_tone(659.25, 0.16, 0.52, 16.0, "pluck"), 0.12],
+		[_synth_tone(523.25, 0.20, 0.55, 12.0, "pluck"), 0.24],
+		[_synth_tone(329.63, 0.40, 0.50, 6.0, "square"), 0.40],
+		[_synth_noise(0.10, 0.30, 40.0), 0.0],
 	]))
 
 
@@ -7018,6 +7369,10 @@ func _spawn_particles(kind: String, x: float, count: int) -> void:
 
 
 func _update_fx(delta: float) -> void:
+	for i in range(float_texts.size() - 1, -1, -1):
+		float_texts[i]["age"] = float(float_texts[i].get("age", 0.0)) + delta
+		if float(float_texts[i]["age"]) >= float(float_texts[i].get("life", 1.6)):
+			float_texts.remove_at(i)
 	for i in range(battle_fx.size() - 1, -1, -1):
 		battle_fx[i]["age"] = float(battle_fx[i]["age"]) + delta
 		if float(battle_fx[i]["age"]) >= float(battle_fx[i]["life"]):
@@ -7412,6 +7767,8 @@ func _variant_damage_mult(variant_id: String, source: String) -> float:
 		"archer":
 			if bool(vcfg.get("flying", false)):
 				return float(vcfg.get("archer_damage_mult", 0.0))
+			if variant_id == "thief":
+				return float(vcfg.get("archer_damage_mult", 1.0))
 			return 1.0
 	return 1.0
 
@@ -7428,6 +7785,17 @@ func _apply_dokkaebi_damage(idx: int, dmg: float, source: String = "unit", attac
 	if source == "fire" and vid == "brute":
 		e["stagger_timer"] = maxf(float(e.get("stagger_timer", 0.0)), float(get_variant_cfg("brute").get("stagger_sec", 0.7)))
 	if float(e["hp"]) <= 0.0:
+		if bool(e.get("carrying_seal", false)):
+			e["carrying_seal"] = false
+			has_royal_seal = false
+			royal_seal_dropped = true
+			royal_seal_x = clampf(float(e["x"]), world_min_x + 40.0, world_max_x - 40.0)
+			royal_seal_age = 0.0
+			seal_carrier_x = royal_seal_x
+			seal_alert_timer = maxf(seal_alert_timer, 1.6)
+			add_banner("어보를 되찾았습니다! 도깨비가 떨어뜨린 어보로 달려가 주우세요!", 3.0)
+			play_sfx("win")
+			_spawn_particles("spark", float(e["x"]), 12)
 		if bool(e.get("carrying_jade", false)):
 			# 옥을 빼앗아 달아나던 도깨비를 잡으면 옥을 떨어뜨린다 (되찾기 가능)
 			dropped_jades.append({"x": float(e["x"]), "age": 0.0, "claimed": false, "from_thief": true})
@@ -7503,7 +7871,7 @@ func _on_wall_collapsed(idx: int) -> void:
 
 
 func _step_thief(e: Dictionary, delta: float, spd: float) -> bool:
-	# 어보도둑: 성벽을 뛰어넘어 세자만 추격. 0.9초 경고(금빛) 후 탈취 — 피할 수 있다
+	# Sprint 22: 어보도둑 — 0.9초 경고 후 어보를 채 가 귀문으로 도망친다 (체력↓·속도↑·궁수 화살 x0.35 · 잡으면 회수)
 	e["attack_timer"] = maxf(0.0, float(e["attack_timer"]) - delta)
 	var vcfg := get_variant_cfg("thief")
 	var dist := absf(float(e["x"]) - king_x)
@@ -7518,18 +7886,16 @@ func _step_thief(e: Dictionary, delta: float, spd: float) -> bool:
 		e["thief_windup"] = windup
 		if windup <= 0.0:
 			if has_royal_seal and not royal_seal_dropped:
-				has_royal_seal = false
-				royal_seal_dropped = true
-				royal_seal_x = clampf(king_x - king_facing * 24.0, world_min_x + 40.0, world_max_x - 40.0)
-				add_banner("어보를 도둑맞았습니다! 떨어진 어보를 되찾으세요!", 3.5)
-				play_sfx("lose")
+				e["thief_windup"] = 0.0
+				_dokkaebi_grab_seal(e)
+				return false
 			else:
 				var steal := mini(king_coins, int(vcfg.get("coin_steal", 2)))
 				king_coins -= steal
 				add_banner("어보도둑이 엽전 %d닢을 훔쳐 달아났습니다!" % steal, 2.5)
 				play_sfx("hit")
-			_spawn_particles("spark", king_x, 10)
-			return true
+				_spawn_particles("spark", king_x, 10)
+				return true
 		return false
 	e["x"] = move_toward(float(e["x"]), king_x, spd * delta)
 	if absf(float(e["x"]) - king_x) <= 30.0 and float(e["attack_timer"]) <= 0.0:
@@ -7587,8 +7953,11 @@ func _dokkaebi_hit_unit(ui: int, e: Dictionary, flying: bool = false) -> void:
 		u["attack_timer"] = 0.0
 		u["work_timer"] = 2.0
 		tools_stolen += 1
+		tools_lost_events += 1
+		job_loss_flash_timer = 2.0
 		_spawn_particles("hit", ux, 8)
 		play_sfx("hit")
+		_add_float_text("%s 도구 상실!" % _job_label(job), ux, Color(1.0, 0.66, 0.30))
 		add_banner("도깨비가 %s의 도구를 빼앗아 달아납니다! (백성으로 전락 — 다시 전직 필요)" % _job_label(job), 3.0)
 		if not flying:
 			e["bribed"] = true
@@ -7603,8 +7972,11 @@ func _dokkaebi_hit_unit(ui: int, e: Dictionary, flying: bool = false) -> void:
 		u["home_x"] = 0.0
 		u["carry_coins"] = 0
 		var cid2 := _spawn_single_coin(ux, 36.0 * float(e.get("dash_dir", 1.0)), "hit", 26.0)
+		vagrant_demote_events += 1
+		job_loss_flash_timer = 2.0
 		_spawn_particles("hit", ux, 8)
 		play_sfx("hit")
+		_add_float_text("방랑자로!", ux, Color(1.0, 0.46, 0.42))
 		add_banner("도깨비에게 맞은 백성이 엽전을 떨어뜨리며 무직(방랑자)이 되었습니다!", 2.6)
 		if not flying:
 			e["bribed"] = true
@@ -7763,6 +8135,11 @@ func _update_dokkaebis(delta: float) -> void:
 		var dmg := base_dmg * float(e.get("damage_mult", 1.0))
 		var wall_dmg := dmg * float(e.get("wall_damage_mult", 1.0)) * wall_day_scale
 		e["attack_timer"] = maxf(0.0, float(e["attack_timer"]) - delta)
+		if bool(e.get("carrying_seal", false)):
+			_step_seal_carrier(e, delta, spd)
+			if is_game_over:
+				return
+			continue
 		if vid == "thief":
 			if _step_thief(e, delta, spd):
 				dokkaebis.remove_at(i)
@@ -7903,9 +8280,9 @@ func _update_dokkaebis(delta: float) -> void:
 		var target_x := royal_seal_x if royal_seal_dropped else king_x
 		e["x"] = move_toward(float(e["x"]), target_x, ground_spd * delta)
 
-		if royal_seal_dropped and absf(float(e["x"]) - royal_seal_x) < 28.0:
-			_trigger_game_over("도깨비가 어보를 탈취했습니다.")
-			return
+		if royal_seal_dropped and absf(float(e["x"]) - royal_seal_x) < float(_seal_cfg().get("drop_pickup_radius", 28.0)):
+			_dokkaebi_grab_seal(e)
+			continue
 
 		if absf(float(e["x"]) - king_x) < 28.0 and float(e["attack_timer"]) <= 0.0:
 			e["attack_timer"] = cd
@@ -7947,21 +8324,195 @@ func damage_king(variant_id: String = "") -> void:
 		# 어보는 세자 앞(바라보는 쪽) 70px 밖으로 튀어 떨어진다 — 0.5초 동안은 자동으로 되줍지 못하므로 달려가 주워야 한다
 		royal_seal_x = clampf(king_x - king_facing * 70.0, world_min_x + 40.0, world_max_x - 40.0)
 		royal_seal_age = 0.0
-		add_banner("엽전이 없어 어보가 떨어졌습니다! 다시 주우세요 — 도깨비가 가져가면 패배!", 3.2)
-		play_sfx("alert")
+		_trigger_seal_drop_alert(royal_seal_x, "엽전이 없어 어보가 떨어졌습니다! 달려가 다시 주우세요 — 도깨비가 귀문까지 가져가면 패배!")
+		_add_float_text("어보 낙하!", royal_seal_x, Color(1.0, 0.86, 0.36))
 		_autosave("royal_seal_dropped")
 	else:
-		_trigger_game_over("어보를 잃은 상태에서 다시 피격당했습니다.")
+		_trigger_game_over("어보를 잃은 상태에서 다시 피격당했습니다.", "seal")
 
 
-func _trigger_game_over(reason: String) -> void:
+func _trigger_game_over(reason: String, kind: String = "") -> void:
 	if is_game_over:
 		return
 	is_game_over = true
 	game_over_reason = reason
+	if kind == "":
+		if reason.contains("마을 붕괴"):
+			kind = "collapse"
+		elif reason.contains("어보") or reason.contains("귀문"):
+			kind = "seal"
+		else:
+			kind = "seal"
+	game_over_kind = kind
 	game_over_triggered.emit(day, reason)
 	play_sfx("lose")
 	_show_result_overlay(false)
+
+
+func get_game_over_title() -> String:
+	match game_over_kind:
+		"collapse":
+			return "게임 오버 — 마을 붕괴"
+		"seal":
+			return "게임 오버 — 어보를 빼앗겼습니다"
+	return "게임 오버"
+
+
+# =========================================================
+# Sprint 22: 어보 탈취 연출(경고·추격·귀문 카운트다운) · 도둑 밸런스 · 마을 붕괴
+# =========================================================
+func _seal_cfg() -> Dictionary:
+	var v: Variant = balance.data.get("seal_theft", {})
+	return v if v is Dictionary else {}
+
+
+func _trigger_seal_drop_alert(at_x: float, banner_text: String) -> void:
+	var scfg := _seal_cfg()
+	seal_alert_timer = maxf(seal_alert_timer, float(scfg.get("alert_sec", 2.4)))
+	seal_slowmo_timer = maxf(seal_slowmo_timer, float(scfg.get("slowmo_sec", 0.35)))
+	seal_slowmo_scale = float(scfg.get("slowmo_scale", 0.3))
+	shake_timer = maxf(shake_timer, float(scfg.get("shake_sec", 0.55)))
+	seal_carrier_x = at_x
+	add_banner(banner_text, 3.6)
+	play_sfx("seal_drop")
+	_spawn_particles("spark", at_x, 10)
+
+
+func _find_seal_carrier() -> Dictionary:
+	for e in dokkaebis:
+		if bool(e.get("carrying_seal", false)):
+			return e
+	return {}
+
+
+func _seal_escape_gate_x(e: Dictionary) -> float:
+	var side := int(e.get("side", 1))
+	if side == 0:
+		side = -1 if float(e.get("x", 0.0)) < 0.0 else 1
+	if str(e.get("from_gate", "")) == "small":
+		var sg := get_small_gate(side)
+		if not sg.is_empty() and not bool(sg.get("destroyed", false)):
+			return float(sg["x"])
+	return left_portal_x if side < 0 else right_portal_x
+
+
+func _seal_escape_speed_for(e: Dictionary) -> float:
+	var vcfg := get_variant_cfg(str(e.get("variant", "normal")))
+	return get_dokkaebi_speed() * float(vcfg.get("speed_mult", 1.0)) * float(_seal_cfg().get("escape_speed_mult", 1.1))
+
+
+func _dokkaebi_grab_seal(e: Dictionary) -> void:
+	var scfg := _seal_cfg()
+	royal_seal_dropped = false
+	royal_seal_age = 0.0
+	has_royal_seal = false
+	e["carrying_seal"] = true
+	e["seal_escape_gate_x"] = _seal_escape_gate_x(e)
+	e["seal_escape_total_dist"] = maxf(1.0, absf(float(e["seal_escape_gate_x"]) - float(e["x"])))
+	e["seal_bait_pause"] = 0.0
+	e["seal_escape_speed"] = _seal_escape_speed_for(e)
+	e["thief_windup"] = 0.0
+	e["dash_state"] = ""
+	seal_carrier_x = float(e["x"])
+	seal_stolen_time = 0.0
+	seal_alert_timer = maxf(seal_alert_timer, float(scfg.get("alert_sec", 2.4)))
+	seal_slowmo_timer = maxf(seal_slowmo_timer, float(scfg.get("slowmo_sec", 0.35)))
+	seal_slowmo_scale = float(scfg.get("slowmo_scale", 0.3))
+	shake_timer = maxf(shake_timer, float(scfg.get("shake_sec", 0.55)))
+	add_banner("%s가 어보를 채 가 귀문으로 달아납니다! 귀문까지 %.1f초 — 잡아서 되찾으세요!" % [str(e.get("label", "도깨비")), get_seal_escape_time_left()], 4.0)
+	play_sfx("seal_stolen")
+	_spawn_particles("spark", float(e["x"]), 14)
+
+
+func _step_seal_carrier(e: Dictionary, delta: float, spd: float) -> void:
+	var scfg := _seal_cfg()
+	seal_stolen_time += delta
+	seal_carrier_x = float(e["x"])
+	if float(e.get("seal_bait_pause", 0.0)) > 0.0:
+		e["seal_bait_pause"] = maxf(0.0, float(e["seal_bait_pause"]) - delta)
+		return
+	var esc_spd := spd * float(scfg.get("escape_speed_mult", 1.1))
+	e["seal_escape_speed"] = esc_spd
+	# 엽전 미끼: 세자가 던진 엽전(bait)이 근처에 있으면 먼저 줍고 멈칫한다 (어보도둑 포함)
+	var bait_r := float(scfg.get("bait_radius", 240.0))
+	var best_i := -1
+	var best_d := bait_r
+	for bi in range(dropped_coins.size()):
+		var bc: Dictionary = dropped_coins[bi]
+		if bool(bc.get("claimed", false)) or str(bc.get("kind", "bait")) != "bait":
+			continue
+		var bd := absf(float(bc["x"]) - float(e["x"]))
+		if bd <= best_d:
+			best_d = bd
+			best_i = bi
+	if best_i != -1:
+		var bx := float(dropped_coins[best_i]["x"])
+		e["x"] = move_toward(float(e["x"]), bx, esc_spd * 0.9 * delta)
+		seal_carrier_x = float(e["x"])
+		if absf(float(e["x"]) - bx) <= 16.0:
+			dropped_coins.remove_at(best_i)
+			e["seal_bait_pause"] = float(scfg.get("bait_stall_sec", 1.4))
+			add_banner("엽전 미끼에 멈칫! 도깨비가 엽전을 줍는 사이 되찾을 틈이 생겼습니다 (%.1f초)" % float(e["seal_bait_pause"]), 2.2)
+			play_sfx("coin")
+			_spawn_particles("coin", float(e["x"]), 5)
+		return
+	var gate_x := float(e.get("seal_escape_gate_x", _seal_escape_gate_x(e)))
+	e["x"] = move_toward(float(e["x"]), gate_x, esc_spd * delta)
+	seal_carrier_x = float(e["x"])
+	if absf(float(e["x"]) - gate_x) <= float(scfg.get("gate_radius", 36.0)):
+		_trigger_game_over("도깨비가 어보를 귀문까지 가져갔습니다.", "seal")
+		return
+
+
+func get_seal_carrier_x() -> float:
+	var c := _find_seal_carrier()
+	if not c.is_empty():
+		return float(c.get("x", seal_carrier_x))
+	return seal_carrier_x
+
+
+func get_seal_escape_time_left() -> float:
+	var c := _find_seal_carrier()
+	if c.is_empty():
+		return 0.0
+	var spd := maxf(1.0, float(c.get("seal_escape_speed", _seal_escape_speed_for(c))))
+	var gate_x := float(c.get("seal_escape_gate_x", _seal_escape_gate_x(c)))
+	return absf(gate_x - float(c["x"])) / spd
+
+
+func get_seal_gate_distance() -> float:
+	var c := _find_seal_carrier()
+	if c.is_empty():
+		return 0.0
+	var gate_x := float(c.get("seal_escape_gate_x", _seal_escape_gate_x(c)))
+	return absf(gate_x - float(c["x"]))
+
+
+func get_seal_chase_distance() -> float:
+	var c := _find_seal_carrier()
+	if not c.is_empty():
+		return absf(king_x - float(c["x"]))
+	return absf(king_x - royal_seal_x)
+
+
+func get_seal_alert_text() -> String:
+	if is_game_over:
+		return ""
+	var c := _find_seal_carrier()
+	if not c.is_empty():
+		var cx := float(c["x"])
+		var dir_txt := "◀ 왼쪽" if cx < king_x else "▶ 오른쪽"
+		return "어보 탈취! %s → 귀문까지 %.1f초 (%dpx)  ·  추격 거리 %dpx %s  ·  엽전 미끼로 시간을 버세요" % [
+			str(c.get("label", "도깨비")), get_seal_escape_time_left(), int(get_seal_gate_distance()), int(get_seal_chase_distance()), dir_txt
+		]
+	if royal_seal_dropped:
+		var dir_txt2 := "◀ 왼쪽" if royal_seal_x < king_x else "▶ 오른쪽"
+		return "어보가 떨어졌습니다! 달려가 되찾으세요 (거리 %dpx %s) — 도깨비가 줍고 귀문까지 가져가면 패배" % [int(absf(king_x - royal_seal_x)), dir_txt2]
+	return ""
+
+
+func _add_float_text(text: String, x_pos: float, color: Color = Color(1.0, 0.9, 0.6)) -> void:
+	float_texts.append({"text": text, "x": x_pos, "y": ground_y - 64.0, "age": 0.0, "life": 1.6, "color": color})
 
 
 func _trigger_victory() -> void:
@@ -8106,6 +8657,9 @@ func _serialize_state() -> Dictionary:
 		"vault_coins": vault_coins,
 		"vault_jades": vault_jades,
 		"has_royal_seal": has_royal_seal,
+		"royal_seal_dropped": royal_seal_dropped,
+		"royal_seal_x": royal_seal_x,
+		"hangang_route_passed": hangang_route_passed,
 		"has_protection_talisman": has_protection_talisman,
 		"walls": walls,
 		"towers": towers,
@@ -8248,6 +8802,16 @@ func load_game() -> bool:
 	vault_coins = int(d.get("vault_coins", 0))
 	vault_jades = int(d.get("vault_jades", 0))
 	has_royal_seal = bool(d.get("has_royal_seal", true))
+	royal_seal_dropped = bool(d.get("royal_seal_dropped", false))
+	royal_seal_x = float(d.get("royal_seal_x", 0.0))
+	royal_seal_age = 0.0
+	hangang_route_passed = bool(d.get("hangang_route_passed", false))
+	if not has_royal_seal and not royal_seal_dropped:
+		has_royal_seal = true
+	seal_alert_timer = 0.0
+	seal_slowmo_timer = 0.0
+	village_collapse_timer = 0.0
+	village_collapse_triggered = false
 	has_protection_talisman = bool(d.get("has_protection_talisman", false))
 	rest_day_today = bool(d.get("rest_day_today", false))
 	total_hunt_coins = int(d.get("total_hunt_coins", 0))
@@ -8648,6 +9212,10 @@ func _spawn_dokkaebi(side: int, variant_id: String = "", from_gate: String = "")
 		"bribe_cid": -1,
 		"bribe_satisfy": true,
 		"carried_tool": "",
+		"carrying_seal": false,
+		"seal_escape_gate_x": 0.0,
+		"seal_escape_speed": 0.0,
+		"seal_bait_pause": 0.0,
 	}
 	dokkaebis.append(e)
 	if vid == "brute" and not brute_warned_tonight:
@@ -8794,6 +9362,18 @@ func _update_hud() -> void:
 	if hud_label == null:
 		return
 	hud_label.text = get_hud_summary_text()
+	if job_hud_label != null:
+		job_hud_label.text = get_job_hud_text()
+		job_hud_label.add_theme_color_override("font_color", Color(1.0, 0.48, 0.40) if job_loss_flash_timer > 0.0 else Color(0.94, 0.92, 0.84))
+	if stage_hud_label != null:
+		stage_hud_label.text = get_stage_hud_text()
+	if seal_alert_label != null:
+		var sat := get_seal_alert_text()
+		seal_alert_label.visible = sat != ""
+		if sat != "":
+			seal_alert_label.text = sat
+			var pulse := 0.72 + 0.28 * sin(anim_time * 10.0)
+			seal_alert_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.32, pulse) if royal_seal_dropped else Color(1.0, 0.44, 0.36, pulse))
 	if coin_count_label != null:
 		coin_count_label.text = "x %d" % king_coins
 	if jade_label != null:
@@ -8993,10 +9573,20 @@ func _setup_overlays() -> void:
 	var t := _make_overlay()
 	title_overlay = t["root"]
 	var tv: VBoxContainer = t["vbox"]
-	tv.add_child(_make_label("킹덤오브조선", 56, Color(1.0, 0.92, 0.68), true))
-	tv.add_child(_make_label("세자의 조선 뱃길 지키기 — 낮에는 엽전을 모으고, 밤에는 귀문을 막아내세요", 20, Color(0.90, 0.92, 0.96)))
-	tv.add_child(_make_label("광활한 섬 탐험 · 물빛 반사 · 조선소와 판옥선 수리 · 섬 월드맵(M) · 밤 횃불", 16, Color(0.82, 0.88, 0.72)))
-	tv.add_child(_make_label(" ", 10, Color(1, 1, 1)))
+	tv.offset_top = -320.0
+	tv.offset_bottom = 320.0
+	tv.add_child(_make_label("킹덤오브조선", 52, Color(1.0, 0.92, 0.68), true))
+	tv.add_child(_make_label("세자의 조선 뱃길 지키기 — 낮에는 엽전을 모으고, 밤에는 귀문을 막아내세요", 19, Color(0.90, 0.92, 0.96)))
+	title_intro_label = _make_label(get_title_intro_text(), 17, Color(0.94, 0.90, 0.78))
+	title_intro_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title_intro_label.custom_minimum_size = Vector2(680, 0)
+	tv.add_child(title_intro_label)
+	roadmap_label = _make_label(get_campaign_roadmap_text(), 15, Color(0.98, 0.82, 0.48))
+	roadmap_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	roadmap_label.custom_minimum_size = Vector2(680, 0)
+	tv.add_child(roadmap_label)
+	tv.add_child(_make_label("광활한 섬 탐험 · 조선소와 판옥선 수리 · 섬 월드맵(M) · 밤 횃불", 15, Color(0.82, 0.88, 0.72)))
+	tv.add_child(_make_label(" ", 6, Color(1, 1, 1)))
 	btn_new_game = Button.new()
 	btn_new_game.text = "새 게임 시작"
 	btn_new_game.custom_minimum_size = Vector2(400, 64)
@@ -9102,12 +9692,21 @@ func _setup_overlays() -> void:
 	world_map_canvas.font = KOREAN_FONT
 	world_map_canvas.island_pressed.connect(_on_world_map_island_pressed)
 	wm_panel.add_child(world_map_canvas)
-	world_map_summary_label = _make_label("", 16, Color(0.88, 0.92, 0.96))
-	world_map_summary_label.position = Vector2(30, 580)
-	world_map_summary_label.size = Vector2(1120, 56)
+	world_map_summary_label = _make_label("", 15, Color(0.88, 0.92, 0.96))
+	world_map_summary_label.position = Vector2(30, 576)
+	world_map_summary_label.size = Vector2(540, 66)
 	world_map_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	world_map_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	world_map_summary_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wm_panel.add_child(world_map_summary_label)
+	# Sprint 22: 출발 전 승선 명단(직업별 인원) 확인 UI
+	boarding_label = _make_label("", 15, Color(1.0, 0.90, 0.62))
+	boarding_label.position = Vector2(590, 576)
+	boarding_label.size = Vector2(560, 66)
+	boarding_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	boarding_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	boarding_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wm_panel.add_child(boarding_label)
 	var wm_close := Button.new()
 	wm_close.text = "닫기 (M)"
 	wm_close.position = Vector2(490, 644)
@@ -9139,6 +9738,10 @@ func _show_title_overlay() -> void:
 		world_map_overlay.visible = false
 	if btn_continue != null:
 		btn_continue.disabled = not has_save()
+	if title_intro_label != null:
+		title_intro_label.text = get_title_intro_text()
+	if roadmap_label != null:
+		roadmap_label.text = get_campaign_roadmap_text()
 
 
 func _show_result_overlay(victory: bool) -> void:
@@ -9147,8 +9750,10 @@ func _show_result_overlay(victory: bool) -> void:
 	title_overlay.visible = false
 	result_overlay.visible = true
 	if victory:
-		result_title_label.text = "섬 클리어!"
+		result_title_label.text = "%s 클리어!" % str(_get_region().get("island_name", "섬"))
 		result_title_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45))
+		if btn_restart != null:
+			btn_restart.text = "다시 시작"
 		var regions: Array = balance.data.get("regions", [])
 		var has_next := region_idx + 1 < regions.size()
 		var next_txt := ""
@@ -9172,9 +9777,17 @@ func _show_result_overlay(victory: bool) -> void:
 		if btn_continue_explore != null:
 			btn_continue_explore.visible = has_next and is_ship_repaired()
 	else:
-		result_title_label.text = "패배"
+		result_title_label.text = get_game_over_title()
 		result_title_label.add_theme_color_override("font_color", Color(1.0, 0.46, 0.42))
-		result_stats_label.text = "%s\n도달: %d일차 · 처치한 도깨비 %d · 남은 엽전 %d" % [game_over_reason, day, total_dokkaebi_defeated, king_coins]
+		var kind_txt := ""
+		if game_over_kind == "collapse":
+			kind_txt = "마을에 직업 백성이 하나도 남지 않았고, 다시 일으킬 방랑자도 엽전도 없습니다."
+		elif game_over_kind == "seal":
+			kind_txt = "어보가 귀문 너머로 사라졌습니다. 어보를 잃으면 조선을 되찾을 수 없습니다."
+		result_stats_label.text = "%s\n%s\n도달: %d일차 · 처치한 도깨비 %d · 남은 엽전 %d\n[다시 시작]을 누르면 제1단계 유배도 1일차부터 새로 시작합니다." % [game_over_reason, kind_txt, day, total_dokkaebi_defeated, king_coins]
+		if btn_restart != null:
+			btn_restart.text = "다시 시작 — 유배도 1일차부터"
+			btn_restart.visible = true
 		if btn_next_region != null:
 			btn_next_region.visible = false
 		if btn_continue_explore != null:
@@ -9187,6 +9800,7 @@ func start_new_game() -> void:
 	game_started = true
 	if not is_headless_test:
 		_ensure_small_gate_guards()
+		_announce_stage_start()
 
 
 func continue_game() -> void:
@@ -9206,6 +9820,7 @@ func restart_game() -> void:
 	game_started = true
 	if not is_headless_test:
 		_ensure_small_gate_guards()
+		_announce_stage_start()
 
 
 func start_next_region() -> void:
@@ -9947,6 +10562,9 @@ func _draw() -> void:
 	_draw_fish_jumps()
 	_draw_rain()
 	_draw_sailing_anim()
+	# Sprint 22: 화면 가장자리 어보 방향 표시 · 직업 상실 플로팅 텍스트
+	_draw_seal_alert(cam_x)
+	_draw_float_texts()
 
 
 func _draw_town_center() -> void:
@@ -10204,6 +10822,18 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 	var bribed := bool(e.get("bribed", false))
 	var stagger := float(e.get("stagger_timer", 0.0))
 	var windup := float(e.get("thief_windup", 0.0))
+	if bool(e.get("carrying_seal", false)):
+		# Sprint 22: 어보를 들고 도망가는 도깨비 — 금빛 오라 · 남은 시간 바 · 머리 위 카운트다운
+		var cfx := float(e["x"])
+		var gate_x := float(e.get("seal_escape_gate_x", cfx))
+		var spd_c := maxf(1.0, float(e.get("seal_escape_speed", 1.0)))
+		var tot_c := maxf(1.0, float(e.get("seal_escape_total_dist", absf(gate_x - cfx))))
+		var prog_c := clampf(1.0 - absf(gate_x - cfx) / tot_c, 0.0, 1.0)
+		draw_circle(Vector2(cfx, gy - 34.0), 38.0, Color(1.0, 0.78, 0.24, 0.14 + 0.06 * sin(t * 9.0)))
+		draw_arc(Vector2(cfx, gy - 34.0), 30.0, 0.0, TAU, 20, Color(1.0, 0.86, 0.36, 0.55), 2.0)
+		draw_rect(Rect2(cfx - 30.0, gy - 132.0, 60.0, 7.0), Color(0.08, 0.07, 0.06, 0.82))
+		draw_rect(Rect2(cfx - 30.0, gy - 132.0, 60.0 * prog_c, 7.0), Color(1.0, 0.42, 0.30))
+		_draw_nameplate(cfx, gy - 138.0, "어보! 귀문까지 %.1fs" % (absf(gate_x - cfx) / spd_c), Color(1.0, 0.86, 0.36))
 	if variant == "flyer":
 		# 날도깨비: 겹눈·박쥐 날개, 공중 부양
 		var hover := gy - 52.0 + sin(t * 5.5) * 7.0
@@ -12021,6 +12651,60 @@ func _draw_stamina_spots() -> void:
 		_draw_nameplate(sx, gy - 46.0, "기력 회복 · %s" % str(sp["label"]), Color(0.72, 1.0, 0.84) if near else Color(0.78, 0.92, 0.84))
 		if near and mount_stamina < mount_max_stamina:
 			_draw_nameplate(sx, gy - 66.0, "+%.0f 기력/초" % float(balance.get_value("stamina", "spot_regen_per_sec", 30.0)), Color(0.86, 1.0, 0.76))
+
+
+func _draw_seal_alert(cam_x: float) -> void:
+	var c := _find_seal_carrier()
+	var has_target := false
+	var tx := 0.0
+	var lbl := ""
+	var urgent := false
+	if not c.is_empty():
+		has_target = true
+		tx = float(c["x"])
+		lbl = "어보 탈취! %s" % str(c.get("label", "도깨비"))
+		urgent = true
+	elif royal_seal_dropped:
+		has_target = true
+		tx = royal_seal_x
+		lbl = "어보 낙하!"
+	if not has_target:
+		return
+	if seal_alert_timer <= 0.0 and not urgent and absf(tx - cam_x) <= 700.0:
+		return
+	var view_l := cam_x - 740.0
+	var view_r := cam_x + 740.0
+	var pulse := 0.65 + 0.35 * sin(anim_time * 9.0)
+	var offscreen_left := tx < view_l + 60.0
+	var offscreen_right := tx > view_r - 60.0
+	var ax := view_l + 54.0 if offscreen_left else (view_r - 54.0 if offscreen_right else tx)
+	var ay := ground_y - 150.0
+	var col := Color(1.0, 0.34, 0.28, 0.55 + 0.45 * pulse) if (urgent or royal_seal_dropped) else Color(1.0, 0.86, 0.36, 0.55 + 0.45 * pulse)
+	if offscreen_left or offscreen_right:
+		var d := -1.0 if offscreen_left else 1.0
+		for k in range(3):
+			var off := float(k) * 15.0
+			var a := (0.30 + 0.55 * pulse) * (1.0 - float(k) * 0.22)
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(ax + d * off, ay - 13.0), Vector2(ax + d * (off + 18.0), ay), Vector2(ax + d * off, ay + 13.0),
+			]), Color(col.r, col.g, col.b, a))
+	var dist_txt := "%dpx" % int(absf(tx - king_x))
+	var extra := " · 귀문까지 %.1f초" % get_seal_escape_time_left() if urgent else ""
+	_draw_nameplate(ax, ay - 22.0, "%s %s%s" % [lbl, dist_txt, extra], col)
+
+
+func _draw_float_texts() -> void:
+	for ft in float_texts:
+		var age := float(ft.get("age", 0.0))
+		var life := maxf(0.1, float(ft.get("life", 1.6)))
+		var a := clampf(1.0 - age / life, 0.0, 1.0)
+		var fy := float(ft.get("y", ground_y - 64.0)) - age * 26.0
+		var col: Color = ft.get("color", Color(1, 0.9, 0.6))
+		var txt := str(ft.get("text", ""))
+		var fs := 19
+		var tw := KOREAN_FONT.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string_outline(KOREAN_FONT, Vector2(float(ft["x"]) - tw * 0.5, fy), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0.06, 0.05, 0.05, a * 0.9))
+		draw_string(KOREAN_FONT, Vector2(float(ft["x"]) - tw * 0.5, fy), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col.r, col.g, col.b, a))
 
 
 func _draw_dusk_return_indicator() -> void:

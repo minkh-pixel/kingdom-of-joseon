@@ -459,8 +459,8 @@
       },
       "thief": {
         "label": "어보도둑",
-        "hp_mult": 1.6,
-        "speed_mult": 1.45,
+        "hp_mult": 0.85,
+        "speed_mult": 1.55,
         "damage_mult": 0.0,
         "cd_mult": 1.0,
         "wall_damage_mult": 0.0,
@@ -472,10 +472,11 @@
         "steal_windup_sec": 0.9,
         "steal_escape_dist": 70.0,
         "coin_steal": 2,
-        "tower_damage_mult": 1.2,
+        "tower_damage_mult": 1.5,
         "bribe_immune": true,
         "max_per_night": 1,
-        "hit_drop_coins": 0
+        "hit_drop_coins": 0,
+        "archer_damage_mult": 0.35
       }
     },
     "spawn_variant_weights_order": [
@@ -518,10 +519,10 @@
   "regions": [
     {
       "id": "ganghwa",
-      "name": "강화도(초지진)",
-      "island_name": "강화도",
+      "name": "유배도 (작은 섬)",
+      "island_name": "유배도",
       "island_no": 1,
-      "subtitle": "초지진",
+      "subtitle": "제1단계 · 작은 섬",
       "portal_hp": 60.0,
       "dokkaebi_hp_mult": 1.0,
       "wave_mult": 1.0,
@@ -554,15 +555,15 @@
     },
     {
       "id": "hansan",
-      "name": "한산도",
-      "island_name": "한산도",
+      "name": "더 큰 섬",
+      "island_name": "더 큰 섬",
       "island_no": 2,
-      "subtitle": "제2섬",
+      "subtitle": "제2단계",
       "portal_hp": 90.0,
       "dokkaebi_hp_mult": 1.35,
       "wave_mult": 1.15,
       "unlock_after_region": 0,
-      "unlock_text": "강화도(초지진)의 귀문 봉인",
+      "unlock_text": "유배도의 귀문 봉인",
       "map_pos": [
         600,
         150
@@ -590,15 +591,15 @@
     },
     {
       "id": "jeju",
-      "name": "제주도",
-      "island_name": "제주도",
+      "name": "강화도",
+      "island_name": "강화도",
       "island_no": 3,
-      "subtitle": "제3섬",
+      "subtitle": "제3단계",
       "portal_hp": 120.0,
       "dokkaebi_hp_mult": 1.7,
       "wave_mult": 1.3,
       "unlock_after_region": 1,
-      "unlock_text": "한산도의 귀문 봉인",
+      "unlock_text": "더 큰 섬의 귀문 봉인",
       "map_pos": [
         330,
         385
@@ -626,15 +627,15 @@
     },
     {
       "id": "ulleung",
-      "name": "울릉도",
-      "island_name": "울릉도",
+      "name": "한양 본토",
+      "island_name": "한양 본토",
       "island_no": 4,
-      "subtitle": "제4섬",
+      "subtitle": "제4단계",
       "portal_hp": 160.0,
       "dokkaebi_hp_mult": 2.1,
       "wave_mult": 1.5,
       "unlock_after_region": 2,
-      "unlock_text": "제주도의 귀문 봉인",
+      "unlock_text": "강화도의 귀문 봉인 · 한강 뱃길",
       "map_pos": [
         890,
         320
@@ -2936,8 +2937,8 @@
       0.07,
       0.15
     ],
-    "outside_alpha": 0.40,
-    "paving_alpha": 0.30,
+    "outside_alpha": 0.4,
+    "paving_alpha": 0.3,
     "paving_step": 54.0,
     "border_tint": [
       1.0,
@@ -3013,5 +3014,120 @@
     "fallback_interval_sec": 20.0,
     "fallback_x": 0.0,
     "fallback_offset": 120.0
+  },
+  "seal_theft": {
+    "alert_sec": 2.4,
+    "slowmo_sec": 0.35,
+    "slowmo_scale": 0.3,
+    "shake_sec": 0.55,
+    "escape_speed_mult": 1.1,
+    "bait_radius": 240.0,
+    "bait_stall_sec": 1.4,
+    "gate_radius": 36.0,
+    "drop_pickup_radius": 28.0,
+    "drop_grace_sec": 0.5,
+    "hud_pulse_sec": 0.6
+  },
+  "village_collapse": {
+    "enabled": true,
+    "grace_sec": 2.5,
+    "min_tool_cost": 2,
+    "recruit_cost": 1,
+    "employed_jobs": [
+      "archer",
+      "builder",
+      "farmer",
+      "officer"
+    ],
+    "note": "직업 백성(활잡이·목수·농민·무관) 0명 + 회복 불가(도구 없는 백성도 없고 방랑자도/엽전도 없음)일 때만 2.5초 유지 후 마을 붕괴. 즉시 전멸 게임오버 없음."
+  },
+  "boarding": {
+    "builders_max": 3,
+    "archers_max": 4,
+    "officers_max": 3,
+    "farmers_board": 0,
+    "farmers_stay": true,
+    "companions": {
+      "hermit": "은둔자 장수 동행",
+      "sapsal": "삽살개 동행"
+    },
+    "note": "목수 3 · 활잡이 4 · 무관 3분대 승선. 농민·방랑자·도백성은 섬에 남음. 은둔자·삽살개는 동행 표기."
+  },
+  "campaign": {
+    "title": "세자의 귀환",
+    "intro": "정치세력에 밀려 유배도로 보내진 세자. 본토는 도깨비에게 잠식되어 폐허가 되었고,\n유배도에서 백성들의 소식을 들은 세자가 다시 조선을 구하러 뱃길에 오릅니다.",
+    "roadmap": [
+      {
+        "stage": "1단계",
+        "name": "유배도",
+        "subtitle": "작은 섬",
+        "region_idx": 0,
+        "kind": "island",
+        "desc": "작은 유배 섬 — 첫 불씨를 지피고 백성을 모은다"
+      },
+      {
+        "stage": "2단계",
+        "name": "더 큰 섬",
+        "subtitle": "더 큰 섬",
+        "region_idx": 1,
+        "kind": "island",
+        "desc": "유배도보다 큰 섬 — 망루·화차와 함께 섬 안쪽 귀문을 봉인한다"
+      },
+      {
+        "stage": "3단계",
+        "name": "강화도",
+        "subtitle": "강화도",
+        "region_idx": 2,
+        "kind": "island",
+        "desc": "본토로 가는 관문 강화도 — 도깨비 군세가 가장 두껍다"
+      },
+      {
+        "stage": "뱃길",
+        "name": "한강 뱃길",
+        "subtitle": "한강 뱃길",
+        "region_idx": -1,
+        "kind": "route",
+        "between": [
+          2,
+          3
+        ],
+        "desc": "안개가 깔린 한강을 건너는 뱃길 — 출항 연출과 함께 본토로 향한다"
+      },
+      {
+        "stage": "4단계",
+        "name": "한양 본토",
+        "subtitle": "한양 본토",
+        "region_idx": 3,
+        "kind": "island",
+        "desc": "폐허가 된 한양 — 도깨비의 근원을 끊고 조선을 되찾는다"
+      }
+    ],
+    "stage0_banner": "제1단계 · 유배도 — 유배의 작은 섬에서 첫 불씨를 지펴라",
+    "stage_banners": [
+      "",
+      "제2단계 · 더 큰 섬 — 백성과 함께 배를 대고 상륙했습니다",
+      "제3단계 · 강화도 — 한강 뱃길이 코앞입니다",
+      "제4단계 · 한양 본토 — 폐허가 된 한양을 되찾으라"
+    ],
+    "hangang_banner": "한강 뱃길 — 도깨비 안개가 덮인 강을 건너 한양 본토로 향합니다",
+    "hangang_arrival_banner": "제4단계 · 한양 본토 상륙 — 폐허가 된 한양을 되찾으라",
+    "future_plan": [
+      {
+        "stage": "2단계 더 큰 섬",
+        "change": "월드 폭 1.4배(-110,000~+110,000) · 귀문 3곳 · 날도깨비 비중 상향 · 바람/안개 기믹"
+      },
+      {
+        "stage": "3단계 강화도",
+        "change": "본토 관문 — 외성 2단계부터 개방 · 거대 도깨비 2배 · 뱃길 등대 세금"
+      },
+      {
+        "stage": "한강 뱃길",
+        "change": "출항 시 뱃길 연출 4.5초 + 좁은 강바닥 맵(폭 30,000px) 선택 미니 스테이지 · 물살/안개 시야 제한"
+      },
+      {
+        "stage": "4단계 한양 본토",
+        "change": "폐허 한양 3구역(궁궐·육조·시장) · 최종 보스(귀문 수호자) · 승리 후 조선 재건 엔딩"
+      }
+    ]
   }
 }

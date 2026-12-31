@@ -759,7 +759,7 @@ func _init() -> void:
 	# =========================================================
 	main.restart_game()
 	main.has_quarry_tech = true
-	_assert(str(main._get_region().get("name", "")) == "강화도(초지진)" and main.region_idx == 0, "S12: Default region is 강화도(초지진) (region 0)")
+	_assert(str(main._get_region().get("name", "")) == "유배도 (작은 섬)" and main.region_idx == 0, "S12/S22: Default region is 유배도 (작은 섬) (region 0 · 캠페인 1단계)")
 	_assert(is_equal_approx(float(main.portals[0]["max_hp"]), 60.0), "S12: Region 1 portal HP = 60")
 	# Sprint 13: 판옥선 수리 (4+4+4=12엽전) → 귀문 봉인 → 출항
 	main.king_coins = 20
@@ -771,7 +771,7 @@ func _init() -> void:
 	main.damage_portal(1, 999.0)
 	_assert(main.is_victory == true, "S12: Clearing region 1 triggers victory")
 	main.start_next_region()
-	_assert(main.region_idx == 1 and str(main._get_region().get("name", "")) == "한산도", "S12: Next-region button sails to 한산도")
+	_assert(main.region_idx == 1 and str(main._get_region().get("name", "")) == "더 큰 섬", "S12/S22: Next-region button sails to 더 큰 섬 (캠페인 2단계)")
 	_assert(is_equal_approx(float(main.portals[0]["max_hp"]), 90.0) and main.is_victory == false and main.day == 1, "S12: Region 2 starts day 1 with portal HP 90")
 	main.dropped_coins.clear()
 	main.dokkaebis.clear()
@@ -1008,15 +1008,15 @@ func _init() -> void:
 	_assert(main.get_nearby_guide_text().contains("수리 완료"), "S13: Shipyard guide updates to repaired state")
 
 	# --- 5. 섬 지역명 & 월드맵 (해금/미해금/현재 위치/출항) ---
-	_assert(main.get_region_count() == 4, "S13: 4 islands defined (강화도·한산도·제주도·울릉도)")
+	_assert(main.get_region_count() == 4, "S13/S22: 4 islands defined (유배도·더 큰 섬·강화도·한양 본토)")
 	var r_names: Array = []
 	for ri in range(main.get_region_count()):
 		r_names.append(str(main.balance.data["regions"][ri]["name"]))
-	_assert(r_names[0] == "강화도(초지진)" and r_names[1] == "한산도" and r_names[2] == "제주도" and r_names[3] == "울릉도", "S13: Island-form region names")
+	_assert(r_names[0] == "유배도 (작은 섬)" and r_names[1] == "더 큰 섬" and r_names[2] == "강화도" and r_names[3] == "한양 본토", "S13/S22: Island-form region names (캠페인 로드맵 순서)")
 	_assert(main.get_island_status(0) == "current" and main.get_island_status(1) == "locked" and main.is_island_unlocked(1) == false, "S13: Island 2 locked before island 1 clear; island 1 is current")
 	_assert(main.can_sail_to(1) == false, "S13: Cannot sail to locked island")
 	var wm_txt: String = main.get_world_map_summary_text()
-	_assert(wm_txt.contains("강화도(초지진)") and wm_txt.contains("한산도") and wm_txt.contains("현재 위치") and wm_txt.contains("잠김"), "S13: World map summary shows current & locked islands")
+	_assert(wm_txt.contains("유배도 (작은 섬)") and wm_txt.contains("더 큰 섬") and wm_txt.contains("현재 위치") and wm_txt.contains("잠김"), "S13/S22: World map summary shows current & locked islands")
 	main.open_world_map()
 	_assert(main.world_map_open == true, "S13: open_world_map toggles map state")
 	main.close_world_map()
@@ -1036,7 +1036,7 @@ func _init() -> void:
 	main.move_input_override = 0.0
 	_assert(main.king_x > -900.0, "S13: continue_after_victory lets player keep exploring/repairing")
 	_assert(main.sail_to_region(1) == true, "S13: sail_to_region(1) succeeds via world map")
-	_assert(main.region_idx == 1 and str(main._get_region().get("name", "")) == "한산도", "S13: Arrived at 한산도")
+	_assert(main.region_idx == 1 and str(main._get_region().get("name", "")) == "더 큰 섬", "S13/S22: Arrived at 더 큰 섬")
 	_assert(main.is_ship_repaired() == true and main.cleared_regions.has(0) and main.is_victory == false, "S13: Voyage progress kept after sailing (ship repaired, cleared islands)")
 	_assert(is_equal_approx(main.water_y, main.ground_y + 88.0), "S13: Water band maintained on new island")
 	main.restart_game()
@@ -1375,8 +1375,8 @@ func _init() -> void:
 		if not main.has_royal_seal:
 			break
 		main.step_simulation(0.1)
-	_assert(main.has_royal_seal == false and main.royal_seal_dropped == true and main.is_game_over == false, "S14: 어보도둑이 어보 탈취 — 즉사 없이 바닥에 떨어짐(단계적 손실)")
-	_assert(main.banner_override_text.contains("어보"), "S14: 어보 도난 경고 배너")
+	_assert(main.has_royal_seal == false and main.royal_seal_dropped == false and bool(main.dokkaebis[0].get("carrying_seal", false)) and main.is_game_over == false, "S14/S22: 어보도둑이 어보 탈취 — 즉사 없이 채 가서 귀문으로 도망(귀문 닿기 전까지 회수 가능)")
+	_assert(main.banner_override_text.contains("어보") and main.banner_override_text.contains("귀문"), "S14/S22: 어보 도난 경고 배너 (귀문까지 남은 시간 안내)")
 	main.dokkaebis.clear()
 	main.phase = main.Phase.DAY
 
@@ -2873,9 +2873,15 @@ func _init() -> void:
 	main.king_x = float(main.royal_seal_x) + 400.0
 	main.dokkaebis.clear()
 	main._spawn_dokkaebi(1, "normal")
+	main.general["x"] = 60000.0
 	main.dokkaebis[0]["x"] = float(main.royal_seal_x) - 30.0
 	main.step_simulation(0.2)
-	_assert(main.is_game_over == true, "S18-1: 도깨비가 떨어진 어보를 가져가면 패배")
+	_assert(main.is_game_over == false and bool(main.dokkaebis[0].get("carrying_seal", false)), "S18-1/S22: 도깨비가 떨어진 어보를 집어 들면 바로 패배가 아니라 귀문으로 도망친다")
+	for _i18 in range(400):
+		if main.is_game_over:
+			break
+		main.step_simulation(0.1)
+	_assert(main.is_game_over == true and main.game_over_kind == "seal", "S18-1/S22: 어보를 든 도깨비가 귀문에 닿으면 패배")
 	main.is_game_over = false
 	main.has_royal_seal = true
 	main.royal_seal_dropped = false
@@ -4154,6 +4160,322 @@ func _init() -> void:
 	# 성능: 컬링 대상 수 (화면 밖 그리기 생략) — 맵 확장 후에도 한 화면에 그리는 수는 소수
 	var culler21: Dictionary = main.get_culling_stats(0.0, 780.0)
 	_assert(int(culler21["trees_visible"]) <= 3 and int(culler21["events_visible"]) == 0 and int(culler21["trees_total"]) == 132 and int(culler21["events_total"]) == 47, "S21-6: 성능 — 컬링 시 한 화면에 그리는 나무 %d그루(전체 132) · 이벤트 %d곳(전체 47) · 나무별 감속 판정은 132그루 선형 탐색(도깨비 최대 50마리)" % [int(culler21["trees_visible"]), int(culler21["events_visible"])])
+
+
+	# ======================================================================
+	# 22. Sprint 22: 어보 탈취 긴장감·게임오버 · 백성 손실/마을 붕괴 · 캠페인 스토리 · 배 승선 명단
+	# ======================================================================
+	# --- 22-1. 어보 탈취: 낙하 경고 · 집어 들고 귀문 도주 · 추격 거리/남은 시간 · 회수 · 귀문 패배 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 70.0
+	main.wave_spawn_queue = 0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.has_royal_seal = true
+	main.royal_seal_dropped = false
+	main.is_game_over = false
+	main.is_victory = false
+	main.king_x = 0.0
+	main.king_coins = 0
+	main.vault_coins = 10
+	main.has_protection_talisman = false
+	main.general["x"] = 60000.0
+	main.damage_king("normal")
+	_assert(main.royal_seal_dropped == true and main.has_royal_seal == false and main.is_game_over == false and main.seal_alert_timer > 0.0 and main.seal_slowmo_timer > 0.0 and main.shake_timer > 0.0, "S22-1: 어보 낙하 순간 — 경고 %.2f초 · 슬로모션 %.2f초 · 화면 흔들림 %.2f초 (즉시 패배 아님)" % [main.seal_alert_timer, main.seal_slowmo_timer, main.shake_timer])
+	_assert(main.sfx_streams.has("seal_drop") and main.sfx_streams.has("seal_stolen"), "S22-1: 어보 전용 효과음 2종(낙하 seal_drop · 탈취 seal_stolen) 생성")
+	_assert(main.get_seal_alert_text().contains("어보") and main.get_seal_alert_text().contains("거리") and main.banner_override_text.contains("어보"), "S22-1: 낙하 HUD/배너 — 어보 거리·방향 안내 (%s)" % main.get_seal_alert_text())
+	main.king_x = float(main.royal_seal_x) + 600.0
+	main._spawn_dokkaebi(1, "normal")
+	main.dokkaebis[0]["x"] = float(main.royal_seal_x) - 30.0
+	main.step_simulation(0.2)
+	var car22: Dictionary = main.dokkaebis[0]
+	_assert(bool(car22.get("carrying_seal", false)) and main.royal_seal_dropped == false and main.has_royal_seal == false and main.is_game_over == false, "S22-1: 떨어진 어보에 닿은 도깨비가 집어 들고 귀문으로 도망 (즉시 패배 아님)")
+	var alert22: String = main.get_seal_alert_text()
+	_assert(alert22.contains("귀문까지") and alert22.contains("추격 거리") and alert22.contains("초"), "S22-1: 탈취 중 HUD — 추격 거리 · 귀문까지 남은 시간 표시 (%s)" % alert22)
+	var t_left0: float = main.get_seal_escape_time_left()
+	var car_x0: float = float(car22["x"])
+	main.step_simulation(0.5)
+	_assert(float(car22["x"]) > car_x0 + 50.0 and main.get_seal_escape_time_left() < t_left0 - 0.3, "S22-1: 어보를 든 도깨비가 귀문 쪽으로 이동하고 남은 시간이 줄어듦 (x %.0f→%.0f · %.1f→%.1f초)" % [car_x0, float(car22["x"]), t_left0, main.get_seal_escape_time_left()])
+	main._apply_dokkaebi_damage(0, 999.0, "tower")
+	_assert(main.royal_seal_dropped == true and main.is_game_over == false and main.banner_override_text.contains("되찾"), "S22-1: 어보를 든 도깨비를 잡으면 어보가 떨어져 다시 주울 수 있다")
+	main.king_x = float(main.royal_seal_x)
+	main.step_simulation(0.6)
+	_assert(main.royal_seal_dropped == false and main.has_royal_seal == true, "S22-1: 떨어진 어보를 주우면 어보 회복")
+	# 귀문에 닿으면 게임오버 (kind=seal)
+	main.king_coins = 0
+	main.has_royal_seal = true
+	main.royal_seal_dropped = false
+	main.is_game_over = false
+	main.game_over_kind = ""
+	main.king_x = -1500.0
+	main.damage_king("normal")
+	main.king_x = float(main.royal_seal_x) + 600.0
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(-1, "normal")
+	main.general["x"] = 60000.0
+	main.dokkaebis[0]["x"] = float(main.royal_seal_x) - 30.0
+	main.step_simulation(0.3)
+	var gate_x22: float = float(main.dokkaebis[0].get("seal_escape_gate_x", 0.0))
+	var steps22 := 0
+	while not main.is_game_over and steps22 < 400:
+		main.step_simulation(0.1)
+		steps22 += 1
+	_assert(main.is_game_over == true and main.game_over_kind == "seal" and main.game_over_reason.contains("귀문") and absf(gate_x22) > 1000.0, "S22-1: 어보를 든 도깨비가 귀문(x=%.0f)에 닿으면 '어보를 귀문까지 가져갔습니다' 패배 (%.1f초)" % [gate_x22, float(steps22) * 0.1])
+	_assert(main.get_game_over_title().contains("게임 오버") and main.get_game_over_title().contains("어보"), "S22-1: 명확한 게임오버 문구 — '%s'" % main.get_game_over_title())
+	main.is_game_over = false
+	main.game_over_kind = ""
+	main.has_royal_seal = true
+	main.royal_seal_dropped = false
+	main.vault_coins = 0
+
+	# --- 22-2. 도둑 밸런스(속도↑·체력↓·궁수 화살 x0.35·망루 x1.5) + 탈취 도주 + 엽전 미끼 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.day = 4
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 70.0
+	main.wave_spawn_queue = 0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.vault_coins = 10
+	main.has_royal_seal = true
+	main.royal_seal_dropped = false
+	main.is_game_over = false
+	main.general["x"] = 60000.0
+	main.king_x = 0.0
+	main.king_coins = 5
+	main._spawn_dokkaebi(-1, "thief")
+	var th22: Dictionary = main.dokkaebis[0]
+	var th_cfg22: Dictionary = main.get_variant_cfg("thief")
+	var th_spd22: float = main.get_dokkaebi_speed() * float(th_cfg22.get("speed_mult", 1.0))
+	var th_hp4_new: float = (float(main.balance.get_value("dokkaebi", "base_hp", 3.4)) + 0.95 * 3.0) * float(th_cfg22.get("hp_mult", 1.0))
+	var th_hp4_old: float = (3.4 + 0.95 * 3.0) * 1.6
+	var archer_dps22: float = 1.5 / 1.1
+	var kill_new_1a: float = th_hp4_new / (archer_dps22 * float(th_cfg22.get("archer_damage_mult", 1.0)))
+	var kill_old_1a: float = th_hp4_old / archer_dps22
+	_assert(is_equal_approx(th_spd22, 294.5) and th_spd22 > 275.5 and is_equal_approx(float(th_cfg22.get("hp_mult", 0.0)), 0.85) and th_hp4_new < th_hp4_old, "S22-2: 어보도둑 전/후 — 속도 %.1f→%.1f px/s (x1.45→x1.55) · 4일차 체력 %.2f→%.2f (x1.6→x0.85)" % [275.5, th_spd22, th_hp4_old, th_hp4_new])
+	_assert(is_equal_approx(main._variant_damage_mult("thief", "archer"), 0.35) and is_equal_approx(main._variant_damage_mult("thief", "tower"), 1.5), "S22-2: 궁수 화살 피해 x0.35(65%% 회피) · 망루 화살 x1.5 — 자동 궁수만으로 쉽게 못 잡고 망루가 확실한 카운터")
+	_assert(kill_new_1a > kill_old_1a * 1.4 and kill_new_1a > 10.0, "S22-2: 궁수 1명 처치 시간 %.2f→%.2f초 (4일차 · 1.5피해/1.1초 · 명중률 100%%→35%%)" % [kill_old_1a, kill_new_1a])
+	var hp_before_a22: float = float(th22["hp"])
+	main._apply_dokkaebi_damage(0, 1.5, "archer", -1)
+	var d_a22: float = hp_before_a22 - float(th22["hp"])
+	var hp_before_t22: float = float(th22["hp"])
+	main._apply_dokkaebi_damage(0, 1.5, "tower")
+	var d_t22: float = hp_before_t22 - float(th22["hp"])
+	_assert(absf(d_a22 - 0.525) < 0.01 and absf(d_t22 - 2.25) < 0.01, "S22-2: 실측 피해 — 궁수 화살 1.5→%.3f(회피 반영) · 망루 1.5→%.2f" % [d_a22, d_t22])
+	# 어보도둑 0.9초 경고 → 어보를 채 가 귀문으로 도주
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.day = 4
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 70.0
+	main.wave_spawn_queue = 0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.vault_coins = 10
+	main.has_royal_seal = true
+	main.royal_seal_dropped = false
+	main.is_game_over = false
+	main.general["x"] = 60000.0
+	main.king_x = 0.0
+	main.king_coins = 5
+	main._spawn_dokkaebi(-1, "thief")
+	var th22b: Dictionary = main.dokkaebis[0]
+	th22b["x"] = main.king_x + 10.0
+	th22b["attack_timer"] = 0.0
+	for _i in range(25):
+		if bool(th22b.get("carrying_seal", false)):
+			break
+		main.step_simulation(0.1)
+	_assert(bool(th22b.get("carrying_seal", false)) and main.has_royal_seal == false and main.royal_seal_dropped == false and main.is_game_over == false, "S22-2: 어보도둑 탈취 성공 → 어보를 들고 귀문으로 도주 (귀문 닿기 전까지 회수 가능)")
+	var esc_spd22: float = float(th22b.get("seal_escape_speed", 0.0))
+	_assert(absf(esc_spd22 - 294.5 * 1.1) < 1.0 and esc_spd22 > 280.0, "S22-2: 탈취 후 귀문 도주 속도 %.1f px/s (기본 %.1f x1.1) — 전력질주(390)로 추격 가능" % [esc_spd22, th_spd22])
+	main.dropped_coins.clear()
+	var bait_x22: float = float(th22b["x"]) - 120.0
+	main.dropped_coins.append({"x": bait_x22, "age": 0.0, "vx": 0.0, "h": 0.0, "kind": "bait", "claimed": false, "cid": 99999})
+	var paused22 := false
+	for _i in range(25):
+		main.step_simulation(0.1)
+		if float(th22b.get("seal_bait_pause", 0.0)) > 0.0:
+			paused22 = true
+			break
+	_assert(paused22 and main.is_game_over == false and main.dropped_coins.is_empty(), "S22-2: 엽전 미끼에 어보도둑이 멈칫 — %.1f초 시간 벌기 (도주 지연)" % float(main.balance.get_value("seal_theft", "bait_stall_sec", 1.4)))
+	var px_before22: float = float(th22b["x"])
+	main.step_simulation(0.5)
+	_assert(absf(float(th22b["x"]) - px_before22) < 1.0, "S22-2: 미끼 줍는 동안(1.4초) 귀문으로 이동하지 않아 추격 시간 확보")
+	main.dokkaebis.clear()
+	main.is_game_over = false
+	main.has_royal_seal = true
+	main.royal_seal_dropped = false
+	main.vault_coins = 0
+	main.dropped_coins.clear()
+
+	# --- 22-3. 백성 손실(도구 상실→방랑자) · 직업 HUD · 마을 붕괴 판정 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 80.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 10
+	main.vault_coins = 0
+	main._spawn_unit(main.Job.ARCHER, 300.0)
+	main._spawn_unit(main.Job.BUILDER, 400.0)
+	main._spawn_unit(main.Job.FARMER, 500.0)
+	main._spawn_unit(main.Job.OFFICER, 600.0)
+	main._spawn_unit(main.Job.PEASANT, 700.0)
+	main._spawn_unit(main.Job.VAGRANT, 800.0)
+	_assert(main.get_job_hud_text().contains("활잡이 1") and main.get_job_hud_text().contains("목수 1") and main.get_job_hud_text().contains("농민 1") and main.get_job_hud_text().contains("무관 1") and main.get_job_hud_text().contains("백성 1") and main.get_job_hud_text().contains("방랑자 1"), "S22-3: HUD 남은 직업 백성 수 — '%s'" % main.get_job_hud_text())
+	main._spawn_dokkaebi(-1, "normal")
+	var dk22: Dictionary = main.dokkaebis[0]
+	var unit_cnt22: int = main.units.size()
+	var tl_before22: int = main.tools_lost_events
+	main._dokkaebi_hit_unit(0, dk22, false)
+	_assert(int(main.units[0]["job"]) == main.Job.PEASANT and main.units.size() == unit_cnt22 and main.tools_lost_events == tl_before22 + 1 and main.job_loss_flash_timer > 0.0 and main.float_texts.size() >= 1 and main.banner_override_text.contains("활잡이"), "S22-3: 활잡이 피격 → 죽지 않고 도구 상실(백성) · 플로팅 텍스트 '%s' · 배너/점멸" % str(main.float_texts[main.float_texts.size() - 1].get("text", "")))
+	_assert(main.get_job_hud_text().contains("활잡이 0") and main.get_job_hud_text().contains("백성 2"), "S22-3: 도구 상실 즉시 HUD 갱신 — '%s'" % main.get_job_hud_text())
+	var vd_before22: int = main.vagrant_demote_events
+	main.dropped_coins.clear()
+	main._dokkaebi_hit_unit(0, dk22, false)
+	_assert(int(main.units[0]["job"]) == main.Job.VAGRANT and main.units.size() == unit_cnt22 and main.vagrant_demote_events == vd_before22 + 1 and main.dropped_coins.size() >= 1 and main.banner_override_text.contains("방랑자"), "S22-3: 백성 재피격 → 죽지 않고 엽전 1닢 드랍 + 방랑자로 (재고용 필요)")
+	main.dokkaebis.clear()
+	# (a) 붕괴: 직업 0 · 방랑자 1 · 엽전 0 → 고용(1)+도구(2)=3 필요, 자금 0 → 회복 불가 → 유예 2.5초 후 게임오버
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 80.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	for sh22 in main.shops:
+		sh22["stock"] = 0
+	main.vault_coins = 0
+	main.king_coins = 0
+	main._spawn_unit(main.Job.VAGRANT, 100.0)
+	var st22a: Dictionary = main.get_village_collapse_status()
+	_assert(int(st22a["employed"]) == 0 and int(st22a["need"]) == 3 and int(st22a["funds"]) == 0 and bool(st22a["can_recover"]) == false, "S22-3: 붕괴 판정 — 직업 백성 0·방랑자 1·엽전 0 → 필요 3닢, 자금 0 → 회복 불가")
+	main.step_simulation(1.5)
+	_assert(main.is_game_over == false and main.village_collapse_timer > 1.0, "S22-3: 회복 불가 상태도 바로 게임오버하지 않고 유예 %.1f초 유지 (즉시 전멸 게임오버 아님 · 현재 %.1f초)" % [float(main.balance.get_value("village_collapse", "grace_sec", 2.5)), main.village_collapse_timer])
+	main.step_simulation(1.3)
+	_assert(main.is_game_over == true and main.game_over_kind == "collapse" and main.game_over_reason.contains("마을 붕괴") and main.village_collapse_triggered, "S22-3: 유예 경과 후 '마을 붕괴' 게임오버 (`%s`)" % main.get_game_over_title())
+	# (b) 직업 0·방랑자 1·엽전 3 → 고용+도구 가능 → 붕괴하지 않음
+	main.is_game_over = false
+	main.game_over_kind = ""
+	main.village_collapse_triggered = false
+	main.village_collapse_timer = 0.0
+	main.units.clear()
+	main._spawn_unit(main.Job.VAGRANT, 100.0)
+	main.king_coins = 3
+	main.step_simulation(4.0)
+	var st22b: Dictionary = main.get_village_collapse_status()
+	_assert(main.is_game_over == false and bool(st22b["can_recover"]) and int(st22b["need"]) == 3 and int(st22b["funds"]) == 3, "S22-3: 직업 0·방랑자 1·엽전 3닢 → 고용(1)+도구(2) 가능하므로 붕괴하지 않음")
+	# (c) 도구 없는 백성 1·엽전 2 → 최소 도구값 2로 재고용 가능 → 붕괴하지 않음
+	main.units.clear()
+	main._spawn_unit(main.Job.PEASANT, 100.0)
+	main.king_coins = 2
+	main.village_collapse_timer = 0.0
+	main.step_simulation(4.0)
+	var st22c: Dictionary = main.get_village_collapse_status()
+	_assert(main.is_game_over == false and bool(st22c["can_recover"]) and int(st22c["need"]) == 2 and str(st22c["path"]) == "rearm_peasant", "S22-3: 도구 없는 백성 1·엽전 2닢 → 도구값 2로 재고용 가능(need 2) → 붕괴하지 않음")
+	# (d) 상점 도구 재고도 회수 가능 자금으로 인정
+	main.king_coins = 0
+	main.shops[0]["stock"] = 2
+	main.village_collapse_timer = 0.0
+	main.step_simulation(3.5)
+	_assert(main.is_game_over == false and (main.count_units(main.Job.ARCHER) >= 1 or main.get_available_recovery_funds() >= 2), "S22-3: 상점에 지불해 둔 도구 재고도 회수 가능 자금/도구로 인정 → 붕괴 아님")
+	main.shops[0]["stock"] = 0
+	# (e) 직업 0·백성 0·방랑자 0이어도 엽전 3닢 + 방랑자 보충 경로로 회복 가능
+	main.units.clear()
+	main.king_coins = 3
+	main.village_collapse_timer = 0.0
+	main.step_simulation(4.0)
+	var st22e: Dictionary = main.get_village_collapse_status()
+	_assert(main.is_game_over == false and bool(st22e["can_recover"]) and int(st22e["potential_vagrants"]) >= 1, "S22-3: 직업 0·백성 0·방랑자 0이어도 엽전 3닢과 방랑자 보충 경로가 있으면 회복 가능 (potential_vagrants %d)" % int(st22e["potential_vagrants"]))
+	# (f) 밤에도 어보 탈취/낙하 중에는 마을 붕괴 판정이 멈춘다
+	main.units.clear()
+	main.king_coins = 0
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.has_royal_seal = true
+	main.royal_seal_dropped = false
+	main.is_game_over = false
+	main.village_collapse_triggered = false
+	main.village_collapse_timer = 0.0
+	main.damage_king("normal")
+	main.step_simulation(3.5)
+	_assert(main.is_game_over == false and main.village_collapse_timer == 0.0 and main.royal_seal_dropped == true, "S22-3: 어보가 떨어져 있는 동안 마을 붕괴 판정 정지 (어보 탈취/회수가 우선)")
+
+	# --- 22-4. 스토리·캠페인: 인트로 + 로드맵(유배도→더 큰 섬→강화도→한강 뱃길→한양 본토) + 한강 뱃길 전환 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var camp22: Dictionary = main.get_campaign_cfg()
+	var rm22: Array = camp22.get("roadmap", [])
+	var rm_names22: Array = []
+	for nd in rm22:
+		rm_names22.append(str(nd.get("name", "")))
+	_assert(rm_names22 == ["유배도", "더 큰 섬", "강화도", "한강 뱃길", "한양 본토"], "S22-4: 캠페인 로드맵 5단계 — 유배도 → 더 큰 섬 → 강화도 → 한강 뱃길 → 한양 본토 (%s)" % " → ".join(PackedStringArray(rm_names22)))
+	var intro22: String = main.get_campaign_intro_text()
+	_assert(intro22.contains("유배") and intro22.contains("폐허") and intro22.contains("조선"), "S22-4: 시작 인트로 — 유배·본토 폐허·조선 구원 동기 전달")
+	var rm_txt22a: String = main.get_campaign_roadmap_text()
+	_assert(main.get_stage_hud_text().contains("제1단계") and main.get_stage_hud_text().contains("유배도") and rm_txt22a.contains("1단계 유배도 [현재]"), "S22-4: 1단계 명칭/진행 표시 — '%s' · %s" % [main.get_stage_hud_text(), rm_txt22a])
+	_assert(str(camp22.get("stage0_banner", "")).contains("제1단계") and str(camp22.get("stage0_banner", "")).contains("유배도"), "S22-4: 1단계 시작 배너 문구 정의 — '%s'" % str(camp22.get("stage0_banner", "")))
+	main.cleared_regions.append(0)
+	main.region_idx = 1
+	var rm_txt22b: String = main.get_campaign_roadmap_text()
+	_assert(rm_txt22b.contains("유배도 [완료]") and rm_txt22b.contains("더 큰 섬 [현재]"), "S22-4: 진행 표시 — 유배도 [완료] · 더 큰 섬 [현재] (%s)" % rm_txt22b)
+	# 한강 뱃길: 강화도(2) → 한양 본토(3)
+	main.restart_game()
+	main.has_quarry_tech = true
+	main._init_world(2, true)
+	main.cleared_regions = [0, 1, 2]
+	main.region_idx = 2
+	main.game_started = true
+	main.shipyard["stage"] = (main.shipyard.get("stages", []) as Array).size()
+	main.shipyard["coins"] = 0
+	var rm_pre22: String = main.get_campaign_roadmap_text()
+	_assert(rm_pre22.contains("강화도 [완료]") and rm_pre22.contains("한강 뱃길 [현재]"), "S22-4: 강화도 봉인 후 로드맵 — 한강 뱃길이 다음 관문으로 표시 (%s)" % rm_pre22)
+	_assert(main.can_sail_to(3) == true, "S22-4: 강화도 봉인+배 수리 후 한양 본토 출항 가능")
+	_assert(main.sail_to_region(3) == true and main.region_idx == 3 and main.hangang_route_passed == true and main.sailing_anim_timer >= 4.0, "S22-4: 한강 뱃길 전환 — 출항 연출 %.1f초 · hangang_route_passed" % main.sailing_anim_timer)
+	_assert(main.banner_override_text.contains("한강 뱃길") and main.banner_override_text.contains("한양 본토"), "S22-4: 한강 뱃길 도착 배너 — '%s'" % main.banner_override_text)
+	var rm_post22: String = main.get_campaign_roadmap_text()
+	_assert(rm_post22.contains("한강 뱃길 [완료]") and rm_post22.contains("한양 본토 [현재]") and main.get_stage_hud_text().contains("제4단계"), "S22-4: 한양 본토 도착 후 로드맵/단계 표시 (%s)" % main.get_stage_hud_text())
+
+	# --- 22-5. 배 승선 명단: 목수 3 · 활잡이 4 · 무관 3분대 · 은둔자/삽살개 동행 · 농민 제외 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.units.clear()
+	for i22b in range(5):
+		main._spawn_unit(main.Job.BUILDER, 100.0 + float(i22b) * 20.0)
+	for i22a in range(6):
+		main._spawn_unit(main.Job.ARCHER, 200.0 + float(i22a) * 20.0)
+	for i22o in range(4):
+		main._spawn_unit(main.Job.OFFICER, 300.0 + float(i22o) * 20.0)
+	for i22f in range(3):
+		main._spawn_unit(main.Job.FARMER, 400.0 + float(i22f) * 20.0)
+	for i22v in range(2):
+		main._spawn_unit(main.Job.VAGRANT, 500.0 + float(i22v) * 20.0)
+	for i22p in range(2):
+		main._spawn_unit(main.Job.PEASANT, 600.0 + float(i22p) * 20.0)
+	main.hermit_unlocked = true
+	main.has_sapsal = true
+	main.companion_discovered = true
+	var roster22: Dictionary = main.get_boarding_roster()
+	var bsum22: String = main.get_boarding_summary_text()
+	_assert(int(roster22["builders"]["available"]) == 5 and int(roster22["builders"]["board"]) == 3 and int(roster22["archers"]["available"]) == 6 and int(roster22["archers"]["board"]) == 4 and int(roster22["officers"]["available"]) == 4 and int(roster22["officers"]["board"]) == 3 and int(roster22["farmers"]["board"]) == 0 and bool(roster22["farmers"]["stays"]), "S22-5: 승선 명단 — 목수 %d/%d · 활잡이 %d/%d · 무관 %d/%d분대 · 농민 승선 0(섬에 남음)" % [int(roster22["builders"]["board"]), int(roster22["builders"]["cap"]), int(roster22["archers"]["board"]), int(roster22["archers"]["cap"]), int(roster22["officers"]["board"]), int(roster22["officers"]["cap"])])
+	_assert(bsum22.contains("목수 3/3") and bsum22.contains("활잡이 4/4") and bsum22.contains("무관 3/3분대") and bsum22.contains("은둔자 장수 동행") and bsum22.contains("삽살개 동행") and bsum22.contains("농민 3명은 섬에 남아"), "S22-5: 출발 전 승선 명단 UI 문구 — '%s'" % bsum22.replace("\n", " / "))
+	main.cleared_regions = [0]
+	main.shipyard["stage"] = (main.shipyard.get("stages", []) as Array).size()
+	main.game_started = true
+	_assert(main.sail_to_region(1) == true, "S22-5: 승선 명단을 싣고 더 큰 섬으로 출항")
+	_assert(main.count_units(main.Job.BUILDER) == 3 and main.count_units(main.Job.ARCHER) == 4 and main.count_units(main.Job.OFFICER) == 3, "S22-5: 출항 후 실제 승선 인원 — 목수 %d(≤3) · 활잡이 %d(≤4) · 무관 %d(≤3분대)" % [main.count_units(main.Job.BUILDER), main.count_units(main.Job.ARCHER), main.count_units(main.Job.OFFICER)])
+	_assert(main.count_units(main.Job.FARMER) == 0 and main.count_units(main.Job.VAGRANT) == 0 and main.count_units(main.Job.PEASANT) == 0, "S22-5: 농민·방랑자·백성은 승선 제외 — 새 섬에 남아 있지 않음 (농민은 이전 섬에 남아 농사 유지)")
+	_assert(main.hermit_unlocked == true and main.has_sapsal == true and main.get_boarding_summary_text().contains("은둔자 장수 동행") and main.get_boarding_summary_text().contains("삽살개 동행"), "S22-5: 은둔자 장수·삽살개는 새 섬까지 동행 유지")
+	_assert(main.region_idx == 1 and main.hangang_route_passed == false, "S22-5: 출항 후 지역 = 더 큰 섬 (일반 항로)")
 
 	main.queue_free()
 

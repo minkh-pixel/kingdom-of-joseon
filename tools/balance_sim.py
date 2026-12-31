@@ -1765,3 +1765,98 @@ if __name__ == "__main__":
 
 # Sprint 21 요약 (맵 확장·영토·수리·부랑자·처치 보상)
 sprint21_report(B)
+
+
+# ============================================================================
+# Sprint 22: 어보 탈취 밸런스 · 마을 붕괴 판정 · 캠페인/승선 요약
+# ============================================================================
+def sprint22_thief_balance(B):
+    dk = B["dokkaebi"]
+    base_hp = float(dk["base_hp"]); per = float(dk["hp_per_day"]); base_spd = float(dk["speed"])
+    th = dk["variants"]["thief"]; st = B.get("seal_theft", {})
+    old = {"hp_mult": 1.6, "speed_mult": 1.45, "archer_damage_mult": 1.0, "tower_damage_mult": 1.2}
+    archer_dmg = float(B["units"]["archer_attack_damage"]); archer_cd = float(B["units"]["archer_attack_cooldown_sec"])
+    archer_range = float(B["units"]["archer_attack_range"])
+    esc_mult = float(st.get("escape_speed_mult", 1.1))
+    print("\n[S22-1] 어보도둑 밸런스 전/후 — 속도 · 체력 · 궁수 처치 시간")
+    print("항목 | 변경 전 | 변경 후")
+    print(f"속도 배수 | x{old['speed_mult']:.2f} | x{float(th['speed_mult']):.2f}")
+    print(f"속도 | {base_spd * old['speed_mult']:.1f}px/s | {base_spd * float(th['speed_mult']):.1f}px/s")
+    print(f"체력 배수 | x{old['hp_mult']:.2f} | x{float(th['hp_mult']):.2f}")
+    print(f"궁수 화살 피해 | x{old['archer_damage_mult']:.2f} (명중 100%) | x{float(th.get('archer_damage_mult', 1.0)):.2f} (유효 명중 {float(th.get('archer_damage_mult', 1.0)) * 100:.0f}% · {100 - float(th.get('archer_damage_mult', 1.0)) * 100:.0f}% 회피)")
+    print(f"망루 화살 피해 | x{old['tower_damage_mult']:.2f} | x{float(th.get('tower_damage_mult', 1.0)):.2f}")
+    print(f"탈취 후 귀문 도주 속도 | (기존: 탈취 즉시 소멸) | {base_spd * float(th['speed_mult']) * esc_mult:.1f}px/s (기본 x{esc_mult:.2f})")
+    print("일차 | 체력(전) | 체력(후) | 궁수1 처치(전→후) | 궁수2(전→후) | 궁수3(전→후) | 궁수4(전→후)")
+    for day in (4, 5, 8, 10):
+        hp0 = (base_hp + (day - 1) * per)
+        hp_old = hp0 * old["hp_mult"]; hp_new = hp0 * float(th["hp_mult"])
+        def kill(hp, mult, n):
+            dps = n * (archer_dmg * mult) / archer_cd
+            return hp / dps
+        row = " | ".join(f"{kill(hp_old, old['archer_damage_mult'], n):.1f}→{kill(hp_new, float(th.get('archer_damage_mult', 1.0)), n):.1f}초" for n in (1, 2, 3, 4))
+        print(f"{day}일차 | {hp_old:.2f} | {hp_new:.2f} | {row}")
+    # 사거리 통과 시간: 궁수 사거리 220 안을 도주 속도로 가로지를 때 유효 사격 시간
+    esc_spd = base_spd * float(th["speed_mult"]) * esc_mult
+    cross_sec = (archer_range * 2.0) / esc_spd
+    hits_in_pass = cross_sec / archer_cd
+    pass_dmg = hits_in_pass * (archer_dmg * float(th.get("archer_damage_mult", 1.0)))
+    hp_day4_new = (base_hp + 3 * per) * float(th["hp_mult"])
+    print(f"- 궁수 사거리 {archer_range:.0f}px 안을 도주 속도 {esc_spd:.1f}px/s로 가로지르는 시간 {cross_sec:.2f}초 → 화살 {hits_in_pass:.1f}발 = 피해 {pass_dmg:.2f} (4일차 어보도둑 체력 {hp_day4_new:.2f}) → 궁수 자동 사격만으로는 도망치는 도둑을 잡기 어렵다")
+    # 귀문까지 남은 시간 (벽/본진 위치 기준)
+    sg = float(B["world"]["small_gate_right_x"]); bg = float(B["world"]["right_portal_x"]); wall = float(LAYOUT["walls"][1]["x"])
+    d_small = sg - wall; d_big = bg - wall; d_center_small = sg
+    print(f"- 귀문까지 남은 시간 (오른쪽 · 도주 {esc_spd:.1f}px/s): 성벽({wall:.0f})→작은 귀문({sg:.0f}) {d_small/esc_spd:.1f}초 · 본진(0)→작은 귀문 {d_center_small/esc_spd:.1f}초 · 성벽→큰 귀문({bg:.0f}) {d_big/esc_spd:.1f}초")
+    # 세자 추격: 전력질주 390 > 도주 324 (말 기준) · 미끼 1닢당 1.4초 정지 = 453px 벌기
+    king_sprint = 260 * 1.5; king_run = 260.0
+    stall = float(st.get("bait_stall_sec", 1.4)); bait_gain = esc_spd * stall
+    print(f"- 추격 부등식: 말 전력질주 {king_sprint:.0f} > 도주 {esc_spd:.1f} > 말 달리기 {king_run:.0f}px/s → 전력질주로 추격 가능(1초당 {king_sprint - esc_spd:.1f}px 접근 · 질주 8.3초면 {8.3*(king_sprint-esc_spd):.0f}px) · 달리기로는 뒤처짐")
+    print(f"- 엽전 미끼 1닢: {stall:.1f}초 정지 = {bait_gain:.0f}px 시간 벌기 (전력질주 {bait_gain/(king_sprint-esc_spd):.1f}초분 추격 · 미끼 반경 {float(st.get('bait_radius', 240.0)):.0f}px)")
+    print(f"- 경고 연출: 낙하 경고 {float(st.get('alert_sec', 2.4)):.1f}초 · 슬로모션 {float(st.get('slowmo_sec', 0.35)):.2f}초(x{float(st.get('slowmo_scale', 0.3)):.1f}) · 화면 흔들림 {float(st.get('shake_sec', 0.55)):.2f}초 · 귀문 판정 반경 {float(st.get('gate_radius', 36.0)):.0f}px")
+
+
+def sprint22_collapse_sim(B):
+    vc = B.get("village_collapse", {})
+    min_tool = int(vc.get("min_tool_cost", 2)); recruit = int(vc.get("recruit_cost", 1)); grace = float(vc.get("grace_sec", 2.5))
+    print("\n[S22-2] '마을 붕괴' 발동 조건 시뮬레이션 (게임 코드 get_village_collapse_status 와 동일 공식)")
+    print(f"- 정의: 직업 백성(활잡이·목수·농민·무관) 0명 AND (도구 없는 백성 없음 or 자금<{min_tool}) AND (모집 가능 방랑자 경로 없음 or 자금<{recruit}+{min_tool}) → 붕괴 상태")
+    print(f"- 모집 가능 방랑자 = 현재 방랑자 + 방랑자 보충 경로 1명(캠프 10초 / 떠돌이 방랑자 20초, 밤에는 다음 낮) · 회수 자금 = 세자 엽전 + 금고 + 바닥 엽전 + 상점 도구 재고")
+    print(f"- 즉시 전멸 게임오버 없음: 붕괴 상태가 {grace:.1f}초 유지돼야 게임오버 (어보 낙하/탈취 중에는 판정 정지)")
+    print("시나리오 | 직업 | 백성 | 방랑자 | 자금 | 필요 | 회복가능 | 3초후 결과")
+    cases = [
+        ("직업1 있음", 1, 0, 0, 0, True, "유지"),
+        ("직업0 · 백성1 · 자금2 (도구 재고용)", 0, 1, 0, 2, True, "유지"),
+        ("직업0 · 백성1 · 자금1 (도구값 부족)", 0, 1, 0, 1, False, "붕괴"),
+        ("직업0 · 방랑자1 · 자금3 (고용1+도구2)", 0, 0, 1, 3, True, "유지"),
+        ("직업0 · 방랑자1 · 자금2 (1닢 부족)", 0, 0, 1, 2, False, "붕괴"),
+        ("직업0 · 방랑자1 · 자금0", 0, 0, 1, 0, False, "붕괴"),
+        ("직업0 · 방랑자0 · 자금3 (보충 경로)", 0, 0, 0, 3, True, "유지"),
+        ("직업0 · 방랑자0 · 자금0 (완전 고립)", 0, 0, 0, 0, False, "붕괴"),
+        ("직업0 · 백성1 · 상점재고2 · 자금0", 0, 1, 0, 2, True, "유지"),
+    ]
+    all_ok = True
+    for name, emp, peas, vag, funds, expect_recover, expect_res in cases:
+        need = 0 if emp > 0 else (min_tool if peas > 0 else recruit + min_tool)
+        can = emp > 0 or funds >= need
+        res = "유지" if can else "붕괴"
+        ok = (can == expect_recover and res == expect_res)
+        all_ok = all_ok and ok
+        print(f"{name} | {emp} | {peas} | {vag} | {funds} | {need} | {'예' if can else '아니오'} | {res} {'OK' if ok else 'FAIL'}")
+    print(f"- 시뮬레이션 판정 일치: {all_ok} (즉시 전멸 게임오버 없음 · 유예 {grace:.1f}초 후에만 붕괴)")
+    return all_ok
+
+
+def sprint22_campaign_boarding(B):
+    cp = B.get("campaign", {}); bd = B.get("boarding", {})
+    print("\n[S22-3] 캠페인 로드맵 · 배 승선 명단")
+    rm = cp.get("roadmap", [])
+    print("- 로드맵: " + " → ".join(f"{n.get('stage','')} {n.get('name','')}" for n in rm))
+    print(f"- 지역 이름: " + " / ".join(r.get("name", "") for r in B.get("regions", [])))
+    print(f"- 승선 한도: 목수 {bd.get('builders_max')} · 활잡이 {bd.get('archers_max')} · 무관 {bd.get('officers_max')}분대 · 농민 승선 {bd.get('farmers_board')}명(섬에 남아 농사)")
+    print(f"- 동행 표기: 은둔자 장수 · 삽살개 (keep_voyage_progress 시 유지) · 방랑자/백성 승선 제외")
+
+
+sprint22_thief_balance(B)
+_collapse_ok = sprint22_collapse_sim(B)
+if not _collapse_ok:
+    raise SystemExit(1)
+sprint22_campaign_boarding(B)
