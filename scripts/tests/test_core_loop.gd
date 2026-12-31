@@ -835,7 +835,7 @@ func _init() -> void:
 	main.king_coins = 10
 	main.king_x = float(main.hidden_shrine["x"])
 	main.dropped_coins.clear()
-	_assert(is_equal_approx(float(main.hidden_shrine["x"]), 2990.0) and int(main.hidden_shrine["cost"]) == 5, "S12: Hidden shrine at x=2990 (Sprint 15 확장 배치) with cost 5")
+	_assert(is_equal_approx(float(main.hidden_shrine["x"]), 3289.0) and int(main.hidden_shrine["cost"]) == 5, "S12/S21: Hidden shrine at x=3289 (Sprint 21 중심 권역 x1.1 배치) with cost 5")
 	for _i in range(5):
 		main.drop_coin()
 	_assert(main.hidden_shrine["opened"] == true and main.shrine_blessing == true and main.morale_timer > 0.0, "S12: Shrine opens after 5 yeopjeon (blessing + morale)")
@@ -991,7 +991,7 @@ func _init() -> void:
 	main.restart_game()
 	main.has_quarry_tech = true
 	main.king_coins = 20
-	_assert(is_equal_approx(float(main.shipyard["x"]), 3910.0) and (main.shipyard["stages"] as Array).size() == 3, "S13: Shipyard at x=3910 (Sprint 15 확장) with 3 repair stages")
+	_assert(is_equal_approx(float(main.shipyard["x"]), 4301.0) and (main.shipyard["stages"] as Array).size() == 3, "S13/S21: Shipyard at x=4301 (Sprint 21 중심 권역 x1.1 배치) with 3 repair stages")
 	_assert(is_equal_approx(float(main.shipyard["stages"][0]["cost"]), 4.0) and is_equal_approx(float(main.shipyard["stages"][1]["cost"]), 4.0) and is_equal_approx(float(main.shipyard["stages"][2]["cost"]), 4.0) and int(main.balance.get_value("shipyard", "total_cost", 0)) == 12, "S13: Ship repair 4+4+4 = 12 yeopjeon")
 	_assert(main.is_ship_repaired() == false, "S13: Ship starts unrepaired")
 	main.king_x = float(main.shipyard["x"])
@@ -1147,7 +1147,7 @@ func _init() -> void:
 	main.debug_mode = true
 	_assert(main.apply_debug_action("night") == true and main.phase == main.Phase.NIGHT and main.wave_spawn_queue == 0, "S13: Debug night action switches phase without wave")
 	_assert(main.apply_debug_action("rain") == true and main.is_raining() == true, "S13: Debug rain action forces rain")
-	_assert(main.apply_debug_action("shipyard") == true and is_equal_approx(main.king_x, 3910.0), "S13: Debug teleport to shipyard works")
+	_assert(main.apply_debug_action("shipyard") == true and is_equal_approx(main.king_x, 4301.0), "S13/S21: Debug teleport to shipyard works (x=4301)")
 	main.apply_debug_action("day")
 	main.apply_debug_action("clear_rain")
 	main.debug_mode = false
@@ -1533,7 +1533,7 @@ func _init() -> void:
 	_assert(is_equal_approx(main.get_hunting_efficiency_mult(1), 1.25), "S17-F: 동쪽 들판 망루 Lv.1이 동쪽 사냥터 효율 x1.25 (망루 보너스 복구)")
 	_assert(is_equal_approx(main.get_effective_archer_range(float(main.hunting_grounds[1]["x"])), 265.0) and is_equal_approx(main.get_effective_archer_range(float(main.hunting_grounds[1]["x"]) - 250.0), 265.0), "S17-F: 동쪽 사냥터 안 활잡이 사거리 +45 (220->265, 망루 반경 밖 포함)")
 	_assert(is_equal_approx(main.get_hunting_efficiency_mult(0), 1.25) and is_equal_approx(main.get_effective_archer_range(float(main.hunting_grounds[0]["x"])), 265.0) and is_equal_approx(main.get_effective_archer_range(float(main.hunting_grounds[0]["x"]) + 250.0), 220.0) and is_equal_approx(main.get_effective_archer_range(2500.0), 220.0), "S17-F: 서쪽 사냥터는 기존 규칙·수치 그대로(중심 265, 망루 반경 밖 -1800은 220) · 사냥터 밖 2500도 220")
-	_assert(bool(main.towers[3]["field"]) and is_equal_approx(float(main.towers[3]["x"]), 4140.0) and float(main.towers[3]["x"]) > float(main.hunting_grounds[1]["x"]) + float(main.hunting_grounds[1]["radius"]), "S17-F: 동쪽 망루는 사냥터(3450±330) 밖 x=4140 유지 — 작은 귀문 3220 등 POI와 200px 간격")
+	_assert(bool(main.towers[3]["field"]) and is_equal_approx(float(main.towers[3]["x"]), 4554.0) and float(main.towers[3]["x"]) > float(main.hunting_grounds[1]["x"]) + float(main.hunting_grounds[1]["radius"]), "S17-F/S21: 동쪽 망루는 사냥터(3795±363) 밖 x=4554 유지 — 작은 귀문 3542 등 POI와 200px 간격")
 	var hunt_guide_e: String = main.get_hunting_guide_text(1)
 	_assert(hunt_guide_e.contains("효율 x1.25") and hunt_guide_e.contains("Lv.1"), "S17-F: 동쪽 사냥터 안내에도 효율 x1.25·들판 망루 Lv.1 표시")
 	# 확장 트레이드오프: 전초기지 건설 → 사냥터 수용 -1, 캠프 차단, 위협 증가
@@ -1771,12 +1771,12 @@ func _init() -> void:
 	main.phase_timer = 60.0
 	main.wave_spawn_queue = 0
 	main.dokkaebis.clear()
-	main.king_x = -1000.0
+	main.king_x = -1200.0
 	main.exposure_timer = 0.5
 	main.exposure_spawns = 0
 	for _i in range(8):
 		main.step_simulation(0.1)
-	_assert(main.exposure_spawns >= 1 and main.dokkaebis.size() >= 1, "S14-80: 밤 성벽 밖 노출 시 추격 도깨비 추가 스폰 (%d마리)" % main.exposure_spawns)
+	_assert(main.exposure_spawns >= 1 and main.dokkaebis.size() >= 1, "S14-80/S21: 밤 성벽 밖 노출 시 추격 도깨비 추가 스폰 (%d마리 · 성벽 -1012 밖 -1200)" % main.exposure_spawns)
 	_assert(main.banner_override_text.contains("노출"), "S14-80: 성벽 밖 노출 경고 배너")
 	_assert(main.get_hud_summary_text().contains("성벽 밖 노출"), "S14-80: HUD에 '성벽 밖 노출' 경고 표시")
 	main.king_x = 0.0
@@ -1789,7 +1789,7 @@ func _init() -> void:
 	main.phase_timer = 5.0
 	main.king_x = -2400.0
 	var rinfo: Dictionary = main.get_dusk_return_info()
-	_assert(str(rinfo["label"]) == "이정표" and absf(float(rinfo["x"]) - (-2760.0)) <= 1.0 and int(rinfo["dist"]) == 360, "S14-80: 해질녘 귀환 안내 — 가까운 이정표(-2760) 360px")
+	_assert(str(rinfo["label"]) == "이정표" and absf(float(rinfo["x"]) - (-3036.0)) <= 1.0 and int(rinfo["dist"]) == 636, "S14-80/S21: 해질녘 귀환 안내 — 가까운 이정표(-3036) 636px")
 	main.king_x = 0.0
 	_assert(str(main.get_dusk_return_info()["label"]) == "본진", "S14-80: 해질녘 귀환 안내 — 본진")
 
@@ -1812,7 +1812,7 @@ func _init() -> void:
 	main._spawn_unit(main.Job.BUILDER, wx80)
 	main.step_simulation(1.0)
 	var hp_gain_2: float = float(wl80["hp"]) - 40.0
-	_assert(absf(hp_gain_1 - 4.0) < 0.7 and absf(hp_gain_2 - 8.0) < 1.2, "S14-80: 목수 1명 수리 %.1fHP/초 -> 2명 %.1fHP/초 (인력 확보 효과)" % [hp_gain_1, hp_gain_2])
+	_assert(absf(hp_gain_1 - 1.5) < 0.4 and absf(hp_gain_2 - 3.0) < 0.6, "S14-80/S21: 목수 1명 수리 %.1fHP/초 -> 2명 %.1fHP/초 (인력 확보 효과 · Sprint 21 수리 속도 4.0 -> 1.5HP/초 하향)" % [hp_gain_1, hp_gain_2])
 
 	# --- 11h. 사냥터 수용 감소 시 초과 야생동물 즉시 감소 ---
 	main.restart_game()
@@ -1841,7 +1841,7 @@ func _init() -> void:
 	main.restart_game()
 	var w15: float = main.world_max_x - main.world_min_x
 	_assert(w15 >= 13000.0 and main.world_min_x <= -6500.0 and main.world_max_x >= 6500.0, "S15: 맵 폭 %.0fpx (-%.0f~+%.0f) — 기존 대비 2배 이상 확장" % [w15, absf(main.world_min_x), main.world_max_x])
-	_assert(absf(main.left_portal_x) >= 6000.0 and absf(main.right_portal_x) >= 6000.0 and main.walls[0]["x"] == -920.0, "S15: 귀문이 먼 구역(±6000px 밖)으로 이동, 중심 성벽 ±920")
+	_assert(absf(main.left_portal_x) >= 6900.0 and absf(main.right_portal_x) >= 6900.0 and main.walls[0]["x"] == -1012.0, "S15/S21: 귀문이 먼 구역(-6952/+7084)으로 이동, 중심 성벽 ±1012 (Sprint 21 중심 권역 x1.1)")
 	var pts15: Array = main.get_layout_points()
 	pts15.sort_custom(func(a, b): return float(a["x"]) < float(b["x"]))
 	var min_gap15 := INF
@@ -2213,7 +2213,7 @@ func _init() -> void:
 	var sec_parts16: Array = []
 	var core_secs16 := 0
 	for sc16 in sectors16:
-		if absf(float(sc16["x_min"])) > 6500.0 or absf(float(sc16["x_max"])) > 6500.0:
+		if absf(float(sc16["x_min"])) > 7200.0 or absf(float(sc16["x_max"])) > 7200.0:
 			continue
 		core_secs16 += 1
 		var c16 := int(sector_counts16.get(str(sc16["name"]), 0))
@@ -2255,7 +2255,7 @@ func _init() -> void:
 			dispersed_n16 += 1
 		else:
 			forest_tree_n16 += 1
-	_assert(main.trees.size() == 76 and forest_tree_n16 == 6 and dispersed_n16 == 70, "S18(10): 벌목 가능 나무 %d그루 (작은 무리 2곳×3=%d + 맵 전 구간 분산 %d)" % [main.trees.size(), forest_tree_n16, dispersed_n16])
+	_assert(main.trees.size() == 132 and forest_tree_n16 == 6 and dispersed_n16 == 126, "S18(10)/S21: 벌목 가능 나무 %d그루 (작은 무리 2곳×3=%d + 맵 전 구간 분산 %d · 맵 2.5배 확장으로 56그루 추가 식수)" % [main.trees.size(), forest_tree_n16, dispersed_n16])
 	_assert(min_sec16 >= 1 and core_secs16 == 7, "S16: 핵심 7구역 전부에 나무 분산 (최소 %d그루/구역 — %s)" % [min_sec16, " · ".join(PackedStringArray(sec_parts16))])
 	_assert(gw_l16 and gw_r16, "S16: 동·서 귀문 접근로(±150px)에 나무 배치 (좌 %.0f / 우 %.0f)" % [float(main.portals[0]["x"]), float(main.portals[1]["x"])])
 	_assert(min_poi_d16 >= 100.0 and in_world16, "S16: 모든 나무가 건물·POI와 %.0fpx 이상 간격(%s) · 월드 안" % [min_poi_d16, min_poi_pair16])
@@ -2474,7 +2474,7 @@ func _init() -> void:
 	main.restart_game()
 	var sg_l17: Dictionary = main.small_gates[0]
 	var sg_r17: Dictionary = main.small_gates[1]
-	_assert(main.small_gates.size() == 2 and int(sg_l17["side"]) == -1 and int(sg_r17["side"]) == 1 and is_equal_approx(float(sg_l17["x"]), -3160.0) and is_equal_approx(float(sg_r17["x"]), 3220.0), "S17: 작은 귀문 2곳 (서 -3160 / 동 +3220) 배치")
+	_assert(main.small_gates.size() == 2 and int(sg_l17["side"]) == -1 and int(sg_r17["side"]) == 1 and is_equal_approx(float(sg_l17["x"]), -3476.0) and is_equal_approx(float(sg_r17["x"]), 3542.0), "S17/S21: 작은 귀문 2곳 (서 -3476 / 동 +3542 · 중심 권역 x1.1) 배치")
 	_assert(is_equal_approx(float(sg_l17["x"]), (main.left_portal_x + float(main.town_center["x"])) * 0.5) and is_equal_approx(float(sg_r17["x"]), (main.right_portal_x + float(main.town_center["x"])) * 0.5), "S17: 작은 귀문은 기존 큰 귀문과 본진의 정확한 중간 지점 (좌·우 동일 구조)")
 	_assert(is_equal_approx(float(sg_l17["max_hp"]), 30.0) and is_equal_approx(float(sg_r17["max_hp"]), 30.0) and not bool(sg_l17["destroyed"]) and not bool(sg_r17["destroyed"]), "S17: 작은 귀문 체력 30 (큰 귀문 60의 x0.5) · 초기 생존")
 	# 수비 도깨비
@@ -2621,21 +2621,21 @@ func _init() -> void:
 	# --- 17-3. 맵 약 5배 확장 · 자유 탐험 · 탐험 이벤트 밀도/거리 비례 보상 · 겹침/간격 · 컬링 · 귀환 동선 ---
 	main.restart_game()
 	var w17: float = main.world_max_x - main.world_min_x
-	_assert(is_equal_approx(main.world_min_x, -32500.0) and is_equal_approx(main.world_max_x, 32500.0) and is_equal_approx(w17, 13000.0 * 5.0), "S17: 맵 가로 폭 %.0fpx (-32500~+32500) = 기존 13,000px의 정확히 5배" % w17)
-	_assert(main.is_sector_unlocked_at(-32000.0) and main.is_sector_unlocked_at(32000.0) and main.is_sector_unlocked_at(0.0), "S17: 초반부터 맵 끝까지 탐험 가능 (구역 잠금 없음)")
-	main.king_x = 30500.0
+	_assert(is_equal_approx(main.world_min_x, -81250.0) and is_equal_approx(main.world_max_x, 81250.0) and is_equal_approx(w17, 65000.0 * 2.5), "S17/S21: 맵 가로 폭 %.0fpx (-81250~+81250) = Sprint 20 65,000px의 2.5배 (Sprint 17의 13,000px 대비 12.5배)" % w17)
+	_assert(main.is_sector_unlocked_at(-79000.0) and main.is_sector_unlocked_at(79000.0) and main.is_sector_unlocked_at(0.0), "S17/S21: 초반부터 맵 끝(-81250~+81250)까지 탐험 가능 (구역 잠금 없음)")
+	main.king_x = 79000.0
 	main.move_input_override = 1.0
 	for _i17b in range(20):
 		main.step_simulation(0.1)
 	main.move_input_override = 0.0
-	_assert(main.king_x > 30800.0, "S17: 먼 끝자락에서도 이동이 막히지 않음 (x %.0f→%.0f)" % [30500.0, main.king_x])
+	_assert(main.king_x > 79300.0, "S17/S21: 먼 끝자락에서도 이동이 막히지 않음 (x %.0f→%.0f)" % [79000.0, main.king_x])
 	# 탐험 이벤트 분포·밀도·간격
 	var kinds17: Dictionary = {}
 	var band_cnt17: Dictionary = {}
 	for ev17b in main.exploration_events:
 		kinds17[str(ev17b["kind"])] = int(kinds17.get(str(ev17b["kind"]), 0)) + 1
 		var ab17 := absf(float(ev17b["x"]))
-		var bd17 := clampi(int((ab17 - 6500.0) / 6500.0), 0, 3)
+		var bd17: int = int(main.get_exploration_band(ab17))
 		var key17 := "%s_%d" % ["W" if float(ev17b["x"]) < 0.0 else "E", bd17]
 		band_cnt17[key17] = int(band_cnt17.get(key17, 0)) + 1
 	_assert(main.exploration_events.size() == 47 and kinds17.has("jade_chest") and kinds17.has("abandoned_shrine") and kinds17.has("resource_node") and kinds17.has("npc_help") and kinds17.has("peddler_camp") and kinds17.has("ambush"), "S17: 확장 맵 탐험 이벤트 47곳 — 옥 상자·신사/유적·자원 노드·NPC·보부상·매복 6종 혼합 (%s)" % str(kinds17))
@@ -2650,13 +2650,13 @@ func _init() -> void:
 	for side17b in [-1.0, 1.0]:
 		var ox17: Array = []
 		for ev17c in main.exploration_events:
-			if signf(float(ev17c["x"])) == side17b and absf(float(ev17c["x"])) >= 6500.0:
+			if signf(float(ev17c["x"])) == side17b and absf(float(ev17c["x"])) >= 7200.0:
 				ox17.append(float(ev17c["x"]))
 		for sp17 in main.signposts:
-			if signf(float(sp17["x"])) == side17b and absf(float(sp17["x"])) >= 6500.0:
+			if signf(float(sp17["x"])) == side17b and absf(float(sp17["x"])) >= 7200.0:
 				ox17.append(float(sp17["x"]))
 		for st17 in main.stamina_spots:
-			if signf(float(st17["x"])) == side17b and absf(float(st17["x"])) >= 6500.0:
+			if signf(float(st17["x"])) == side17b and absf(float(st17["x"])) >= 7200.0:
 				ox17.append(float(st17["x"]))
 		ox17.sort()
 		for i17 in range(1, ox17.size()):
@@ -2664,10 +2664,10 @@ func _init() -> void:
 			if g17 > max_gap17:
 				max_gap17 = g17
 				max_gap_who17 = "%.0f→%.0f" % [float(ox17[i17 - 1]), float(ox17[i17])]
-	_assert(max_gap17 <= 1400.0, "S17: 외곽 빈 구간 최대 %.0fpx (%s) — 중간 경로마다 이벤트 배치 (≤1400px)" % [max_gap17, max_gap_who17])
+	_assert(max_gap17 <= 3800.0, "S17/S21: 외곽 빈 구간 최대 %.0fpx (%s) — 맵 간격 2.85배 확대에 맞춰 이벤트·이정표 배치 (≤3800px · 기존 1400px)" % [max_gap17, max_gap_who17])
 	# 거리 비례 보상
-	var m_near17: float = main.get_exploration_reward_mult(-7000.0)
-	var m_far17: float = main.get_exploration_reward_mult(-32000.0)
+	var m_near17: float = main.get_exploration_reward_mult(-7600.0)
+	var m_far17: float = main.get_exploration_reward_mult(-78000.0)
 	var jc_near17: Dictionary = {}
 	var jc_far17: Dictionary = {}
 	for ev17d in main.exploration_events:
@@ -2699,14 +2699,14 @@ func _init() -> void:
 		min_gap17 = minf(min_gap17, float(pts17[i17b]["x"]) - float(pts17[i17b - 1]["x"]))
 	var ev_spacing_ok17 := true
 	for ev17f in main.exploration_events:
-		if absf(float(ev17f["x"])) < 6500.0 or absf(float(ev17f["x"])) > 32500.0:
+		if absf(float(ev17f["x"])) < 7200.0 or absf(float(ev17f["x"])) > 81250.0:
 			ev_spacing_ok17 = false
 		for pp17 in pts17:
 			if str(pp17["name"]) == str(ev17f["id"]):
 				continue
 			if absf(float(pp17["x"]) - float(ev17f["x"])) < 200.0:
 				ev_spacing_ok17 = false
-	_assert(pts17.size() == 117 and min_gap17 >= 200.0 and ev_spacing_ok17, "S17: 건물·POI·작은 귀문·이벤트 %d곳 최소 간격 %.0fpx (≥200) · 이벤트 47곳 모두 월드 안·겹침 없음" % [pts17.size(), min_gap17])
+	_assert(pts17.size() == 136 and min_gap17 >= 200.0 and ev_spacing_ok17, "S17/S21: 건물·POI·작은 귀문·외성 터·이정표·이벤트 %d곳 최소 간격 %.0fpx (≥200) · 이벤트 47곳 모두 월드 안·겹침 없음" % [pts17.size(), min_gap17])
 	# 이벤트 완료 동작: 옥 상자(엽전 투입 → 옥 획득), 자원 노드(목재), 신사(깊은 곳 부적)
 	main.restart_game()
 	main.king_coins = 10
@@ -2783,7 +2783,7 @@ func _init() -> void:
 	var outer_sign17 := 0
 	var outer_max_dist17 := 0.0
 	for sp17b in main.signposts:
-		if absf(float(sp17b["x"])) >= 6500.0:
+		if absf(float(sp17b["x"])) >= 7200.0:
 			outer_sign17 += 1
 	for ev17i in main.exploration_events:
 		var best_s17 := 99999.0
@@ -2792,18 +2792,27 @@ func _init() -> void:
 		outer_max_dist17 = maxf(outer_max_dist17, best_s17)
 	var walk_spd17: float = float(main.balance.get_value("mounts", "horse", {}).get("speed", 260.0))
 	var dragon_spd17: float = float(main.balance.get_value("mounts", "cheongryong", {}).get("speed", 350.0))
-	_assert(outer_sign17 == 9 and main.signposts.size() == 11 and outer_max_dist17 <= 3600.0, "S17: 외곽 귀환 이정표 9곳 (총 11) · 가장 먼 이벤트도 이정표까지 %.0fpx 이내" % outer_max_dist17)
-	_assert(is_equal_approx(walk_spd17, 260.0) and is_equal_approx(dragon_spd17, 350.0) and 8850.0 / walk_spd17 < 120.0 and 32500.0 / dragon_spd17 < 120.0, "S17: 탈것 속도 유지(말 260·청룡 350) — 걸어서 첫 외곽 이정표 %.0f초(<낮 120초), 최원거리 청룡 %.0f초" % [8850.0 / walk_spd17, 32500.0 / dragon_spd17])
+	_assert(outer_sign17 == 22 and main.signposts.size() == 24 and outer_max_dist17 <= 3600.0, "S17/S21: 외곽 권역 귀환 이정표 22곳(동쪽 내곽 7,863 포함 · 총 24곳 · 7,000px 간격) · 가장 먼 이벤트도 이정표까지 %.0fpx 이내 (≤3600 · 해질녘 15초 귀환 보장)" % outer_max_dist17)
+	_assert(is_equal_approx(walk_spd17, 260.0) and is_equal_approx(dragon_spd17, 350.0) and 10948.0 / walk_spd17 < 90.0 and 81250.0 / (dragon_spd17 * 1.5) > 90.0, "S17/S21: 탈것 속도 유지(말 260·청룡 350) — 첫 외곽 이정표(10,948) 달리기 %.0f초(<낮 90초), 맵 끝(81,250)은 청룡 전력질주로도 %.0f초(하루 초과 → 이정표 귀환·다일 탐험)" % [10948.0 / walk_spd17, 81250.0 / (dragon_spd17 * 1.5)])
 	main.restart_game()
 	main.signpost_cooldown = 0.0
-	main.king_x = -8850.0
+	var outer_sp1_x := -10948.0
+	for sp17d in main.signposts:
+		if str(sp17d["id"]) == "sign_west_out1":
+			outer_sp1_x = float(sp17d["x"])
+	main.king_x = outer_sp1_x
 	var dusk17: Dictionary = main.get_dusk_return_info()
-	_assert(str(dusk17["label"]) == "이정표" and absf(float(dusk17["x"]) + 8850.0) <= 1.0, "S17: 외곽에서도 해질녘 귀환 안내가 가까운 이정표를 가리킴")
+	_assert(str(dusk17["label"]) == "이정표" and absf(float(dusk17["x"]) - outer_sp1_x) <= 1.0, "S17/S21: 외곽(첫 외곽 이정표 x=%.0f)에서도 해질녘 귀환 안내가 가까운 이정표를 가리킴" % outer_sp1_x)
 	# 컬링 통계: 화면(1560px) 밖 그리기 생략
 	var cull_center17: Dictionary = main.get_culling_stats(0.0, 780.0)
-	var cull_far17: Dictionary = main.get_culling_stats(30000.0, 780.0)
+	var cull_far_x17 := 0.0
+	for ev17cull in main.exploration_events:
+		if absf(float(ev17cull["x"])) > 40000.0:
+			cull_far_x17 = float(ev17cull["x"])
+			break
+	var cull_far17: Dictionary = main.get_culling_stats(cull_far_x17, 780.0)
 	_assert(int(cull_center17["events_total"]) == 47 and int(cull_center17["events_visible"]) == 0 and int(cull_far17["events_visible"]) >= 1 and int(cull_far17["events_visible"]) <= 4, "S17: 컬링 — 시야(1560px) 밖 이벤트 그리기 생략 (본진 %d/%d · 먼 끝자락 %d/%d)" % [int(cull_center17["events_visible"]), int(cull_center17["events_total"]), int(cull_far17["events_visible"]), int(cull_far17["events_total"])])
-	_assert(int(cull_center17["trees_visible"]) <= 2 and int(cull_center17["trees_total"]) == 76 and int(cull_far17["trees_visible"]) <= 6 and int(cull_far17["trees_visible"]) < int(cull_center17["trees_total"]) and int(cull_center17["portals_visible"]) + int(cull_center17["jade_chests_visible"]) + int(cull_center17["signposts_visible"]) + int(cull_center17["stamina_visible"]) < 6, "S17/S18: 컬링 대상 — 나무 %d/76(본진) · 먼 곳 %d/76(화면 밖 생략) · 본진 정적 POI 보이는 곳 %d곳" % [int(cull_center17["trees_visible"]), int(cull_far17["trees_visible"]), int(cull_center17["portals_visible"]) + int(cull_center17["jade_chests_visible"]) + int(cull_center17["signposts_visible"]) + int(cull_center17["stamina_visible"])])
+	_assert(int(cull_center17["trees_visible"]) <= 3 and int(cull_center17["trees_total"]) == 132 and int(cull_far17["trees_visible"]) <= 6 and int(cull_far17["trees_visible"]) < int(cull_center17["trees_total"]) and int(cull_center17["portals_visible"]) + int(cull_center17["jade_chests_visible"]) + int(cull_center17["signposts_visible"]) + int(cull_center17["stamina_visible"]) < 6, "S17/S18/S21: 컬링 대상 — 나무 %d/132(본진) · 먼 곳 %d/132(화면 밖 생략) · 본진 정적 POI 보이는 곳 %d곳" % [int(cull_center17["trees_visible"]), int(cull_far17["trees_visible"]), int(cull_center17["portals_visible"]) + int(cull_center17["jade_chests_visible"]) + int(cull_center17["signposts_visible"]) + int(cull_center17["stamina_visible"])])
 	# ======================================================================
 	# [Sprint 18] 원작 리워크 1~10 통합: 엽전=체력 · 목재 제거(엽전 단일) · 물리 엽전 수입/수집 동선 ·
 	#   주머니/주민 피격 · 비용 슬롯 연출 · 건축 시간/다수 목수 가속 · 도깨비 돌진 · 아날로그 터치/지구력 · 나무 분포/벌목 터
@@ -2977,7 +2986,7 @@ func _init() -> void:
 	main._spawn_dokkaebi(-1, "normal")
 	main.dokkaebis[0]["stolen_coins"] = 2
 	main._apply_dokkaebi_damage(0, 999.0, "unit")
-	_assert(main.dokkaebis.is_empty() and main.dropped_coins.size() == 3, "S18-3: 도깨비 처치 시 훔친 엽전 2닢 + 처치 몫 1닢이 바닥에 물리 엽전으로 떨어짐 (3닢)")
+	_assert(main.dokkaebis.is_empty() and main.dropped_coins.size() == 3 and str(main.dropped_coins[0].get("kind", "")) == "reward", "S18-3/S21: 활잡이가 없을 때 처치 보상 — 훔친 엽전 2닢 + 처치 몫 1닢이 처치 지점에 귀속 엽전(3닢 · kind=reward · 도깨비 no_sniff)으로 떨어짐")
 	# 보부상: 본진 상시 NPC — 첫 방문 무료 8엽전, 1엽전 → 멀리 다녀와 8엽전을 왕 앞에 뿌림
 	main.restart_game()
 	main.has_quarry_tech = true
@@ -3328,10 +3337,10 @@ func _init() -> void:
 		if i18 > 0 and float(ds18[i18]["x"]) - float(ds18[i18 - 1]["x"]) < 150.0:
 			pair_second18 += 1
 	var singles18: int = ds18.size() - pair_second18
-	_assert(ds18.size() == 70 and thick_n18 >= 18 and thick_n18 <= 28 and pair_second18 >= 15 and singles18 >= 15, "S18-10: 나무 분포 — 분산 %d그루(단독 %d + 2그루 작은 무리 %d곳) · 굵은 나무 %d그루(약 1/3)" % [ds18.size(), singles18, pair_second18, thick_n18])
+	_assert(ds18.size() == 126 and thick_n18 >= 36 and thick_n18 <= 56 and pair_second18 >= 15 and singles18 >= 15, "S18-10/S21: 나무 분포 — 분산 %d그루(단독 %d + 2그루 작은 무리 %d곳) · 굵은 나무 %d그루(약 2/5)" % [ds18.size(), singles18, pair_second18, thick_n18])
 	var core_in18 := 0
 	var core_tot18 := 0
-	for xs18 in range(-6500, 6501, 20):
+	for xs18 in range(-7150, 7151, 20):
 		core_tot18 += 1
 		if main.get_tree_slow_mult_at(float(xs18)) < 1.0:
 			core_in18 += 1
@@ -3339,11 +3348,11 @@ func _init() -> void:
 	var all_tot18 := 0
 	var outer_in18 := 0
 	var outer_tot18 := 0
-	for xs18 in range(-32500, 32501, 100):
+	for xs18 in range(-81250, 81251, 200):
 		all_tot18 += 1
 		if main.get_tree_slow_mult_at(float(xs18)) < 1.0:
 			all_in18 += 1
-		if absf(float(xs18)) > 6500.0:
+		if absf(float(xs18)) > 7150.0:
 			outer_tot18 += 1
 			if main.get_tree_slow_mult_at(float(xs18)) < 1.0:
 				outer_in18 += 1
@@ -3415,7 +3424,7 @@ func _init() -> void:
 	main.merchant["first_gift_done"] = false
 	main.merchant["trip_count"] = 0
 	_assert(main.load_game() == true and int(main.merchant.get("trip_count", 0)) == 2 and main.merchant.get("first_gift_done", false) == true and main.cleared_lots.size() == 1 and bool(main.cleared_lots[0].get("built", false)) == true and int(main.units[0].get("carry_coins", 0)) == 3, "S18-PT: 세이브 v8 라운드트립 — 벌목 터·보부상 상태·주민 보유 엽전 복원")
-	_assert(int(main._serialize_state().get("version", 0)) == 9 and not main._serialize_state().has("wood_stock"), "S18-PT/S19: 세이브 버전 v9 · 목재 필드 없음")
+	_assert(int(main._serialize_state().get("version", 0)) == 10 and not main._serialize_state().has("wood_stock"), "S18-PT/S19/S21: 세이브 버전 v10 (외성 슬롯 포함) · 목재 필드 없음")
 
 	# =========================================================
 	# [Sprint 19] 보석(옥) 오른쪽 끝 배치 · 영수 등장 이벤트 · 후반 획득
@@ -3435,7 +3444,7 @@ func _init() -> void:
 		if float(jc19["x"]) < 0.0:
 			chest_left19 += 1
 	_assert(left_gem19 == 0 and right_gem19 == 8 and chest_left19 == 0 and main.jade_chests.size() == 6, "S19: 옥 보상 14곳(상자 6 + 탐험 옥 상자 8) 전부 오른쪽(동쪽) — 왼쪽 0곳")
-	_assert(float(main.jade_chests[0]["x"]) >= 15595.0 and float(main.jade_chests[5]["x"]) >= 32000.0 and float(main._get_mount_site_runtime("haetae")["x"]) >= 19000.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) >= 30000.0, "S19: 보석 상자 15,595~32,200 · 해태 제단 19,055 · 청룡 연못 31,900 (오른쪽 끝)")
+	_assert(is_equal_approx(float(main.jade_chests[0]["x"]), 33071.0) and is_equal_approx(float(main.jade_chests[5]["x"]), 80395.0) and is_equal_approx(float(main._get_mount_site_runtime("haetae")["x"]), 42932.0) and is_equal_approx(float(main._get_mount_site_runtime("cheongryong")["x"]), 79540.0), "S19/S21: 보석 상자 33,071~80,395 · 해태 제단 42,932 · 청룡 연못 79,540 (오른쪽 끝 · 외곽 2.85배 확장)")
 	_assert(main.mount_stable_x > 0.0, "S19: 탈것 마구간(x=+230)도 본진 동쪽 — 탈것 요소 왼쪽 0곳")
 	var pts19: Array = main.get_layout_points()
 	pts19.sort_custom(func(a, b): return float(a["x"]) < float(b["x"]))
@@ -3446,13 +3455,13 @@ func _init() -> void:
 		min_gap19 = minf(min_gap19, g19)
 		if g19 < 200.0:
 			overlap19 += 1
-	_assert(pts19.size() == 117 and overlap19 == 0 and min_gap19 >= 200.0, "S19: 전체 POI %d곳 최소 간격 %.0fpx (≥200) · 겹침 %d건" % [pts19.size(), min_gap19, overlap19])
+	_assert(pts19.size() == 136 and overlap19 == 0 and min_gap19 >= 200.0, "S19/S21: 전체 POI %d곳 최소 간격 %.0fpx (≥200) · 겹침 %d건" % [pts19.size(), min_gap19, overlap19])
 	var ha19 := float(main._get_mount_site_runtime("haetae")["x"])
 	var cr19 := float(main._get_mount_site_runtime("cheongryong")["x"])
 	var ch6x19 := float(main.jade_chests[5]["x"])
-	_assert(absf(ha19 / 130.0 - 146.6) < 0.2 and absf(ha19 / 260.0 - 73.3) < 0.2 and absf(ha19 / 390.0 - 48.9) < 0.2, "S19: 본진→해태 제단(19,055px) 말 걷기 %.1f초 · 달리기 %.1f초 · 전력질주 %.1f초" % [ha19 / 130.0, ha19 / 260.0, ha19 / 390.0])
-	_assert(absf(cr19 / 130.0 - 245.4) < 0.2 and absf(cr19 / 260.0 - 122.7) < 0.2 and absf(cr19 / 390.0 - 81.8) < 0.2, "S19: 본진→청룡 연못(31,900px) 말 걷기 %.1f초 · 달리기 %.1f초 · 전력질주 %.1f초" % [cr19 / 130.0, cr19 / 260.0, cr19 / 390.0])
-	_assert(absf(ch6x19 / 260.0 - 123.8) < 0.2 and absf(ch6x19 / 310.0 - 103.9) < 0.2, "S19: 본진→끝 보석 상자(32,200px) 말 달리기 %.1f초 · 해태 달리기 %.1f초" % [ch6x19 / 260.0, ch6x19 / 310.0])
+	_assert(absf(ha19 - 42932.0) < 1.0 and absf(ha19 / 130.0 - 330.2) < 0.2 and absf(ha19 / 260.0 - 165.1) < 0.2 and absf(ha19 / 390.0 - 110.1) < 0.2, "S19/S21: 본진→해태 제단(42,932px) 말 걷기 %.1f초 · 달리기 %.1f초 · 전력질주 %.1f초" % [ha19 / 130.0, ha19 / 260.0, ha19 / 390.0])
+	_assert(absf(cr19 - 79540.0) < 1.0 and absf(cr19 / 130.0 - 611.8) < 0.2 and absf(cr19 / 260.0 - 305.9) < 0.2 and absf(cr19 / 390.0 - 203.9) < 0.2, "S19/S21: 본진→청룡 연못(79,540px) 말 걷기 %.1f초 · 달리기 %.1f초 · 전력질주 %.1f초" % [cr19 / 130.0, cr19 / 260.0, cr19 / 390.0])
+	_assert(absf(ch6x19 - 80395.0) < 1.0 and absf(ch6x19 / 260.0 - 309.2) < 0.2 and absf(ch6x19 / 310.0 - 259.3) < 0.2, "S19/S21: 본진→끝 보석 상자(80,395px) 말 달리기 %.1f초 · 해태 달리기 %.1f초" % [ch6x19 / 260.0, ch6x19 / 310.0])
 
 	# --- 19-2. 획득 전 기본 이동 수단 = 기본 말 (영수는 처음부터 없음) ---
 	main.restart_game()
@@ -3564,7 +3573,7 @@ func _init() -> void:
 			break
 		main.step_simulation(0.1)
 	_assert(main.haetae_unlocked == true and main.current_mount == "haetae", "S19-PT: 복원된 강림 이벤트 완료 → 해태 해금·탑승")
-	_assert(int(main._serialize_state().get("version", 0)) == 9, "S19-PT: 세이브 버전 v9")
+	_assert(int(main._serialize_state().get("version", 0)) == 10, "S19-PT/S21: 세이브 버전 v10")
 	var legacy8: Dictionary = main._serialize_state()
 	legacy8["version"] = 8
 	for sm8 in (legacy8.get("mount_sites", []) as Array):
@@ -3752,6 +3761,399 @@ func _init() -> void:
 	_assert(chase_ok, "S20-4: 추격 시뮬레이션(도깨비 200px 뒤) — %s" % " · ".join(chase_txt))
 	# 달리기(전력질주 아님)로는 일반 도깨비에게 잡히지 않는다
 	_assert(260.0 - dk_spd20 > 0.0 and 310.0 > swift20 and 350.0 > swift20, "S20-4: 일반 도깨비 %.0f는 달리기(말 260)로 따돌림 · 잡귀 %.0f는 해태(310)·청룡(350) 달리기로 따돌림" % [dk_spd20, swift20])
+
+
+	# ======================================================================
+	# 21. Sprint 21: 도깨비 보상 궁수 귀속 · 부랑자 리젠 · 영토 확장(외성·경계 배경) · 벽체 수리 하향 · 배경 집 구분 · 맵 2.5배 확장
+	# ======================================================================
+	# --- 21-1. 도깨비 처치 보상 동선: 바닥 드랍 대신 처치한 활잡이에게 귀속 → 왕이 다가가면 뱉는다 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 100.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 10
+	main.king_x = 200.0
+	main.merchant["first_gift_done"] = true
+	main._spawn_unit(main.Job.ARCHER, 500.0)
+	main._spawn_unit(main.Job.ARCHER, 3000.0)
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = 540.0
+	main.dokkaebis[0]["stolen_coins"] = 2
+	var nce21: int = main.night_coins_earned
+	main._apply_dokkaebi_damage(0, 999.0, "archer", 0)
+	_assert(main.dokkaebis.is_empty() and int(main.units[0].get("carry_coins", 0)) == 3 and int(main.units[1].get("carry_coins", 0)) == 0 and main.dropped_coins.is_empty(), "S21-1: 활잡이 처치 → 보상 1 + 훔쳐간 2 = 3닢이 처치한 활잡이에게 귀속 (바닥 엽전 0 · 다른 활잡이 0)")
+	_assert(main.night_coins_earned == nce21 + 3, "S21-1: 처치 보상 3닢이 밤 정산 획득에 집계 (%d→%d)" % [nce21, main.night_coins_earned])
+	main.king_x = 500.0
+	main.units[0]["deliver_timer"] = 0.0
+	for _i21a in range(4):
+		main.step_simulation(0.1)
+	_assert(int(main.units[0].get("carry_coins", 0)) < 3 and main.dropped_coins.size() >= 1, "S21-1: 왕이 활잡이 앞에 서면 엽전을 뱉어 바닥에 떨어뜨림 (보유 %d · 바닥 %d닢 — 사냥과 같은 수집 동선)" % [int(main.units[0].get("carry_coins", 0)), main.dropped_coins.size()])
+	# 비활잡이 처치(망루·화차 등) → 반경 520px 내 가장 가까운 활잡이
+	main.dropped_coins.clear()
+	main.units[0]["carry_coins"] = 0
+	main.units[1]["carry_coins"] = 0
+	main.units[0]["x"] = 500.0
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = 450.0
+	main._apply_dokkaebi_damage(0, 999.0, "tower")
+	_assert(main.dropped_coins.is_empty() and int(main.units[0].get("carry_coins", 0)) == 1 and int(main.units[1].get("carry_coins", 0)) == 0, "S21-1: 망루·화차 등 비활잡이 처치 → 반경 520px 안 가장 가까운 활잡이에게 귀속")
+	# 반경 안에 활잡이가 없으면 → 처치 지점에 '귀속 엽전'(kind=reward · 도깨비 no_sniff)
+	main.units[0]["x"] = 6000.0
+	main.units[1]["carry_coins"] = 0
+	main.units[1]["x"] = 7000.0
+	main.dropped_coins.clear()
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = 450.0
+	main._apply_dokkaebi_damage(0, 999.0, "fire")
+	_assert(main.dropped_coins.size() == 1 and str(main.dropped_coins[0].get("kind", "")) == "reward" and bool(main.dropped_coins[0].get("no_sniff", false)), "S21-1: 반경 520px 내 활잡이 없음 → 처치 지점에 귀속 엽전 1닢 (kind=reward · 도깨비 no_sniff)")
+	# 도깨비는 귀속 엽전을 줍지 않는다
+	main.dropped_coins[0]["x"] = 640.0
+	main.dropped_coins[0]["vx"] = 0.0
+	main.dropped_coins[0]["h"] = 0.0
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(-1, "normal")
+	var dk21: Dictionary = main.dokkaebis[0]
+	dk21["x"] = 700.0
+	dk21["dash_cd_timer"] = 99.0
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.king_x = 200.0
+	for _i21b in range(5):
+		main.step_simulation(0.1)
+	_assert(main.dropped_coins.size() == 1 and int(dk21.get("stolen_coins", 0)) == 0 and not bool(dk21.get("bribed", false)), "S21-1: 귀속 엽전(no_sniff)은 150px 안에 도깨비가 있어도 줍지 않음 (남아서 왕이 주울 수 있음)")
+	main.dokkaebis.clear()
+	main.dropped_coins.clear()
+	# 상한(11) 초과분 → 활잡이 위치에 귀속 엽전으로 떨어짐 (도깨비는 줍지 않음)
+	main.phase = main.Phase.DAY
+	main.phase_timer = 100.0
+	main.units.clear()
+	main._spawn_unit(main.Job.ARCHER, 400.0)
+	main.units[0]["carry_coins"] = 11
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = 420.0
+	main._apply_dokkaebi_damage(0, 999.0, "archer", 0)
+	_assert(int(main.units[0]["carry_coins"]) == 11 and main.dropped_coins.size() == 1 and str(main.dropped_coins[0].get("kind", "")) == "reward" and bool(main.dropped_coins[0].get("no_sniff", false)), "S21-1: 활잡이 귀속 상한(11) 초과분은 그 활잡이 위치에 귀속 엽전(kind=reward · no_sniff)으로 떨어짐")
+	# 지목된 처치자가 활잡이가 아니게 된 경우(미식별) → 가장 가까운 활잡이에게
+	main.units.clear()
+	main.dropped_coins.clear()
+	main._spawn_unit(main.Job.PEASANT, 400.0)
+	main._spawn_unit(main.Job.ARCHER, 600.0)
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = 420.0
+	main._apply_dokkaebi_damage(0, 999.0, "archer", 0)
+	_assert(int(main.units[1]["carry_coins"]) == 1 and main.dropped_coins.is_empty(), "S21-1: 지목된 처치자가 활잡이가 아니면(미식별) 반경 520px 내 가장 가까운 활잡이에게 귀속")
+	# 처치한 활잡이가 도구를 빼앗긴 경우(백성) → 뱉지 못하고 보유 유지 · 재전직하면 다시 배달 (기존 사냥 보상 로직과 동일)
+	main.dropped_coins.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main._spawn_unit(main.Job.ARCHER, 500.0)
+	main.units[0]["carry_coins"] = 2
+	main.king_x = 500.0
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = 520.0
+	main._dokkaebi_hit_unit(0, main.dokkaebis[0])
+	main.dokkaebis.clear()
+	main.units[0]["deliver_timer"] = 0.0
+	for _i21c in range(5):
+		main.step_simulation(0.1)
+	_assert(int(main.units[0]["job"]) == main.Job.PEASANT and int(main.units[0]["carry_coins"]) == 2 and main.dropped_coins.is_empty(), "S21-1: 귀속 엽전을 든 활잡이가 도구를 빼앗겨 백성이 되면 뱉지 못함 (보유 2 유지 · 기존 사냥 보상과 동일)")
+	main.units[0]["job"] = main.Job.ARCHER
+	main.units[0]["deliver_timer"] = 0.0
+	for _i21d in range(4):
+		main.step_simulation(0.1)
+	_assert(int(main.units[0]["carry_coins"]) < 2 and main.dropped_coins.size() >= 1, "S21-1: 다시 활잡이가 되면 들고 있던 귀속 엽전을 뱉어 배달")
+	_assert(int(main.balance.get_value("dokkaebi", "kill_coin_reward", 0)) == 1 and is_equal_approx(float(main.balance.get_value("dokkaebi", "reward_attribution_radius", 0.0)), 520.0), "S21-1: 설정 분리 — 처치 몫 1닢 · 귀속 반경 520px (dokkaebi.kill_coin_reward / reward_attribution_radius)")
+	main.dropped_coins.clear()
+
+	# --- 21-2. 부랑자 리젠: 하루 동안 꾸준히 보충 (10초 간격 · 전체 8 · 캠프별 4 · 캠프 전멸 시 떠돌이) ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 400.0
+	main.dokkaebis.clear()
+	main.king_x = 7000.0
+	_assert(is_equal_approx(float(main.balance.get_value("vagrant_respawn", "interval_sec", 0.0)), 10.0) and int(main.balance.get_value("vagrant_respawn", "cap_total", 0)) == 8 and int(main.balance.get_value("vagrant_respawn", "cap_per_camp", 0)) == 4 and is_equal_approx(float(main.balance.get_value("vagrant_respawn", "first_delay_sec", 0.0)), 1.5), "S21-2: 부랑자 리젠 표 — 10초마다 1명 · 전체 8명 · 캠프별 4명 · 첫 보충 1.5초 (기존 22초마다 1명 · 전체 4명)")
+	var vt21: Array = []
+	var last_v21: int = main.count_units(main.Job.VAGRANT)
+	var tt21 := 0.0
+	for _i21e in range(600):
+		main.step_simulation(0.1)
+		tt21 += 0.1
+		var now_v21: int = main.count_units(main.Job.VAGRANT)
+		if now_v21 > last_v21:
+			vt21.append(snappedf(tt21, 0.1))
+		last_v21 = now_v21
+		if now_v21 >= 8:
+			break
+	var gaps21_ok := true
+	for i21f in range(1, vt21.size()):
+		if absf((float(vt21[i21f]) - float(vt21[i21f - 1])) - 10.0) > 0.25:
+			gaps21_ok = false
+	_assert(main.count_units(main.Job.VAGRANT) == 8 and vt21.size() == 5 and absf(float(vt21[0]) - 1.5) < 0.3 and gaps21_ok, "S21-2: 하루 시작 1.5초 후 10초 간격으로 꾸준히 보충해 전체 상한 8명 도달 (보충 %d회 · 시각 %s · 간격 유지 %s)" % [vt21.size(), str(vt21), str(gaps21_ok)])
+	var camp_cnt21: Array = [0, 0]
+	for u21 in main.units:
+		if int(u21["job"]) == main.Job.VAGRANT:
+			for ci21 in range(main.camps.size()):
+				if absf(float(u21["x"]) - float(main.camps[ci21]["x"])) <= 420.0:
+					camp_cnt21[ci21] += 1
+	_assert(camp_cnt21[0] <= 4 and camp_cnt21[1] <= 4 and camp_cnt21[0] >= 1 and camp_cnt21[1] >= 1, "S21-2: 캠프별 상한 4명 · 두 캠프(-2024 / +4048)를 번갈아 보충 (서 %d · 동 %d)" % [camp_cnt21[0], camp_cnt21[1]])
+	# 플레이어가 계속 데려가면 상한에 막히지 않고 낮 90초 동안 꾸준히 보충된다
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 90.0
+	main.dusk_triggered_today = true
+	main.dokkaebis.clear()
+	main.king_x = 7000.0
+	var spawned21 := 0
+	var last2_21: int = main.count_units(main.Job.VAGRANT)
+	var hire_acc21 := 0.0
+	for _i21g in range(900):
+		main.step_simulation(0.1)
+		var cv21: int = main.count_units(main.Job.VAGRANT)
+		if cv21 > last2_21:
+			spawned21 += cv21 - last2_21
+		last2_21 = cv21
+		hire_acc21 += 0.1
+		if hire_acc21 >= 1.0 - 0.0001:
+			hire_acc21 = 0.0
+			for u21b in main.units:
+				if int(u21b["job"]) == main.Job.VAGRANT:
+					u21b["job"] = main.Job.PEASANT
+					break
+			last2_21 = main.count_units(main.Job.VAGRANT)
+	_assert(spawned21 >= 9, "S21-2: 방랑자를 계속 데려가도 낮 90초 동안 %d명 보충 (10초 간격 · 상한에 막히지 않음 · 기존에는 전체 4명 상한에 걸려 하루 1명)" % spawned21)
+	# 논밭은 캠프를 밀어내지 않는다 · 전초기지는 밀어낸다 (기존 트레이드오프 유지)
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.farm_plots[0]["built"] = true
+	var farm_block21: bool = main.is_camp_displaced(0)
+	main.outposts[0]["site_ready"] = true
+	var op_block21: bool = main.is_camp_displaced(0)
+	_assert(farm_block21 == false and op_block21 == true, "S21-2: 서쪽 논밭을 지어도 캠프(-2024)는 유지 · 전초기지(-2277)가 덮으면 모집 중단 (기존 트레이드오프 유지)")
+	# 캠프가 모두 막히면 떠돌이 방랑자가 본진 근처에 20초마다 찾아온다 (리젠 0 방지)
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 400.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.king_x = 6000.0
+	main.outposts[0]["site_ready"] = true
+	main.outposts[1]["site_ready"] = true
+	var saw_fallback21 := false
+	var fall_n21 := 0
+	var fall_t21: Array = []
+	var tt_f21 := 0.0
+	for _i21h in range(460):
+		main.step_simulation(0.1)
+		tt_f21 += 0.1
+		if main.banner_override_text.find("떠돌이 방랑자") != -1:
+			saw_fallback21 = true
+		var nf21 := 0
+		for u21c in main.units:
+			if int(u21c["job"]) == main.Job.VAGRANT:
+				nf21 += 1
+		if nf21 > fall_n21:
+			fall_n21 = nf21
+			fall_t21.append(snappedf(tt_f21, 0.1))
+	_assert(saw_fallback21 and fall_n21 >= 2 and absf((float(fall_t21[1]) - float(fall_t21[0])) - 20.0) < 0.3, "S21-2: 캠프가 모두 막히면 떠돌이 방랑자가 본진 근처에 20초마다 찾아옴 (시각 %s · 리젠 0 방지)" % str(fall_t21))
+	# 밤에는 보충 없음 (기존 규칙 유지)
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.dokkaebis.clear()
+	main.king_x = 0.0
+	var v_n21: int = main.count_units(main.Job.VAGRANT)
+	for _i21i in range(250):
+		main.step_simulation(0.1)
+	_assert(main.count_units(main.Job.VAGRANT) == v_n21, "S21-2: 밤에는 방랑자 보충 없음 (기존 규칙 유지)")
+
+	# --- 21-3. 영토 확장 구조: 귀문 봉인 후 바깥 외성 슬롯 건설 → 그 사이 공간이 영토 · 영토 안/밖 경계 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.dropped_coins.clear()
+	var outer21: Array = []
+	for w21 in main.walls:
+		if bool(w21.get("outer", false)):
+			outer21.append(w21)
+	_assert(main.walls.size() == 8 and outer21.size() == 6 and str(main.walls[0]["id"]) == "wall_L" and str(main.walls[1]["id"]) == "wall_R", "S21-3: 성벽 슬롯 = 안쪽 2곳 + 귀문 너머 외성 6곳 (좌우 3단계씩 · walls[0]/[1]은 안쪽 성벽 유지)")
+	_assert(is_equal_approx(float(outer21[0]["x"]), -12500.0) and is_equal_approx(float(outer21[1]["x"]), 12500.0) and float(outer21[2]["x"]) < -30000.0 and float(outer21[3]["x"]) > 30000.0 and absf(float(outer21[4]["x"])) > 60000.0 and absf(float(outer21[5]["x"])) > 60000.0, "S21-3: 외성 슬롯 좌표 — 1단계 ±12,500 (귀문 ±6,952/7,084 바깥) · 2단계 -37,575/+38,000 · 3단계 ±63,000")
+	var tb21: Vector2 = main.get_territory_bounds()
+	_assert(is_equal_approx(tb21.x, -1012.0) and is_equal_approx(tb21.y, 1012.0) and main.is_in_territory(0.0) and main.is_in_territory(-900.0) and not main.is_in_territory(3000.0), "S21-3: 기본 영토 = 안쪽 성벽 사이 [-1012, 1012] · 3,000은 영토 밖")
+	_assert(main.is_outer_wall_unlocked(outer21[1]) == false and main.get_outer_wall_lock_reason(outer21[1]).contains("귀문"), "S21-3: 외성 1단계는 잠김 — '오른쪽 큰 귀문을 먼저 봉인하세요'")
+	main.king_x = float(outer21[1]["x"])
+	main.king_coins = 10
+	main.dropped_coins.clear()
+	main.drop_coin()
+	_assert(int(outer21[1]["coins"]) == 0 and main.dropped_coins.size() == 1 and main.banner_override_text.contains("귀문") and bool(outer21[1].get("constructing", false)) == false, "S21-3: 잠긴 외성 터에는 엽전이 들어가지 않음 (거부 배너 + 엽전은 바닥에 남음)")
+	main.dropped_coins.clear()
+	# 귀문 봉인 → 1단계 해금 · 2단계는 1단계 성벽 완성 후
+	main.portals[1]["destroyed"] = true
+	_assert(main.is_outer_wall_unlocked(outer21[1]) == true and main.is_outer_wall_unlocked(outer21[3]) == false, "S21-3: 오른쪽 큰 귀문 봉인 → 외성 1단계 해금 · 2단계는 1단계 성벽을 세워야 해금")
+	main.king_coins = 10
+	main.king_x = float(outer21[1]["x"])
+	for _i21j in range(4):
+		main.drop_coin()
+	_assert(bool(outer21[1].get("constructing", false)) == true and int(outer21[1].get("build_target", 0)) == 1, "S21-3: 외성 1단계 비용 4엽전(외성 비용표) 투입 → 목수 건설 시작")
+	_finish_builds(main)
+	_assert(int(outer21[1]["tier"]) == 1 and is_equal_approx(float(outer21[1]["max_hp"]), 30.0), "S21-3: 외성 1단계 완성 (목책 Lv.1 · HP 30)")
+	var tb21b: Vector2 = main.get_territory_bounds()
+	_assert(is_equal_approx(tb21b.x, -1012.0) and is_equal_approx(tb21b.y, 12500.0), "S21-3: 외성 완성 → 그 사이 공간(봉인된 귀문 7,084 포함)이 영토로 편입 [-1012, 12,500]")
+	_assert(main.is_in_territory(8000.0) and main.is_in_territory(12400.0) and not main.is_in_territory(12600.0) and main.is_in_territory(-500.0), "S21-3: 영토 판정 — 8,000(귀문 자리)·12,400 안 · 12,600 밖")
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.dokkaebis.clear()
+	main.king_x = 8000.0
+	var exp_in21: bool = main.is_king_exposed_at_night()
+	main.king_x = 12600.0
+	var exp_out21: bool = main.is_king_exposed_at_night()
+	main.phase = main.Phase.DAY
+	main.king_x = 0.0
+	_assert(exp_in21 == false and exp_out21 == true, "S21-3: 밤 노출 경계도 새 영토(+12,500) 기준 — 8,000은 안전 · 12,600은 성벽 밖 노출")
+	_assert(main.is_outer_wall_unlocked(outer21[3]) == true and main.is_outer_wall_unlocked(outer21[5]) == false, "S21-3: 외성 1단계 완성 → 같은 방향 2단계(+38,000) 해금 · 3단계는 2단계 완성 후")
+	# 해금 게이트 유지: 석벽 Lv.2는 채석장 기술, Lv.3은 본진 2단계 + 채석장 기술 (망루 게이트도 그대로)
+	main.has_quarry_tech = false
+	var gate2_21: bool = main.can_upgrade_wall_to(2)
+	main.has_quarry_tech = true
+	main.town_center["tier"] = 1
+	var gate3_21: bool = main.can_upgrade_wall_to(3)
+	main.town_center["tier"] = 3
+	var gate3ok_21: bool = main.can_upgrade_wall_to(3)
+	main.has_quarry_tech = false
+	main.town_center["tier"] = 3
+	var tower_gate_21: bool = main.can_upgrade_tower_to(2)
+	main.has_quarry_tech = true
+	main.town_center["tier"] = 2
+	var tower_gate_ok21: bool = main.can_upgrade_tower_to(2)
+	main.town_center["tier"] = 1
+	_assert(gate2_21 == false and gate3_21 == false and gate3ok_21 == true and tower_gate_21 == false and tower_gate_ok21 == true, "S21-3: 해금 게이트 유지 — 성벽 Lv.2(채석장 기술)·Lv.3(본진 2단계+기술)·석탑 망루 Lv.2(본진 2단계+기술)")
+	_assert(main._get_wall_upgrade_cost(2, true) == 5 and main._get_wall_upgrade_cost(3, true) == 10 and main._get_wall_upgrade_cost(2, false) == 3 and main._get_wall_upgrade_cost(3, false) == 8, "S21-3: 외성 업그레이드 비용표 — Lv.2 5엽전 · Lv.3 10엽전 (안쪽 성벽 3/8엽전 그대로)")
+	_assert(main.get_expansion_bonus() >= 0.03, "S21-3: 외성 확장도 영토 확장 위협 배수에 반영 (+3%%/Lv · 현재 %.2f)" % main.get_expansion_bonus())
+	# 세이브 라운드트립 (외성 상태 복원) · 구버전 v9 세이브(성벽 2개) 호환
+	main.walls[0]["tier"] = 1
+	main.walls[0]["max_hp"] = 30.0
+	main.walls[0]["hp"] = 30.0
+	main._autosave("s21_outer_wall")
+	main.restart_game()
+	main.has_quarry_tech = true
+	var loaded21: bool = main.load_game()
+	var lr2_21: Dictionary = main.get_wall_by_id("wall_R2")
+	var lr3_21: Dictionary = main.get_wall_by_id("wall_R3")
+	var ll_21: Dictionary = main.get_wall_by_id("wall_L")
+	_assert(loaded21 and int(lr2_21.get("tier", 0)) == 1 and int(lr3_21.get("tier", -1)) == 0 and int(ll_21.get("tier", 0)) == 1 and bool(main.portals[1].get("destroyed", false)), "S21-3: 세이브 복원 — 외성 1단계 Lv.1 · 2단계 0 · 안쪽 성벽 Lv.1 · 귀문 봉인 상태")
+	var legacy9_21: Dictionary = main._serialize_state()
+	legacy9_21["version"] = 9
+	var w2_21: Array = []
+	for wl_21 in (legacy9_21.get("walls", []) as Array):
+		if not bool(wl_21.get("outer", false)):
+			w2_21.append(wl_21)
+	legacy9_21["walls"] = w2_21
+	var lf9 := FileAccess.open("user://save.json", FileAccess.WRITE)
+	lf9.store_string(JSON.stringify(legacy9_21))
+	lf9.close()
+	var legacy_load_21: bool = main.load_game()
+	var lg_r2: Dictionary = main.get_wall_by_id("wall_R2")
+	var lg_l: Dictionary = main.get_wall_by_id("wall_L")
+	_assert(legacy_load_21 and int(lg_r2.get("tier", -1)) == 0 and int(lg_l.get("tier", -1)) == 1, "S21-3: 구버전 v9 세이브(성벽 2개만 저장) 호환 — 안쪽 성벽 복원 · 외성 슬롯은 기본 0")
+	# 영토 경계 배경 구분 설정
+	var tcfg21: Dictionary = main.balance.data.get("territory", {})
+	_assert(tcfg21.has("inside_tint") and tcfg21.has("outside_tint") and float(tcfg21.get("inside_alpha", 0.0)) > 0.0 and float(tcfg21.get("outside_alpha", 0.0)) > 0.0 and tcfg21.has("border_tint") and (tcfg21.get("outer_walls", []) as Array).size() == 6, "S21-3: 영토 안/밖 바닥 배경 구분 설정 — 안쪽 따뜻한 흙빛(%.2f) · 바깥 어두운 들판(%.2f) · 금빛 경계 표지" % [float(tcfg21.get("inside_alpha", 0.0)), float(tcfg21.get("outside_alpha", 0.0))])
+
+	# --- 21-4. 벽체 복구 속도 하향: 4.0 → 1.5HP/초 (단계별 HP 30/70/140) ---
+	main.restart_game()
+	var rep21 := float(main.balance.get_value("walls", "repair_per_sec", 0.0))
+	var hp21: Array = main.balance.get_value("walls", "hp_by_tier", [0, 30, 70, 140])
+	_assert(is_equal_approx(rep21, 1.5) and is_equal_approx(float(hp21[1]), 30.0) and is_equal_approx(float(hp21[2]), 70.0) and is_equal_approx(float(hp21[3]), 140.0), "S21-4: 성벽 수리 속도 4.0 → 1.5HP/초 (-62.5%) · 단계별 HP 30/70/140 유지")
+	_assert(absf(float(hp21[1]) / rep21 - 20.0) < 0.05 and absf(float(hp21[2]) / rep21 - 46.67) < 0.1 and absf(float(hp21[3]) / rep21 - 93.33) < 0.1, "S21-4: 완파(0→전량) 복구 시간 — 목책 20초 · 석벽 Lv.2 46.7초 · Lv.3 93.3초 (기존 7.5 / 17.5 / 35초)")
+	var shrine_rep21 := float(main.balance.get_value("hidden_shrine", "builder_repair_mult", 1.25))
+	var rush_rep21 := float(main.balance.get_value("wall_defense", "builder_rush_mult", 1.6))
+	_assert(absf(float(hp21[1]) / (rep21 * shrine_rep21) - 16.0) < 0.05 and absf(float(hp21[3]) / (rep21 * shrine_rep21) - 74.67) < 0.1 and absf(float(hp21[2]) / (rep21 * rush_rep21) - 29.17) < 0.1, "S21-4: 성황당 축복(+25%%) 시 목책 16초·Lv.3 74.7초 · 붕괴 긴급(x1.6) 시 Lv.2 29.2초 (기존 6/28초 · 10.9초)")
+	# 실측: 목수 1명이 2초 동안 수리한 양
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.walls[0]["tier"] = 2
+	main.walls[0]["max_hp"] = 70.0
+	main.walls[0]["hp"] = 10.0
+	main.walls[0]["collapsed"] = false
+	main._spawn_unit(main.Job.BUILDER, float(main.walls[0]["x"]))
+	main.step_simulation(1.0)
+	main.step_simulation(1.0)
+	var healed21 := float(main.walls[0]["hp"]) - 10.0
+	_assert(absf(healed21 - 3.0) < 0.35, "S21-4: 목수 1명이 2초 동안 수리한 양 %.1fHP (1.5HP/초 · 기존 4HP/초면 8HP)" % healed21)
+
+	# --- 21-5. 배경 집(초가) 구분: 안개 혼합·저대비·작은 크기·불 켜진 창 제거 ---
+	var bg21: Dictionary = main.balance.data.get("background", {})
+	var blend21 := float(bg21.get("house_tint_blend", 0.0))
+	var alpha21 := float(bg21.get("house_alpha", 1.0))
+	var scale21 := float(bg21.get("house_scale", 1.0))
+	var win21 := float(bg21.get("house_window_alpha", 1.0))
+	_assert(blend21 >= 0.5 and alpha21 <= 0.7 and scale21 <= 0.85 and win21 <= 0.12, "S21-5: 배경 초가 원경 톤 — 안개 혼합 %.2f · 불투명도 %.2f · 크기 x%.2f · 창 밝기 %.2f (기존: 진한 단색 + 불 켜진 창 0.55)" % [blend21, alpha21, scale21, win21])
+	var mtn_n21 := Color(0.24, 0.35, 0.30)
+	var base21 := mtn_n21.darkened(0.10)
+	var haze21 := mtn_n21.lerp(Color(0.80, 0.86, 0.92), 0.35)
+	var house_col21 := base21.lerp(haze21, blend21)
+	var shop_col21 := Color(0.62, 0.48, 0.32)
+	_assert(house_col21.s <= shop_col21.s - 0.20 and house_col21.v <= shop_col21.v - 0.10 and absf(house_col21.v - haze21.v) <= 0.15, "S21-5: 배경 초가 색(채도 %.2f·명도 %.2f)이 안개 톤에 가깝고 상호작용 상점(채도 %.2f·명도 %.2f)보다 흐리고 어두움" % [house_col21.s, house_col21.v, shop_col21.s, shop_col21.v])
+
+	# --- 21-6. 맵 2.5배 확장 + 요소 간격 확대 + 이동 시간·웨이브 밸런스 점검 ---
+	main.restart_game()
+	var w21map: float = main.world_max_x - main.world_min_x
+	_assert(is_equal_approx(w21map, 162500.0) and is_equal_approx(main.world_min_x, -81250.0) and is_equal_approx(main.world_max_x, 81250.0), "S21-6: 월드 폭 162,500px (-81250~+81250) = Sprint 20 65,000px의 정확히 2.5배")
+	_assert(absf(float(main.walls[0]["x"]) + 1012.0) < 0.5 and absf(float(main.portals[0]["x"]) + 6952.0) < 0.5 and absf(float(main.portals[1]["x"]) - 7084.0) < 0.5 and absf(float(main.small_gates[0]["x"]) + 3476.0) < 0.5 and absf(float(main.small_gates[1]["x"]) - 3542.0) < 0.5, "S21-6: 중심 권역 x1.1 — 성벽 ±1012 · 작은 귀문 -3476/+3542 · 큰 귀문 -6952/+7084 (밤 도달 시간·웨이브 밸런스 보존)")
+	var min_ev_gap21 := INF
+	for side21 in [-1.0, 1.0]:
+		var sx21: Array = []
+		for ev21 in main.exploration_events:
+			if signf(float(ev21["x"])) == side21 and absf(float(ev21["x"])) >= 7200.0:
+				sx21.append(absf(float(ev21["x"])))
+		sx21.sort()
+		for i21e in range(1, sx21.size()):
+			min_ev_gap21 = minf(min_ev_gap21, float(sx21[i21e]) - float(sx21[i21e - 1]))
+	_assert(min_ev_gap21 >= 2800.0, "S21-6: 탐험 이벤트 최소 간격 %.0fpx — 외곽 2.85배 재배치 (기존 ~1,030px)" % min_ev_gap21)
+	var sign_gap21 := INF
+	var sp_e21: Array = []
+	for sp21 in main.signposts:
+		if float(sp21["x"]) > 7200.0:
+			sp_e21.append(float(sp21["x"]))
+	sp_e21.sort()
+	for i21s in range(1, sp_e21.size()):
+		sign_gap21 = minf(sign_gap21, float(sp_e21[i21s]) - float(sp_e21[i21s - 1]))
+	_assert(sign_gap21 >= 6000.0 and sign_gap21 <= 7200.0, "S21-6: 외곽 이정표 간격 %.0fpx 유지 (해질녘 15초 귀환 보장을 위해 7,000px 내외 · 개수 11→24곳으로 증가)" % sign_gap21)
+	# 주요 지점 이동 시간 (말 260 · 걷기 130 · 전력질주 390 · 청룡 350 · 해태 310)
+	var d_wall21 := 1012.0
+	var d_sgate21 := 3476.0
+	var d_portal21 := 7084.0
+	var d_sign1_21 := 10948.0
+	var d_outer1_21 := 12500.0
+	var d_haetae21 := 42932.0
+	var d_cheong21 := 79540.0
+	_assert(absf(d_wall21 / 260.0 - 3.9) < 0.05 and absf(d_sgate21 / 260.0 - 13.4) < 0.05 and absf(d_portal21 / 260.0 - 27.2) < 0.1 and absf(d_sign1_21 / 260.0 - 42.1) < 0.1 and absf(d_outer1_21 / 260.0 - 48.1) < 0.1, "S21-6: 본진→주요 지점 달리기(말 260) — 성벽 3.9초 · 작은 귀문 13.4초 · 큰 귀문 27.2초 · 첫 외곽 이정표 42.1초 · 외성1 48.1초 (모두 낮 90초 안)")
+	_assert(absf(d_haetae21 / 350.0 - 122.7) < 0.1 and absf(d_cheong21 / 350.0 - 227.3) < 0.2 and absf(d_haetae21 / 260.0 - 165.1) < 0.1 and absf(d_cheong21 / 260.0 - 305.9) < 0.2, "S21-6: 먼 지점 이동 — 해태 제단 42,932px 청룡 달리기 122.7초·말 달리기 165.1초 · 청룡 연못 79,540px 청룡 달리기 227.3초·말 305.9초 (다일 탐험 + 이정표 귀환)")
+	_assert(absf(d_sgate21 / 130.0 - 26.7) < 0.1 and absf(d_portal21 / 130.0 - 54.5) < 0.1 and absf(d_sign1_21 / 130.0 - 84.2) < 0.1, "S21-6: 걷기(말 130) 기준 — 작은 귀문 26.7초 · 큰 귀문 54.5초 · 첫 외곽 이정표 84.2초 (< 낮 90초)")
+	# 하루 길이·웨이브 밸런스: 하루 90/15/75 유지 · 큰 귀문→성벽 도달 시간이 밤(75초)의 절반 이내
+	var portal_walk21 := (d_portal21 - d_wall21) / 190.0
+	var sgate_walk21 := (d_sgate21 - d_wall21) / 190.0
+	_assert(is_equal_approx(main.day_duration, 90.0) and is_equal_approx(main.dusk_warning_sec, 15.0) and is_equal_approx(main.night_duration, 75.0) and portal_walk21 <= 37.5 and absf(sgate_walk21 - 13.0) < 0.1, "S21-6: 하루 길이(90/15/75초) 유지 · 도깨비 도달 — 큰 귀문→성벽 %.1f초(밤 75초의 절반 이내) · 작은 귀문→성벽 %.1f초 (Sprint 20 29.0/11.8초 대비 +3.0/+1.2초)" % [portal_walk21, sgate_walk21])
+	_assert(main.get_wave_count_for_day(1) == 4 and main.get_wave_count_for_day(10) == 30 and main.get_wave_count_for_day(15) == 37, "S21-6: 웨이브 곡선 유지 — 1일 4 · 10일 30 · 15일 37(상한)")
+	# 성능: 컬링 대상 수 (화면 밖 그리기 생략) — 맵 확장 후에도 한 화면에 그리는 수는 소수
+	var culler21: Dictionary = main.get_culling_stats(0.0, 780.0)
+	_assert(int(culler21["trees_visible"]) <= 3 and int(culler21["events_visible"]) == 0 and int(culler21["trees_total"]) == 132 and int(culler21["events_total"]) == 47, "S21-6: 성능 — 컬링 시 한 화면에 그리는 나무 %d그루(전체 132) · 이벤트 %d곳(전체 47) · 나무별 감속 판정은 132그루 선형 탐색(도깨비 최대 50마리)" % [int(culler21["trees_visible"]), int(culler21["events_visible"])])
 
 	main.queue_free()
 

@@ -992,6 +992,33 @@ def print_table(label, rows, defeat_day, st):
         print("→ 10일차까지 생존")
 
 
+
+def sprint21_report(B):
+    print("\n" + "=" * 70)
+    print("[S21] 맵 2.5배 확장 · 영토 확장(외성) · 벽체 수리 하향 · 부랑자 리젠 · 처치 보상 귀속")
+    w = B["world"]
+    print(f"- 월드 {w['min_x']:.0f}~+{w['max_x']:.0f} = {w['max_x'] - w['min_x']:.0f}px (Sprint 20 65,000px의 {(w['max_x'] - w['min_x']) / 65000.0:.2f}배) · 중심 권역 x1.1 · 외곽 x{(7150.0 - 0) / 6500.0 if False else 2.85:.2f}")
+    print(f"- 큰 귀문 {w['left_portal_x']:.0f}/{w['right_portal_x']:.0f} · 작은 귀문 {w['small_gate_left_x']:.0f}/{w['small_gate_right_x']:.0f} · 성벽 {LAYOUT['walls'][0]['x']:.0f}/{LAYOUT['walls'][1]['x']:.0f}")
+    terr = B.get("territory", {})
+    for ow in terr.get("outer_walls", []):
+        print(f"  · 외성 슬롯 {ow['id']}: x={ow['x']:.0f} · {ow['stage']}단계 · 앞 단계 {ow.get('requires_wall') or '큰 귀문 봉인'}")
+    rep21 = float(B["walls"]["repair_per_sec"])
+    hp = [float(x) for x in B["walls"]["hp_by_tier"]]
+    shr = float(B["hidden_shrine"]["builder_repair_mult"]); rush = float(B["wall_defense"]["builder_rush_mult"])
+    print(f"- 벽체 수리: {rep21:.1f}HP/초 (Sprint 20 4.0 → -62.5%)")
+    for t in (1, 2, 3):
+        print(f"  · Lv{t} HP {hp[t]:.0f}: 0→전량 {hp[t] / rep21:.1f}초 (성황당 x{shr:.2f}: {hp[t] / (rep21 * shr):.1f}초 · 긴급 x{rush:.2f}: {hp[t] / (rep21 * rush):.1f}초) — 기존 4.0HP/초: {hp[t] / 4.0:.1f}초")
+    vr = B.get("vagrant_respawn", {})
+    print(f"- 부랑자 리젠: {vr.get('interval_sec')}초마다 1명 · 전체 상한 {vr.get('cap_total')} · 캠프별 {vr.get('cap_per_camp')} · 첫 보충 {vr.get('first_delay_sec')}초 · 캠프 전멸 시 떠돌이 {vr.get('fallback_interval_sec')}초 (기존 22초·전체 4명)")
+    day = float(B["cycle"]["day_duration_sec"]); dusk = float(B["cycle"]["dusk_warning_sec"])
+    spawns = int((day - float(vr.get("first_delay_sec", 1.5))) // float(vr.get("interval_sec", 10.0))) + 1
+    print(f"  · 낮 {day:.0f}초(해질녘 포함) 동안 최대 {spawns}명 보충 (기존 {int((day - 0) // 22) + 1}명 · 실질 1명) · 방랑자를 계속 데려가면 하루 종일 보충 지속")
+    print(f"- 도깨비 처치 보상: {int(B['dokkaebi'].get('kill_coin_reward', 1))}닢(+훔쳐간 엽전) → 처치한 활잡이 귀속(상한 11) · 비활잡이 처치 시 {float(B['dokkaebi'].get('reward_attribution_radius', 520.0)):.0f}px 내 가장 가까운 활잡이 · 없으면 귀속 엽전(no_sniff)으로 바닥 (도깨비가 줍지 않음)")
+    print("- 이동 시간(초) — 말 걷기 130 / 말 달리기 260 / 말 질주 390 / 해태 310 / 청룡 350")
+    pts = [("성벽", 1012.0), ("작은 귀문", 3476.0), ("큰 귀문", 7084.0), ("첫 외곽 이정표", 10948.0), ("외성1", 12500.0), ("외성2", 38000.0), ("해태 제단", 42932.0), ("외성3", 63000.0), ("청룡 연못", 79540.0), ("맵 끝", 81250.0)]
+    for nm, d in pts:
+        print(f"  · {nm} {d:,.0f}px: 걷기 {d/130:.1f} · 말 달리기 {d/260:.1f} · 말 질주 {d/390:.1f} · 해태 {d/310:.1f} · 청룡 {d/350:.1f}")
+
 if __name__ == "__main__":
     print("킹덤오브조선 Sprint 20 밸런스 시뮬레이션 — S15~19 검수 항목 유지 + Sprint 20(웨이브 곡선·보부상·하루 길이·속도)")
     print("가정: 뇌물·탈것 특수능력·수동 어보도둑 회피는 사용하지 않음(보수적). 떨어진 어보는 회수 가능으로 계산. 밤 %.0f초 0.5초 틱 결정론 모사." % NIGHT_SEC)
@@ -1232,7 +1259,7 @@ if __name__ == "__main__":
     print(f"→ 120초 낮 1일차 최대 획득 추정: 시작 {cf_cap}마리 + 리스폰(즉시 1 + {cf_respawn:.0f}초 간격 {(120 - 1) // cf_respawn:.0f}회) = {cf_cap + 1 + int((120 - 1) // cf_respawn)}마리 × {cf_avg:.2f} = {(cf_cap + 1 + int((120 - 1) // cf_respawn)) * cf_avg:.1f}엽전/낮")
 
     # ---------------- S17-2. 2단계 귀문: 일차별 스폰 지점·도달 시간·성벽 피해 ----------------
-    print("\n[S17-2] 2단계 귀문 — 작은 귀문(±3160/3220, 체력 30) → 큰 귀문(±6320/6440, 체력 60)")
+    print("\n[S17-2] 2단계 귀문 — 작은 귀문(±3476/3542, 체력 30) → 큰 귀문(±6952/7084, 체력 60) [Sprint 21 중심 권역 x1.1]")
     print(f"- 큰 귀문 활성화: {BIG_GATE_ACTIVE_DAY}일차 밤부터 (첫 붉은 달 {BM['first_day']}일차 밤 다음 날)")
     print(f"- 작은 귀문: 체력 {float(B['regions'][0]['portal_hp']) * float(SG.get('hp_ratio_to_big', 0.5)):.0f} · 수비 도깨비 {SG.get('guard_count')}마리(체력 x{SG.get('guard_hp_mult')}) · 파괴 보상 엽전 +{SG.get('reward_coins')}·옥 +{SG.get('reward_jade')} · 낮 한정 공격")
     print(f"- 무관(공격력 {B['officer']['attack_damage']}·쿨 {B['officer']['attack_cooldown_sec']}초·사거리 {B['officer']['attack_range']}) 1명 기준 작은 귀문 파괴: {float(B['regions'][0]['portal_hp']) * float(SG.get('hp_ratio_to_big', 0.5)) / (B['officer']['attack_damage'] / B['officer']['attack_cooldown_sec']):.1f}초 + 접근 이동")
@@ -1320,16 +1347,16 @@ if __name__ == "__main__":
     for e in evs:
         key = ("W" if float(e["x"]) < 0 else "E", ex_band(e["x"]))
         band_side[key] = band_side.get(key, 0) + 1
-    print("  · 구간별 이벤트 수 (외곽 6500px 단위 4구간): " + " · ".join(f"{s}{bi+1} {band_side.get((s, bi), 0)}" for s in ("W", "E") for bi in range(4)))
+    print("  · 구간별 이벤트 수 (외곽 18,500px 단위 4구간 · 시작 7,200px): " + " · ".join(f"{s}{bi+1} {band_side.get((s, bi), 0)}" for s in ("W", "E") for bi in range(4)))
     # outer POIs gap
     outer_pois = []
     for e in evs:
         outer_pois.append(float(e["x"]))
     for sp in SIGNPOSTS:
-        if abs(float(sp["x"])) >= 6500.0:
+        if abs(float(sp["x"])) >= 7200.0:
             outer_pois.append(float(sp["x"]))
     for sp in STAMINA_SPOTS:
-        if abs(float(sp["x"])) >= 6500.0:
+        if abs(float(sp["x"])) >= 7200.0:
             outer_pois.append(float(sp["x"]))
     for side in (-1, 1):
         ox = sorted(x for x in outer_pois if (x < 0) == (side < 0))
@@ -1385,10 +1412,10 @@ if __name__ == "__main__":
     speeds = [("말", float(B["mounts"]["horse"]["speed"])), ("해태", float(B["mounts"]["haetae"]["speed"])), ("청룡", float(B["mounts"]["cheongryong"]["speed"]))]
     print(f"- 이동·귀환 시간 (낮 {B['cycle']['day_duration_sec']:.0f}초, 밤 {B['cycle']['night_duration_sec']:.0f}초):")
     for nm, spd in speeds:
-        print(f"  · {nm} {spd:.0f}px/s: 첫 외곽 이정표(±8850)까지 {8850 / spd:.1f}초 · 외곽 끝(±32500)까지 {32500 / spd:.1f}초 (낮 {B['cycle']['day_duration_sec']:.0f}초 {'안' if 32500 / spd < B['cycle']['day_duration_sec'] else '초과 — 외곽 이정표 경유 필요'})")
+        print(f"  · {nm} {spd:.0f}px/s: 첫 외곽 이정표(±10948)까지 {10948 / spd:.1f}초 · 외곽 끝(±81250)까지 {81250 / spd:.1f}초 (낮 {B['cycle']['day_duration_sec']:.0f}초 {'안' if 81250 / spd < B['cycle']['day_duration_sec'] else '초과 — 다일 탐험·이정표 경유 필요'})")
     ev_to_sign = max(min(abs(float(e["x"]) - float(sp["x"])) for sp in SIGNPOSTS) for e in evs)
-    closest_sign_first = min(abs(float(sp["x"])) for sp in SIGNPOSTS if abs(float(sp["x"])) >= 6500.0)
-    print(f"  · 외곽 이정표 {len([sp for sp in SIGNPOSTS if abs(float(sp['x'])) >= 6500.0])}곳(총 {len(SIGNPOSTS)}곳) · 첫 외곽 이정표 {closest_sign_first:.0f}px → 걸어서 {closest_sign_first / king_spd:.1f}초(왕복 여유)")
+    closest_sign_first = min(abs(float(sp["x"])) for sp in SIGNPOSTS if abs(float(sp["x"])) >= 7200.0)
+    print(f"  · 외곽 이정표 {len([sp for sp in SIGNPOSTS if abs(float(sp['x'])) >= 7200.0])}곳(총 {len(SIGNPOSTS)}곳 · 7,000px 간격) · 첫 외곽 이정표 {closest_sign_first:.0f}px → 달리기 {closest_sign_first / king_spd:.1f}초(낮 90초 안)")
     print(f"  · 가장 먼 탐험 이벤트도 이정표까지 {ev_to_sign:.0f}px → 걸어서 {ev_to_sign / king_spd:.1f}초, 이정표에서 본진 순간 귀환(쿨다운 {B['movement'].get('signpost_return_cooldown_sec', 15)}초)")
     # culling stats
     def cull_stats(cam_x, half=780.0, margin=140.0):
@@ -1486,12 +1513,12 @@ if __name__ == "__main__":
         sp18 = float(m18["speed"]); st18 = float(m18["max_stamina"]); dr18 = float(m18["sprint_drain_per_sec"])
         print(f"  {m18['label']} | {sp18:.0f} | {sp18 * 1.5:.0f} | {st18:.0f} | {dr18:.0f} | {st18 / dr18:.1f}초 ({sp18 * 1.5 * st18 / dr18:.0f}px) | {sp18 * 0.5:.0f}px/s | {sp18:.0f}px/s")
     print(f"  · 기력 회복: 정지 {STAM['regen_idle_per_sec']}/초 · 걷기 {STAM['regen_walk_per_sec']}/초 · 달리기 {STAM['regen_run_per_sec']}/초 · 회복 지점 {STAM['spot_regen_per_sec']}/초 · 0이면 지침(헥헥 · 걷기만) · {int(STAM['tired_recover_threshold'] * 100)}% 회복 시 해제")
-    routes = [("본진↔작은 귀문", 3160.0), ("본진↔첫 외곽 이정표", 8850.0), ("본진↔서쪽 먼 유적(폐허)", 4150.0), ("본진↔맵 끝", 32500.0)]
+    routes = [("본진↔성벽", 1012.0), ("본진↔작은 귀문", 3476.0), ("본진↔큰 귀문", 7084.0), ("본진↔첫 외곽 이정표", 10948.0), ("본진↔외성1(오른쪽)", 12500.0), ("본진↔해태 제단", 42932.0), ("본진↔청룡 연못", 79540.0), ("본진↔맵 끝", 81250.0)]
     print("동선 | 거리 | 말 걷기/달리기/전력질주 | 해태 달리기/전력질주 | 청룡 달리기/전력질주")
     h = B["mounts"]["horse"]["speed"]; ha = B["mounts"]["haetae"]["speed"]; ch = B["mounts"]["cheongryong"]["speed"]
     for nm18, dist18 in routes:
         print(f"  {nm18} | {dist18:.0f}px | {dist18 / (h * 0.5):.0f}s / {dist18 / h:.1f}s / {dist18 / (h * 1.5):.1f}s | {dist18 / ha:.1f}s / {dist18 / (ha * 1.5):.1f}s | {dist18 / ch:.1f}s / {dist18 / (ch * 1.5):.1f}s")
-    print(f"  · 말 전력질주 지속 {100 / 12.0:.1f}초 = {h * 1.5 * (100 / 12.0):.0f}px → 본진↔작은 귀문(3160px)은 한 번에 전력질주 가능 · 맵 끝(32500px)은 기력 회복 지점(3곳/편도) 경유 필요")
+    print(f"  · 말 전력질주 지속 {100 / 12.0:.1f}초 = {h * 1.5 * (100 / 12.0):.0f}px → 본진↔작은 귀문(3,476px)·큰 귀문(7,084px)은 한 번에 전력질주 가능 · 맵 끝(81,250px)은 다일 탐험 + 이정표 귀환 필요")
 
     # S18-6 나무 분포 · 감속 커버리지 비교
     print("\n[S18-6] 나무 분포 · 감속 커버리지 (Sprint 18: 작은 무리 2곳×3 + 단독/2그루 무리 분산)")
@@ -1511,11 +1538,11 @@ if __name__ == "__main__":
                 merged.append([a, c])
         return sum(c - a for a, c in merged)
     old_core_x = [-1468.0, -1380.0, -1292.0, 2212.0, 2300.0, 2388.0] + [-2645.0, -2185.0, -1955.0, -1725.0, 1265.0, 2875.0, 3105.0, 3335.0, 3565.0, 3795.0, 4485.0, -4159.0]
-    cov_new_core = coverage(all_tree_x, -6500.0, 6500.0)
-    cov_new_outer = coverage(all_tree_x, -32500.0, -6500.0) + coverage(all_tree_x, 6500.0, 32500.0)
+    cov_new_core = coverage(all_tree_x, -7150.0, 7150.0)
+    cov_new_outer = coverage(all_tree_x, -81250.0, -7150.0) + coverage(all_tree_x, 7150.0, 81250.0)
     cov_new_all = cov_new_core + cov_new_outer
     print(f"  · 나무 총 {len(all_tree_x)}그루 = 숲 무리 2곳×{FORESTS[0].get('trees', 3)}({len(grove_x)}) + 분산 {len(DISPERSED_TREES)}(단독 {singles} + 2그루 무리 {pair_second}곳) · 굵은 나무 {thick_n}그루({thick_n / max(1, len(DISPERSED_TREES)) * 100:.0f}%)")
-    print(f"  · 감속 커버리지: 본진 권역(-6500~6500) {cov_new_core:.0f}px = {cov_new_core / 13000.0 * 100:.1f}% (이전 2947px = 22.7%) · 외곽 {cov_new_outer / 52000.0 * 100:.1f}% (이전 0%) · 맵 전체 {cov_new_all:.0f}px = {cov_new_all / 65000.0 * 100:.1f}% (이전 2947px = 4.5%)")
+    print(f"  · 감속 커버리지: 본진 권역(-7150~7150) {cov_new_core:.0f}px = {cov_new_core / 14300.0 * 100:.1f}% · 외곽(2.85배 확장) {cov_new_outer / 148200.0 * 100:.1f}% · 맵 전체 {cov_new_all:.0f}px = {cov_new_all / 162500.0 * 100:.1f}% (Sprint 20: 24.6% / 12.3% / 14.6%)")
     print(f"  · 나무 간 최소 간격 {min(d_sorted[i] - d_sorted[i - 1] for i in range(1, len(d_sorted))):.0f}px (2그루 무리 내부) · 다른 무리/단독 간 ≥100px · POI 간격 ≥110px 유지 · 감속 x{TREE_SLOW} (날도깨비 제외 · 비중첩 · 벌목 즉시 해제)")
     print(f"  · 벌목 후: 터(cleared_lots) 생성 → 풀밭에서 사냥감 출현(24초 주기) 또는 논 건설(3엽전·2.5초) · 벤 나무·터는 자동 재생성 대상 아님")
 
@@ -1557,7 +1584,7 @@ if __name__ == "__main__":
     print("[S19] 보석·탈것 오른쪽 끝 배치 비대칭 · 도달 시간 · 영수 후반 획득")
     ev_jade = [e for e in B["exploration_events"]["events"] if e.get("kind") == "jade_chest"]
     def ev_jades(e):
-        bd = max(0, min(3, int((abs(float(e["x"])) - 6500.0) / 6500.0)))
+        bd = max(0, min(3, int((abs(float(e["x"])) - float(EXP.get("outer_start_abs_x", 7200.0))) / float(EXP.get("band_span", 18500.0)))))
         return int(e.get("jades_base", 0)) + int(e.get("jades_per_band", 0)) * bd
     chest_x = sorted(float(c["x"]) for c in JADE_CHESTS)
     evj_x = sorted(float(e["x"]) for e in ev_jade)
@@ -1695,9 +1722,9 @@ if __name__ == "__main__":
         burst = sprint * (stm / dr)
         one_sprint_burst = (sprint * (stm / dr) + run * (day_sec - stm / dr)) / 2.0 if day_sec > stm / dr else sprint * day_sec / 2.0
         print(f"{m['label']} | {walk:.0f} | {run:.0f} | {sprint:.0f} | {one_walk:,.0f} / {one_run:,.0f} / {one_sprint_burst:,.0f}px | 기력 {stm:.0f} · 질주 {stm/dr:.1f}초 = {burst:,.0f}px")
-    print(f"- 기준 지점: 첫 외곽 이정표 ±8,850 · 해태 제단 19,055 · 청룡 연못 31,900 · 맵 끝 32,500")
-    print(f"- 낮 {day_sec:.0f}초에 첫 외곽 이정표(8,850) 왕복: 말 달리기 {8850*2/260:.1f}초({8850*2/260/day_sec*100:.0f}% 소요) · 해태 {8850*2/310:.1f}초 · 청룡 {8850*2/350:.1f}초 → 남는 시간에 사냥·수집")
-    print(f"- 해태 제단(19,055) 왕복: 말 달리기 {19055*2/260:.1f}초·해태 {19055*2/310:.1f}초·청룡 {19055*2/350:.1f}초 → 낮 {day_sec:.0f}초 초과(전력질주/이정표 귀환 필요) · 기존 낮 120초에는 말 달리기 {19055*2/260:.1f}초로 불가, 청룡 {19055*2/350:.1f}초로 겨우 가능")
+    print(f"- 기준 지점[Sprint 21]: 첫 외곽 이정표 ±10,948 · 외성1 ±12,500 · 해태 제단 42,932 · 청룡 연못 79,540 · 맵 끝 81,250")
+    print(f"- 낮 {day_sec:.0f}초에 첫 외곽 이정표(10,948) 편도: 말 달리기 {10948/260:.1f}초({10948/260/day_sec*100:.0f}% 소요) · 해태 {10948/310:.1f}초 · 청룡 {10948/350:.1f}초 → 이정표로 순간 귀환")
+    print(f"- 해태 제단(42,932) 편도: 말 달리기 {42932/260:.1f}초·해태 {42932/310:.1f}초·청룡 {42932/350:.1f}초 → 낮 {day_sec:.0f}초 초과(다일 탐험 · 이정표 귀환) · 청룡 연못(79,540) 청룡 달리기 {79540/350:.1f}초")
     print(f"- 해질녘 경고 {B['cycle']['dusk_warning_sec']:.0f}초면 말 달리기로 {260*B['cycle']['dusk_warning_sec']:,.0f}px(경고 시점 위치 → 본진/가까운 이정표), 말 걷기로는 {130*B['cycle']['dusk_warning_sec']:,.0f}px")
     print(f"- 밤 성벽 밖 노출: {B['night_exposure'].get('spawn_interval_sec', 6)}초마다 추격 도깨비 1마리 · 첫 출현 {WS['first_spawn_delay_sec']:.1f}초 후")
 
@@ -1735,3 +1762,6 @@ if __name__ == "__main__":
             res = "절대 안 잡힘(걷기>=도깨비)" if vspd <= walk else "따라잡힘"
             print(f"{m['label']} | {VAR[vid]['label']} | {t_sprint:.1f}초 | +{gained:.0f}px | {gap_after:.0f}px | {('%.1f초' % catch) if catch != float('inf') else '안 잡힘'} | {('%.1f초' % catch_slow) if catch_slow != float('inf') else '안 잡힘'} | {res}")
     print("  ※ 기력 0 → 지침 상태는 30% 회복까지 걷기만 가능(걷기 회복 3.0/초 → 30%까지 약 10초) · 질주 중 벌어지는 거리 = (전력질주 − 도깨비) × 질주시간")
+
+# Sprint 21 요약 (맵 확장·영토·수리·부랑자·처치 보상)
+sprint21_report(B)

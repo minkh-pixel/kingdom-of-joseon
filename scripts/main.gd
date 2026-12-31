@@ -322,6 +322,7 @@ var volume_step := 2
 var wave_spawn_queue := 0
 var wave_spawn_timer := 0.0
 var camp_respawn_timer := 0.0
+var camp_spawn_toggle := 0
 var wildlife_respawn_timer := 0.0
 var campfire_wildlife_cfg: Dictionary = {}
 var cycle_index_campfire := 0
@@ -620,6 +621,9 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	drop_hold_timer = 0.0
 	hit_flash_timer = 0.0
 	shake_timer = 0.0
+	# Sprint 21: 부랑자 리젠 — 하루 시작 직후 첫 보충 후 일정 간격으로 계속
+	camp_respawn_timer = float(balance.get_value("vagrant_respawn", "first_delay_sec", 1.5))
+	camp_spawn_toggle = 0
 
 	# Sprint 14: 분산 배치 — data/balance.json layout 기준 (최소 간격 70px, 좌우 구역 역할 분산)
 	var layout: Dictionary = balance.data.get("layout", {})
@@ -631,6 +635,20 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	for wc in wall_cfg:
 		var wside := int(wc.get("side", -1 if float(wc.get("x", 0.0)) < 0.0 else 1))
 		walls.append({"id": str(wc.get("id", "wall_L" if wside < 0 else "wall_R")), "x": float(wc.get("x", 0.0)), "tier": 0, "hp": 0.0, "max_hp": 0.0, "coins": 0, "side": wside, "collapsed": false, "emergency_work": 0.0})
+	# Sprint 21: 귀문 너머 외성 확장 슬롯 — 귀문을 봉인하면 바깥에 새 성벽을 세워 영토를 넓힌다 (3단계씩)
+	var terr_cfg: Dictionary = balance.data.get("territory", {}) if balance.data.get("territory", {}) is Dictionary else {}
+	for ow in (terr_cfg.get("outer_walls", []) as Array):
+		if not (ow is Dictionary):
+			continue
+		var oside := int(ow.get("side", -1 if float(ow.get("x", 0.0)) < 0.0 else 1))
+		walls.append({
+			"id": str(ow.get("id", "wall_out")), "x": float(ow.get("x", 0.0)), "tier": 0, "hp": 0.0, "max_hp": 0.0, "coins": 0,
+			"side": oside, "collapsed": false, "emergency_work": 0.0,
+			"outer": true, "stage": int(ow.get("stage", 1)),
+			"requires_portal": bool(ow.get("requires_portal", true)),
+			"requires_wall": str(ow.get("requires_wall", "")),
+			"label": str(ow.get("label", "외성 터")),
+		})
 	# Watchtowers (망루: 3 / Lv.2 4) — Sprint 14: 들판 망루 2곳 추가 (tower_W / tower_E)
 	towers = []
 	var tower_cfg: Array = layout.get("tower_sites", [
@@ -1136,7 +1154,11 @@ func _complete_construction(site: Dictionary) -> void:
 		site["max_hp"] = float(hp_arr[clampi(nt, 0, hp_arr.size() - 1)])
 		site["hp"] = float(site["max_hp"])
 		site["collapsed"] = false
-		add_banner("%s 완성! (HP %.0f)" % ["목책" if nt == 1 else "석벽 Lv.%d" % nt, float(site["max_hp"])], 2.2)
+		if bool(site.get("outer", false)):
+			var tb_out := get_territory_bounds()
+			add_banner("%s %s 완성! 영토가 넓어졌습니다 (%d ~ %d · HP %.0f)" % [str(site.get("label", "외성")), "목책" if nt == 1 else "석벽 Lv.%d" % nt, int(tb_out.x), int(tb_out.y), float(site["max_hp"])], 3.2)
+		else:
+			add_banner("%s 완성! (HP %.0f)" % ["목책" if nt == 1 else "석벽 Lv.%d" % nt, float(site["max_hp"])], 2.2)
 		_autosave("build_wall_%s_t%d" % [str(site.get("id", "wall")), nt])
 	elif key.begins_with("tower_tier_"):
 		var nt2 := int(site.get("build_target", int(site.get("tier", 0)) + 1))
@@ -1182,7 +1204,7 @@ func _spawn_single_coin(x: float, vx: float = 0.0, kind: String = "burst", h: fl
 	dropped_coins.append({
 		"x": clampf(x, world_min_x + 20.0, world_max_x - 20.0), "age": 0.0, "claimed": false,
 		"vx": vx, "h": h, "bait": kind == "bait", "from_hit": kind == "hit",
-		"cid": coin_seq, "kind": kind,
+		"cid": coin_seq, "kind": kind, "no_sniff": kind == "reward",
 	})
 	return coin_seq
 
@@ -1357,16 +1379,17 @@ func _unit_coin_cap(job: int) -> int:
 	return 0
 
 
-func _give_unit_coins(u: Dictionary, n: int, x: float) -> void:
+func _give_unit_coins(u: Dictionary, n: int, x: float, spill_kind: String = "burst") -> int:
 	# 수입 엽전은 자동 입금되지 않는다 — 주민이 들고 다니다가 세자 앞에서 뱉는다
 	if n <= 0:
-		return
+		return 0
 	var cap := _unit_coin_cap(int(u["job"]))
 	var cur := int(u.get("carry_coins", 0))
 	var fit := maxi(0, mini(n, cap - cur))
 	u["carry_coins"] = cur + fit
 	if n - fit > 0:
-		_spawn_coin_burst(n - fit, x, 46.0, "burst")
+		_spawn_coin_burst(n - fit, x, 46.0, spill_kind)
+	return fit
 
 
 func _update_carried_delivery(u: Dictionary, delta: float) -> bool:
@@ -3042,19 +3065,8 @@ func step_simulation(delta: float) -> void:
 	_update_cleared_lots(delta)
 	update_weather_water(delta)
 
-	# 9. Camp vagrant respawn (사냥터 캠프가 건물로 막히면 모집원이 줄어듦)
-	if phase == Phase.DAY or phase == Phase.DUSK_WARNING:
-		camp_respawn_timer -= delta
-		if camp_respawn_timer <= 0.0:
-			camp_respawn_timer = 22.0
-			if count_units(Job.VAGRANT) < 4:
-				var open_camps: Array = []
-				for ci in range(camps.size()):
-					if not is_camp_displaced(ci):
-						open_camps.append(camps[ci])
-				if not open_camps.is_empty():
-					var camp: Dictionary = open_camps[day % open_camps.size()]
-					_spawn_unit(Job.VAGRANT, float(camp["x"]))
+	# 9. Sprint 21: 부랑자 리젠 — 낮/해질녘 동안 꾸준히 보충 (캠프 상한·캠프별 상한·전체 상한)
+	_update_vagrant_respawn(delta)
 
 
 func get_dokkaebi_speed() -> float:
@@ -3690,9 +3702,7 @@ func is_camp_displaced(idx: int) -> bool:
 	for op in outposts:
 		if (op.get("built", false) or op.get("site_ready", false)) and absf(float(op["x"]) - cx) <= rad:
 			return true
-	for fp in farm_plots:
-		if fp.get("built", false) and absf(float(fp["x"]) - cx) <= rad:
-			return true
+	# Sprint 21: 논밭은 캠프를 밀어내지 않는다 (서쪽 논 1칸만 지어도 서쪽 캠프가 사라지던 문제 수정)
 	for fc in fire_carts:
 		if int(fc["tier"]) > 0 and absf(float(fc["x"]) - cx) <= rad:
 			return true
@@ -3701,6 +3711,46 @@ func is_camp_displaced(idx: int) -> bool:
 		if str(f.get("near_kind", "")) == "camp" and bool(f.get("gone", false)) and absf(float(f.get("near_x", 0.0)) - cx) <= 320.0:
 			return true
 	return false
+
+
+func _update_vagrant_respawn(delta: float) -> void:
+	# Sprint 21: 부랑자 리젠 규칙 (data/balance.json vagrant_respawn)
+	#  - 낮·해질녘에만 진행, interval_sec(10초)마다 1명씩 보충
+	#  - 전체 상한 cap_total(8명) · 캠프별 상한 cap_per_camp(4명, camp_radius 420px)
+	#  - 열린 캠프를 번갈아 스폰, 캠프가 모두 막히면 fallback_interval_sec(20초)마다 떠돌이 방랑자가 본진 근처에 온다
+	if phase != Phase.DAY and phase != Phase.DUSK_WARNING:
+		return
+	var vcfg: Dictionary = balance.data.get("vagrant_respawn", {}) if balance.data.get("vagrant_respawn", {}) is Dictionary else {}
+	camp_respawn_timer -= delta
+	if camp_respawn_timer > 0.0:
+		return
+	if count_units(Job.VAGRANT) >= int(vcfg.get("cap_total", 8)):
+		camp_respawn_timer = 0.5
+		return
+	var open_camps: Array = []
+	for ci in range(camps.size()):
+		if is_camp_displaced(ci):
+			continue
+		var cx := float(camps[ci]["x"])
+		var near := 0
+		for u in units:
+			if int(u["job"]) == Job.VAGRANT and absf(float(u["x"]) - cx) <= float(vcfg.get("camp_radius", 420.0)):
+				near += 1
+		if near < int(vcfg.get("cap_per_camp", 4)):
+			open_camps.append(ci)
+	if not open_camps.is_empty():
+		var ci2 := int(open_camps[camp_spawn_toggle % open_camps.size()])
+		camp_spawn_toggle += 1
+		var off := float((camp_spawn_toggle % 3) - 1) * 34.0
+		_spawn_unit(Job.VAGRANT, clampf(float(camps[ci2]["x"]) + off, world_min_x + 120.0, world_max_x - 120.0))
+		camp_respawn_timer = float(vcfg.get("interval_sec", 10.0))
+		return
+	# 캠프가 모두 막혔을 때 — 떠돌이 방랑자 (리젠이 0이 되지 않게)
+	camp_respawn_timer = float(vcfg.get("fallback_interval_sec", 20.0))
+	var foff := float((camp_spawn_toggle % 2) * 2 - 1) * float(vcfg.get("fallback_offset", 120.0))
+	camp_spawn_toggle += 1
+	_spawn_unit(Job.VAGRANT, clampf(float(vcfg.get("fallback_x", float(town_center.get("x", 0.0)))) + foff, world_min_x + 120.0, world_max_x - 120.0))
+	add_banner("떠돌이 방랑자가 마을에 찾아왔습니다 — 엽전 1닢으로 데려갈 수 있습니다", 2.4)
 
 
 # ---------------- Sprint 14 seq 80: 숲(완충·벌목) · 기력 지점 · 밤 노출 · 후퇴선 ----------------
@@ -5056,7 +5106,8 @@ func get_nearby_guide_text() -> String:
 		if absf(king_x - float(camps[ci]["x"])) <= 70.0:
 			if is_camp_displaced(ci):
 				return "방랑자 캠프 자리 — 건물이 들어서 모집이 중단되었습니다"
-			return "방랑자 캠프 — 22초마다 방랑자 1명 합류(최대 4명) · 이 자리에 건물을 세우면 모집원이 줄어듭니다"
+			var vrc: Dictionary = balance.data.get("vagrant_respawn", {}) if balance.data.get("vagrant_respawn", {}) is Dictionary else {}
+			return "방랑자 캠프 — %.0f초마다 방랑자 1명 합류(전체 최대 %d명 · 캠프마다 %d명) · 이 자리에 건물을 세우면 그 캠프는 모집 중단" % [float(vrc.get("interval_sec", 10.0)), int(vrc.get("cap_total", 8)), int(vrc.get("cap_per_camp", 4))]
 	if absf(king_x - mount_stable_x) <= 90.0:
 		var names: Array = []
 		for mid in _get_unlocked_mount_ids():
@@ -5104,6 +5155,7 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_Z: action = "jades"
 		KEY_X: action = "break_gate"
 		KEY_V: action = "tier_up"
+		KEY_Y: action = "territory"
 	if action == "":
 		return false
 	return apply_debug_action(action)
@@ -5224,6 +5276,21 @@ func apply_debug_action(action: String) -> bool:
 		"tier_up":
 			town_center["tier"] = mini(int(town_center.get("max_tier", 3)), int(town_center.get("tier", 1)) + 1)
 			add_banner("디버그: 본진 %d단계" % int(town_center["tier"]), 1.5)
+			return true
+		"territory":
+			# Sprint 21: 영토 확장 데모 — 양쪽 큰 귀문 봉인 + 오른쪽 외성 1단계(wall_R2) 건설 + 경계 부근으로 이동
+			for pp in portals:
+				pp["destroyed"] = true
+			var hp_arr_t: Array = balance.get_value("walls", "hp_by_tier", [0, 30, 70, 140])
+			for w in walls:
+				if bool(w.get("outer", false)) and int(w.get("side", 1)) == 1 and int(w.get("stage", 1)) == 1:
+					w["tier"] = 1
+					w["max_hp"] = float(hp_arr_t[1])
+					w["hp"] = float(hp_arr_t[1])
+					king_x = float(w["x"]) - 880.0
+					break
+			var tb_d := get_territory_bounds()
+			add_banner("디버그: 영토 확장 데모 — 오른쪽 외성 1단계 건설 · 영토 %d ~ %d" % [int(tb_d.x), int(tb_d.y)], 2.5)
 			return true
 		"wall":
 			if not walls.is_empty():
@@ -5923,6 +5990,10 @@ func _resolve_coin_interaction(idx: int) -> void:
 	# Upgrade wall — 결제 후 목수가 건축 (즉시 완성 아님)
 	for w in walls:
 		if absf(float(w["x"]) - cx) <= 55.0:
+			var w_is_outer := bool(w.get("outer", false))
+			if w_is_outer and not is_outer_wall_unlocked(w):
+				_reject_coin_banner("%s — %s" % [str(w.get("label", "외성 터")), get_outer_wall_lock_reason(w)], 2.6)
+				return
 			var tier := int(w["tier"])
 			if tier >= 3:
 				continue
@@ -5935,7 +6006,7 @@ func _resolve_coin_interaction(idx: int) -> void:
 				else:
 					_reject_coin_banner("석벽 Lv.%d는 본진 %d단계가 필요합니다" % [tier + 1, int(balance.get_value("town_center", "unlock_town_tier_for_wall_tier_3", 2))])
 				return
-			var next_cost := _get_wall_upgrade_cost(tier + 1)
+			var next_cost := _get_wall_upgrade_cost(tier + 1, w_is_outer)
 			coin["claimed"] = true
 			_on_coin_paid(cx)
 			w["coins"] = int(w["coins"]) + 1
@@ -6410,11 +6481,13 @@ func get_dice_expected_value() -> float:
 	return weighted_sum / total_w
 
 
-func _get_wall_upgrade_cost(target_tier: int) -> int:
+func _get_wall_upgrade_cost(target_tier: int, outer: bool = false) -> int:
+	# Sprint 21: 외성(영토 확장)은 별도 비용표(costs.outer_wall_tier_*)를 쓴다 — 해금 게이트(can_upgrade_wall_to)는 그대로
+	var prefix := "outer_wall" if outer else "wall"
 	match target_tier:
-		1: return int(balance.get_value("costs", "wall_tier_1", 1))
-		2: return int(balance.get_value("costs", "wall_tier_2", 3))
-		3: return int(balance.get_value("costs", "wall_tier_3", 8))
+		1: return int(balance.get_value("costs", prefix + "_tier_1", 1))
+		2: return int(balance.get_value("costs", prefix + "_tier_2", 3))
+		3: return int(balance.get_value("costs", prefix + "_tier_3", 8))
 	return 999
 
 
@@ -6722,11 +6795,76 @@ func _find_damaged_wall() -> int:
 	return best
 
 
-func _wall_x_for_side(side: float) -> float:
+func _inner_wall_x_for_side(side: float) -> float:
+	# 안쪽(기본) 성벽 — 활잡이 기본 방어선
 	for w in walls:
-		if signf(float(w["x"])) == signf(side):
+		if not bool(w.get("outer", false)) and signf(float(w["x"])) == signf(side):
 			return float(w["x"])
-	return side * 620.0
+	return side * 1012.0
+
+
+func _wall_x_for_side(side: float) -> float:
+	# Sprint 21: 영토 경계 = 그 방향에서 가장 바깥에 세워진 성벽 (외성 확장 시 영토가 넓어진다)
+	var tb := get_territory_bounds()
+	return tb.x if side < 0.0 else tb.y
+
+
+func get_territory_bounds() -> Vector2:
+	# 영토 = 안쪽 성벽 사이에서 시작해, 세워진(tier>0) 외성까지 확장된 구간
+	var lo := _inner_wall_x_for_side(-1.0)
+	var hi := _inner_wall_x_for_side(1.0)
+	for w in walls:
+		if int(w.get("tier", 0)) <= 0:
+			continue
+		var wx := float(w["x"])
+		if wx < lo:
+			lo = wx
+		elif wx > hi:
+			hi = wx
+	return Vector2(minf(lo, hi), maxf(lo, hi))
+
+
+func is_in_territory(x: float) -> bool:
+	var tb := get_territory_bounds()
+	return x >= tb.x and x <= tb.y
+
+
+func get_wall_by_id(wid: String) -> Dictionary:
+	for w in walls:
+		if str(w.get("id", "")) == wid:
+			return w
+	return {}
+
+
+func is_outer_wall_unlocked(w: Dictionary) -> bool:
+	# 외성 해금 게이트: ① 그 방향 큰 귀문 봉인 ② (2단계부터) 앞 단계 외성 건설
+	if not bool(w.get("outer", false)):
+		return true
+	if bool(w.get("requires_portal", true)):
+		var side := int(w.get("side", 1))
+		var idx := 0 if side < 0 else 1
+		if not (idx < portals.size() and bool(portals[idx].get("destroyed", false))):
+			return false
+	var prev_id := str(w.get("requires_wall", ""))
+	if prev_id != "":
+		var prev := get_wall_by_id(prev_id)
+		if prev.is_empty() or int(prev.get("tier", 0)) <= 0:
+			return false
+	return true
+
+
+func get_outer_wall_lock_reason(w: Dictionary) -> String:
+	var side_txt := "왼쪽" if int(w.get("side", 1)) < 0 else "오른쪽"
+	if bool(w.get("requires_portal", true)):
+		var idx := 0 if int(w.get("side", 1)) < 0 else 1
+		if not (idx < portals.size() and bool(portals[idx].get("destroyed", false))):
+			return "%s 큰 귀문을 먼저 봉인하세요" % side_txt
+	var prev_id := str(w.get("requires_wall", ""))
+	if prev_id != "":
+		var prev := get_wall_by_id(prev_id)
+		if prev.is_empty() or int(prev.get("tier", 0)) <= 0:
+			return "%s 외성 %d단계를 먼저 세우세요" % [side_txt, int(prev.get("stage", 1))]
+	return ""
 
 
 func _update_towers(delta: float) -> void:
@@ -6971,7 +7109,7 @@ func _update_units(delta: float) -> void:
 					if float(u["attack_timer"]) <= 0.0:
 						u["attack_timer"] = archer_cd * get_unit_cooldown_mult()
 						play_sfx("bow")
-						if _apply_dokkaebi_damage(enemy_idx, archer_dmg * get_unit_damage_mult(), "archer"):
+						if _apply_dokkaebi_damage(enemy_idx, archer_dmg * get_unit_damage_mult(), "archer", i):
 							_spawn_particles("hit", ux, 4)
 				elif is_archer_hunting_allowed():
 					var w_idx := _find_closest_wildlife(ux, get_archer_hunt_search_range(ux))
@@ -6998,7 +7136,7 @@ func _update_units(delta: float) -> void:
 				else:
 					var dside := -1.0 if i % 2 == 0 else 1.0
 					# Sprint 14: 활잡이가 1명뿐이면(초반) 본진 중앙에서 양쪽을 모두 수비
-					var def_x := 0.0 if count_units(Job.ARCHER) <= 1 else _wall_x_for_side(dside) - dside * 70.0
+					var def_x := 0.0 if count_units(Job.ARCHER) <= 1 else _inner_wall_x_for_side(dside) - dside * 70.0
 					u["x"] = move_toward(ux, def_x, speed * delta)
 			Job.BUILDER:
 				# Sprint 18 목수 우선순위 — ① 무너진 성벽 긴급 복구 → ② 건축 사이트(여러 목수 가속, 밤 중단) → ③ 벌목 → ④ 성벽 수리
@@ -7163,15 +7301,18 @@ func _update_units(delta: float) -> void:
 
 
 func _find_weakest_wall_idx() -> int:
-	var best_idx := 0
+	# Sprint 21: 세워진(tier>0) 성벽 중 가장 약한 곳 — 미건설 외성 슬롯은 후보에서 제외
+	var best_idx := -1
 	var best_score := INF
 	for i in range(walls.size()):
 		var w: Dictionary = walls[i]
+		if int(w["tier"]) <= 0:
+			continue
 		var score := float(int(w["tier"])) * 100.0 + float(w["hp"])
 		if score < best_score:
 			best_score = score
 			best_idx = i
-	return best_idx
+	return best_idx if best_idx != -1 else 0
 
 
 func trigger_general_impulse(chase_dir: float = 1.0) -> void:
@@ -7236,7 +7377,7 @@ func _update_general(delta: float) -> void:
 	if target_e != -1 and float(general["attack_timer"]) <= 0.0:
 		general["attack_timer"] = atk_cd * get_unit_cooldown_mult()
 		play_sfx("bow")
-		_apply_dokkaebi_damage(target_e, dmg * get_unit_damage_mult(), "archer")
+		_apply_dokkaebi_damage(target_e, dmg * get_unit_damage_mult(), "archer", -1)
 
 
 func _find_closest_dokkaebi(x_pos: float, max_dist: float, include_flying: bool = false) -> int:
@@ -7275,7 +7416,7 @@ func _variant_damage_mult(variant_id: String, source: String) -> float:
 	return 1.0
 
 
-func _apply_dokkaebi_damage(idx: int, dmg: float, source: String = "unit") -> bool:
+func _apply_dokkaebi_damage(idx: int, dmg: float, source: String = "unit", attacker_idx: int = -1) -> bool:
 	if idx < 0 or idx >= dokkaebis.size():
 		return false
 	var e: Dictionary = dokkaebis[idx]
@@ -7292,19 +7433,54 @@ func _apply_dokkaebi_damage(idx: int, dmg: float, source: String = "unit") -> bo
 			dropped_jades.append({"x": float(e["x"]), "age": 0.0, "claimed": false, "from_thief": true})
 			add_banner("도깨비가 빼앗아 간 옥을 떨어뜨렸습니다! 가까이 가면 되찾습니다", 2.2)
 		var stolen_back := int(e.get("stolen_coins", 0))
+		var kill_x := float(e["x"])
 		dokkaebis.remove_at(idx)
 		night_dokkaebi_defeated += 1
 		total_dokkaebi_defeated += 1
-		# Sprint 18: 처치 보상과 훔쳐간 엽전은 바닥에 물리 엽전으로 떨어뜨려 되찾는다
-		_spawn_coin_burst(1 + stolen_back, float(e["x"]), 60.0, "burst")
-		night_coins_earned += 1 + stolen_back
+		# Sprint 21: 처치 보상(1 + 훔쳐간 엽전)은 바닥이 아니라 '처치한 활잡이'에게 귀속 — 왕이 다가가면 뱉는다
+		var reward := int(balance.get_value("dokkaebi", "kill_coin_reward", 1)) + stolen_back
+		var attr := _attribute_dokkaebi_kill_reward(reward, kill_x, source, attacker_idx)
+		night_coins_earned += reward
 		if stolen_back > 0:
-			add_banner("도깨비가 훔쳐간 엽전 %d닢을 떨어뜨렸습니다 — 주워 담으세요!" % stolen_back, 2.2)
+			if str(attr.get("mode", "")) == "archer":
+				add_banner("도깨비가 훔쳐간 엽전 %d닢 — 활잡이가 되찾아 들고 있습니다 (왕이 다가가면 뱉음)" % stolen_back, 2.2)
+			else:
+				add_banner("도깨비가 훔쳐간 엽전 %d닢 — 처치 지점에 떨어졌습니다 (도깨비는 줍지 않음)" % stolen_back, 2.2)
 		var amb_id := str(e.get("ambush_id", ""))
 		if amb_id != "":
 			_on_ambush_dokkaebi_killed(amb_id)
 		return true
 	return false
+
+
+func _attribute_dokkaebi_kill_reward(amount: int, kill_x: float, source: String, attacker_idx: int) -> Dictionary:
+	# Sprint 21: 도깨비 처치 보상 귀속 규칙
+	# ① 활잡이 최종 타격 → 그 활잡이에게 귀속 (사냥 보상과 같은 _give_unit_coins · 상한 11 · 초과분은 그 위치에 burst)
+	# ② 화차·망루·전초·궁장·영수 등 비활잡이 처치 → 반경 520px 내 가장 가까운 활잡이에게 귀속
+	# ③ 귀속할 활잡이가 없으면 처치 지점에 '귀속 엽전'(kind=reward · 도깨비 no_sniff)으로 떨어뜨려 왕이 주워 담는다
+	if amount <= 0:
+		return {"mode": "none", "unit_idx": -1}
+	var target_idx := -1
+	if source == "archer" and attacker_idx >= 0 and attacker_idx < units.size():
+		var au: Dictionary = units[attacker_idx]
+		if int(au["job"]) == Job.ARCHER:
+			target_idx = attacker_idx
+	if target_idx == -1:
+		var rad := float(balance.get_value("dokkaebi", "reward_attribution_radius", 520.0))
+		var best_d := rad
+		for ui in range(units.size()):
+			if int(units[ui]["job"]) != Job.ARCHER:
+				continue
+			var d := absf(float(units[ui]["x"]) - kill_x)
+			if d <= best_d:
+				best_d = d
+				target_idx = ui
+	if target_idx != -1:
+		var u: Dictionary = units[target_idx]
+		_give_unit_coins(u, amount, float(u["x"]), "reward")
+		return {"mode": "archer", "unit_idx": target_idx}
+	_spawn_coin_burst(amount, kill_x, 60.0, "reward")
+	return {"mode": "ground", "unit_idx": -1}
 
 
 func _on_wall_collapsed(idx: int) -> void:
@@ -7632,7 +7808,7 @@ func _update_dokkaebis(delta: float) -> void:
 			var best_cd := loot_r
 			for ci2 in range(dropped_coins.size()):
 				var cc: Dictionary = dropped_coins[ci2]
-				if cc.get("claimed", false):
+				if cc.get("claimed", false) or bool(cc.get("no_sniff", false)):
 					continue
 				var dd2 := absf(float(cc["x"]) - float(e["x"]))
 				if dd2 <= best_cd:
@@ -7900,6 +8076,7 @@ func _enter_day() -> void:
 	if day == get_big_gate_activation_day():
 		add_banner("오늘 밤부터 큰 귀문이 활성화됩니다 — 오늘이 작은 귀문을 부술 마지막 날입니다. %s" % get_gate_mission_text(), 4.5)
 	campfire_wildlife_timer = 0.5
+	camp_respawn_timer = float(balance.get_value("vagrant_respawn", "first_delay_sec", 1.5))
 	squad_target_small_side = 0
 	squad_order_active = false
 	if not is_headless_test:
@@ -7910,7 +8087,7 @@ func _enter_day() -> void:
 
 func _serialize_state() -> Dictionary:
 	return {
-		"version": 9,
+		"version": 10,
 		"small_gates": small_gates,
 		"exploration_events": exploration_events,
 		"cleared_lots": cleared_lots,
@@ -8084,22 +8261,30 @@ func load_game() -> bool:
 		sfx_muted = bool(d.get("sfx_muted", false))
 	if d.has("volume_step"):
 		volume_step = int(d.get("volume_step", 2))
-	if d.get("walls", []) is Array and (d["walls"] as Array).size() == walls.size():
-		for i in range(walls.size()):
-			var w: Dictionary = d["walls"][i]
-			walls[i]["tier"] = int(w.get("tier", 0))
-			walls[i]["hp"] = float(w.get("hp", 0.0))
-			walls[i]["max_hp"] = float(w.get("max_hp", 0.0))
-			walls[i]["coins"] = int(w.get("coins", 0))
-			walls[i]["collapsed"] = bool(w.get("collapsed", false))
-			walls[i]["emergency_work"] = float(w.get("emergency_work", 0.0))
-			walls[i]["constructing"] = bool(w.get("constructing", false))
-			walls[i]["build_work"] = float(w.get("build_work", 0.0))
-			walls[i]["build_sec"] = float(w.get("build_sec", 0.0))
-			walls[i]["build_key"] = str(w.get("build_key", ""))
-			walls[i]["build_target"] = int(w.get("build_target", 0))
-			if bool(walls[i]["collapsed"]):
-				emergency_wall_idx = i
+	# Sprint 21: 성벽은 id로 매칭 — 외성 슬롯이 늘어나도 구버전(2개) 세이브 호환
+	if d.get("walls", []) is Array:
+		for wl_s in (d.get("walls", []) as Array):
+			if not (wl_s is Dictionary):
+				continue
+			var w: Dictionary = wl_s
+			var wid_l := str(w.get("id", ""))
+			for i in range(walls.size()):
+				if str(walls[i].get("id", "")) != wid_l:
+					continue
+				walls[i]["tier"] = int(w.get("tier", 0))
+				walls[i]["hp"] = float(w.get("hp", 0.0))
+				walls[i]["max_hp"] = float(w.get("max_hp", 0.0))
+				walls[i]["coins"] = int(w.get("coins", 0))
+				walls[i]["collapsed"] = bool(w.get("collapsed", false))
+				walls[i]["emergency_work"] = float(w.get("emergency_work", 0.0))
+				walls[i]["constructing"] = bool(w.get("constructing", false))
+				walls[i]["build_work"] = float(w.get("build_work", 0.0))
+				walls[i]["build_sec"] = float(w.get("build_sec", 0.0))
+				walls[i]["build_key"] = str(w.get("build_key", ""))
+				walls[i]["build_target"] = int(w.get("build_target", 0))
+				if bool(walls[i]["collapsed"]):
+					emergency_wall_idx = i
+				break
 	# Sprint 14: towers — 4개(들판 망루 포함)로 늘어남. 구버전(2개)은 id로 매칭해 호환
 	if d.get("towers", []) is Array:
 		var t_arr: Array = d["towers"]
@@ -8501,10 +8686,11 @@ func get_hud_summary_text() -> String:
 		eve_badge = "  |  ☾ 붉은 달 징조"
 	if is_king_exposed_at_night():
 		eve_badge += "  |  ⚠ 성벽 밖 노출"
+	var terr_badge := "  |  영토 안" if is_in_territory(king_x) else "  |  영토 밖"
 	if not debug_mode:
 		# 유저 모드: 세계관 안의 요약만 (타이머·위협 배수·좌표·디버그 없음)
-		return "%s · %d일차 · %s · %s  |  엽전 %d/%d · 옥 %d%s" % [
-			region_name, day, get_season_name(), p_str, king_coins, pouch_capacity, king_jades, eve_badge
+		return "%s · %d일차 · %s · %s%s  |  엽전 %d/%d · 옥 %d%s" % [
+			region_name, day, get_season_name(), p_str, terr_badge, king_coins, pouch_capacity, king_jades, eve_badge
 		]
 	return "%s · %d일차 · %s · %s (%.0f초)  |  엽전(체력): %d/%d · 옥: %d  |  어보: %s  |  부적: %s  |  위협 x%.2f%s" % [
 		region_name, day, get_season_name(), p_str, maxf(0.0, phase_timer), king_coins, king_max_coins, king_jades, seal_str, tal_str, get_wave_scale_multiplier(), eve_badge
@@ -8571,11 +8757,16 @@ func _get_debug_status_text() -> String:
 	var fc_tiers: Array = []
 	for fc in fire_carts:
 		fc_tiers.append(str(int(fc["tier"])))
-	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · E 성벽 · B 전투 · Q/H/J/2/3 먼 구역" % [
+	var terr_b := get_territory_bounds()
+	var outer_txt: Array = []
+	for w in walls:
+		if bool(w.get("outer", false)):
+			outer_txt.append("%s:%s" % [str(w.get("id", "")).replace("wall_", ""), "Lv%d" % int(w["tier"]) if int(w["tier"]) > 0 else "\u2014"])
+	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · Q/H/J/2/3 먼 구역" % [
 		king_x, get_sector_name_at(king_x), rng.x, rng.y,
-		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(),
+		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(), terr_b.x, terr_b.y,
 		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),
-		wl, float(walls[0]["max_hp"]) if walls.size() >= 2 else 0.0, wlt, wr, float(walls[1]["max_hp"]) if walls.size() >= 2 else 0.0, wrt,
+		wl, float(walls[0]["max_hp"]) if walls.size() >= 2 else 0.0, wlt, wr, float(walls[1]["max_hp"]) if walls.size() >= 2 else 0.0, wrt, ",".join(PackedStringArray(outer_txt)),
 		king_coins, king_max_coins, king_jades, vault_jades, "해금" if has_quarry_tech else "미해금",
 		get_town_tier(), ",".join(PackedStringArray(tower_tiers)), ",".join(PackedStringArray(fc_tiers)),
 		_ready_outposts_count(), outposts.size(),
@@ -9346,6 +9537,8 @@ func _draw() -> void:
 	_draw_midground_layer(cam_x, mtn_near, season_idx, winter)
 	# 지면 질감·타일 변주 (풀·꽃·돌·흙·오솔길)
 	_draw_ground_details(view_l, view_w, cam_x, grass_col, soil_col, deep_col, season_idx, winter)
+	# Sprint 21: 영토 안/밖 바닥 배경 구분 (안 = 따뜻한 흙빛 + 디딤돌 · 밖 = 어두운 들판 · 경계 표지)
+	_draw_territory(view_l, view_w)
 	# 나뭇잎 사이 빛줄기 (god rays)
 	if bool(balance.get_value("background", "god_rays", true)) and (phase == Phase.DAY or phase == Phase.DAWN_SUMMARY or phase == Phase.DUSK_WARNING) and rain_intensity < 0.4:
 		_draw_god_rays(view_l, view_w, cam_x)
@@ -9444,27 +9637,41 @@ func _draw() -> void:
 		if not built:
 			_draw_cost_pips(fx, ground_y - 56.0, int(fp["coins"]), int(balance.get_value("costs", "farm_plot", 3)))
 
-	# 3g. Walls (흙더미 -> 목책 -> 석벽 Lv.2/3) + torches
+	# 3g. Walls (흙더미 -> 목책 -> 석벽 Lv.2/3) + torches · Sprint 21: 귀문 너머 외성 확장 슬롯
 	for w in walls:
 		var wx := float(w["x"])
+		if not _is_in_draw_view(wx, 260.0):
+			continue
 		var tier := int(w["tier"])
+		var w_outer := bool(w.get("outer", false))
 		var torch_y := ground_y - 56.0
+		if w_outer and tier == 0 and not is_outer_wall_unlocked(w):
+			# 잠긴 외성 터 — 돌 표지 + 해금 조건
+			draw_rect(Rect2(wx - 26.0, ground_y - 8.0, 52.0, 8.0), Color(0.30, 0.28, 0.26))
+			draw_rect(Rect2(wx - 12.0, ground_y - 26.0, 24.0, 18.0), Color(0.44, 0.42, 0.40))
+			draw_rect(Rect2(wx - 12.0, ground_y - 26.0, 24.0, 3.0), Color(0.54, 0.52, 0.50))
+			_draw_nameplate(wx, ground_y - 34.0, "%s (잠김)" % str(w.get("label", "외성 터")), Color(0.72, 0.68, 0.62))
+			_draw_nameplate(wx, ground_y - 52.0, get_outer_wall_lock_reason(w), Color(0.86, 0.62, 0.52))
+			continue
 		if tier == 0:
+			var t1_cost := _get_wall_upgrade_cost(1, w_outer)
 			draw_colored_polygon(PackedVector2Array([
 				Vector2(wx - 22.0, ground_y),
 				Vector2(wx, ground_y - 20.0),
 				Vector2(wx + 22.0, ground_y),
 			]), Color(0.48, 0.38, 0.26))
-			_draw_nameplate(wx, ground_y - 26.0, "흙더미(%d)" % int(balance.get_value("costs", "wall_tier_1", 1)), Color(0.92, 0.85, 0.70))
-			_draw_cost_pips(wx, ground_y - 56.0, int(w["coins"]), _get_wall_upgrade_cost(1))
+			_draw_nameplate(wx, ground_y - 26.0, ("%s(%d)" % [str(w.get("label", "외성 터")), t1_cost]) if w_outer else "흙더미(%d)" % t1_cost, Color(0.92, 0.85, 0.70))
+			if w_outer:
+				_draw_nameplate(wx, ground_y - 42.0, "영토 확장 · 귀문 봉인됨", Color(0.98, 0.86, 0.46))
+			_draw_cost_pips(wx, ground_y - 60.0 if w_outer else ground_y - 56.0, int(w["coins"]), t1_cost)
 			continue
 		if tier == 1:
 			for px in [-12, -4, 4, 12]:
 				draw_rect(Rect2(wx + float(px) - 3.0, ground_y - 52.0, 6.0, 52.0), Color(0.58, 0.40, 0.20))
 			draw_rect(Rect2(wx - 20.0, ground_y - 34.0, 40.0, 5.0), Color(0.46, 0.32, 0.16))
-			_draw_nameplate(wx, ground_y - 58.0, "목책", Color(1.0, 0.90, 0.70))
+			_draw_nameplate(wx, ground_y - 58.0, ("%s 목책" % str(w.get("label", "외성"))) if w_outer else "목책", Color(1.0, 0.90, 0.70))
 			torch_y = ground_y - 60.0
-			var next_cost := _get_wall_upgrade_cost(2)
+			var next_cost := _get_wall_upgrade_cost(2, w_outer)
 			if can_upgrade_wall_to(2):
 				_draw_cost_pips(wx, ground_y - 88.0, int(w["coins"]), next_cost)
 			else:
@@ -9480,11 +9687,11 @@ func _draw() -> void:
 			if w_ratio < 0.999:
 				draw_rect(Rect2(wx - 20.0, ground_y - h - 20.0, 40.0, 4.0), Color(0.12, 0.10, 0.10))
 				draw_rect(Rect2(wx - 20.0, ground_y - h - 20.0, 40.0 * w_ratio, 4.0), Color(0.84, 0.72, 0.42) if w_ratio > 0.35 else Color(0.92, 0.38, 0.32))
-			_draw_nameplate(wx, ground_y - h - 14.0, "석벽 Lv.%d" % tier, Color(0.90, 0.94, 1.0))
+			_draw_nameplate(wx, ground_y - h - 14.0, (("%s 석벽 Lv.%d" % [str(w.get("label", "외성")), tier]) if w_outer else "석벽 Lv.%d" % tier), Color(0.90, 0.94, 1.0))
 			torch_y = ground_y - h - 4.0
 			if tier < 3:
 				if can_upgrade_wall_to(tier + 1):
-					_draw_cost_pips(wx, ground_y - h - 44.0, int(w["coins"]), _get_wall_upgrade_cost(tier + 1))
+					_draw_cost_pips(wx, ground_y - h - 44.0, int(w["coins"]), _get_wall_upgrade_cost(tier + 1, w_outer))
 				else:
 					_draw_nameplate(wx, ground_y - h - 36.0, "본진 2단계", Color(0.90, 0.62, 0.56))
 		# (Sprint 13: 성벽 횃불은 _draw_torches()에서 flicker·glow·물반사와 함께 그린다)
@@ -9592,6 +9799,10 @@ func _draw() -> void:
 		var c_cx := float(c["x"])
 		var c_cy := ground_y - 8.0 - c_h
 		draw_rect(Rect2(c_cx - maxf(4.0, 7.0 - c_h * 0.05), ground_y - 2.0, maxf(6.0, 14.0 - c_h * 0.1), 2.0), Color(0.06, 0.05, 0.05, 0.25))
+		if str(c.get("kind", "")) == "reward":
+			# Sprint 21: 귀속 엽전(도깨비가 줍지 않음) — 금빛 테두리로 일반 엽전과 구분
+			draw_circle(Vector2(c_cx, c_cy), 12.0 + sin(anim_time * 5.0 + c_cx) * 1.5, Color(1.0, 0.86, 0.36, 0.18))
+			draw_arc(Vector2(c_cx, c_cy), 11.0, 0.0, TAU, 14, Color(1.0, 0.90, 0.48, 0.75), 1.6)
 		_draw_yeopjeon(Vector2(c_cx, c_cy), 8.0)
 		if bool(c.get("from_hit", false)) and float(c.get("age", 0.0)) < 0.9:
 			var hx_a := float(c.get("age", 0.0)) / 0.9
@@ -11165,11 +11376,33 @@ func _draw_midground_layer(cam_x: float, mtn_near: Color, season_idx: int, winte
 			draw_rect(Rect2(px3 - 14.0, ground_y - 24.0, 26.0, 10.0), rock.lightened(0.10))
 			draw_rect(Rect2(px3 - 26.0, ground_y - 16.0, 52.0, 3.0), rock.lightened(0.16))
 		elif hsh < 66:
+			# Sprint 21: 배경 초가 — 상호작용 건물과 확실히 구분되는 원경 톤 (안개 혼합·저대비·작은 크기·불 켜진 창 없음)
+			var bg_cfg: Dictionary = balance.data.get("background", {}) if balance.data.get("background", {}) is Dictionary else {}
+			var h_scale := float(bg_cfg.get("house_scale", 0.80))
+			var h_blend := float(bg_cfg.get("house_tint_blend", 0.58))
+			var h_alpha := float(bg_cfg.get("house_alpha", 0.62))
+			var haze: Color = mtn_near.lerp(Color(0.80, 0.86, 0.92), 0.35)
+			var hbase: Color = base.lerp(haze, h_blend)
+			hbase.a = h_alpha
 			var px4 := sx + float((hsh * 5) % 40) - 20.0
-			draw_rect(Rect2(px4 - 26.0, ground_y - 34.0, 52.0, 34.0), Color(0.24, 0.19, 0.15))
-			draw_colored_polygon(PackedVector2Array([Vector2(px4 - 38.0, ground_y - 34.0), Vector2(px4, ground_y - 58.0), Vector2(px4 + 38.0, ground_y - 34.0)]), Color(0.32, 0.25, 0.17))
-			draw_rect(Rect2(px4 - 18.0, ground_y - 26.0, 8.0, 10.0), Color(0.86, 0.68, 0.36, 0.55))
-			draw_rect(Rect2(px4 + 10.0, ground_y - 26.0, 8.0, 10.0), Color(0.86, 0.68, 0.36, 0.25))
+			var bw4 := 52.0 * h_scale
+			var bh4 := 34.0 * h_scale
+			var rh4 := 24.0 * h_scale
+			var by4 := ground_y - bh4 - 2.0
+			draw_rect(Rect2(px4 - bw4 * 0.5, by4, bw4, bh4), hbase.darkened(0.05))
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(px4 - bw4 * 0.74, by4),
+				Vector2(px4, by4 - rh4),
+				Vector2(px4 + bw4 * 0.74, by4),
+			]), hbase)
+			# 지붕 결 (아주 옅은 저대비 선)
+			draw_rect(Rect2(px4 - bw4 * 0.50, by4 - rh4 * 0.45, bw4 * 1.0, 2.0), Color(haze.r, haze.g, haze.b, 0.18))
+			# 창: 불 켜진 밝은 창 대신 어두운 구멍
+			draw_rect(Rect2(px4 - bw4 * 0.28, by4 + bh4 * 0.30, bw4 * 0.20, bh4 * 0.34), Color(hbase.r * 0.42, hbase.g * 0.42, hbase.b * 0.42, h_alpha * 0.85))
+			draw_rect(Rect2(px4 + bw4 * 0.08, by4 + bh4 * 0.30, bw4 * 0.20, bh4 * 0.34), Color(hbase.r * 0.42, hbase.g * 0.42, hbase.b * 0.42, h_alpha * 0.85))
+			# 원경 안개 띠
+			var fog_a4 := float(bg_cfg.get("house_fog_alpha", 0.30))
+			draw_rect(Rect2(px4 - bw4 * 0.95, by4 - rh4 - 4.0, bw4 * 1.9, bh4 + rh4 + 8.0), Color(0.82, 0.88, 0.94, fog_a4 * 0.35))
 
 
 func _draw_ground_details(view_l: float, view_w: float, cam_x: float, grass_col: Color, soil_col: Color, deep_col: Color, season_idx: int, winter: bool) -> void:
@@ -11217,6 +11450,57 @@ func _draw_ground_details(view_l: float, view_w: float, cam_x: float, grass_col:
 			var px := cam_x - 520.0 + float((i * 347) % 1040)
 			draw_rect(Rect2(px, ground_y + 14.0, 46.0, 4.0), Color(0.62, 0.78, 0.84, 0.16 * rain_intensity))
 			draw_rect(Rect2(px + 12.0, ground_y + 17.0, 26.0, 2.0), Color(0.86, 0.94, 0.98, 0.20 * rain_intensity))
+
+
+func _draw_territory(view_l: float, view_w: float) -> void:
+	# Sprint 21: 영토 구간은 바닥 배경을 바꿔 영토 안/밖을 한눈에 구분한다
+	var tcfg: Dictionary = balance.data.get("territory", {}) if balance.data.get("territory", {}) is Dictionary else {}
+	var tb := get_territory_bounds()
+	var view_r := view_l + view_w
+	var it: Array = tcfg.get("inside_tint", [0.99, 0.88, 0.46])
+	var inside_col := Color(float(it[0]), float(it[1]), float(it[2]), float(tcfg.get("inside_alpha", 0.16)))
+	var ot: Array = tcfg.get("outside_tint", [0.04, 0.07, 0.15])
+	var outside_col := Color(float(ot[0]), float(ot[1]), float(ot[2]), float(tcfg.get("outside_alpha", 0.24)))
+	# 영토 밖 구간 (좌/우)
+	if view_l < tb.x:
+		var x2 := minf(view_r, tb.x)
+		if x2 > view_l:
+			draw_rect(Rect2(view_l, ground_y, x2 - view_l, 50.0), outside_col)
+	if view_r > tb.y:
+		var x3 := maxf(view_l, tb.y)
+		if view_r > x3:
+			draw_rect(Rect2(x3, ground_y, view_r - x3, 50.0), outside_col)
+	# 영토 안 구간 — 따뜻한 흙빛 + 디딤돌 줄
+	var ix1 := maxf(view_l, tb.x)
+	var ix2 := minf(view_r, tb.y)
+	if ix2 > ix1:
+		draw_rect(Rect2(ix1, ground_y, ix2 - ix1, 50.0), inside_col)
+		var step := maxf(24.0, float(tcfg.get("paving_step", 54.0)))
+		var pa := float(tcfg.get("paving_alpha", 0.22))
+		var k0 := int(floor((ix1 - tb.x) / step))
+		var px := tb.x + float(k0) * step
+		while px < ix2:
+			if px >= ix1:
+				draw_rect(Rect2(px - 12.0, ground_y + 12.0, 24.0, 4.0), Color(0.99, 0.93, 0.72, pa))
+				draw_rect(Rect2(px - 12.0, ground_y + 30.0, 24.0, 3.0), Color(0.99, 0.93, 0.72, pa * 0.7))
+			px += step
+	# 경계 표지 — 금빛 기둥 + 안/밖 라벨
+	var bt: Array = tcfg.get("border_tint", [1.0, 0.84, 0.32])
+	var bcol := Color(float(bt[0]), float(bt[1]), float(bt[2]), 0.80)
+	var bw := float(tcfg.get("border_width", 5.0))
+	var lbl_in := str(tcfg.get("border_label_inside", "왕국 영토 안"))
+	var lbl_out := str(tcfg.get("border_label_outside", "영토 밖"))
+	for bside in [-1, 1]:
+		var bx := tb.x if bside == -1 else tb.y
+		if bx < view_l - 80.0 or bx > view_r + 80.0:
+			continue
+		draw_rect(Rect2(bx - bw * 0.5, ground_y - 4.0, bw, 54.0), bcol)
+		draw_rect(Rect2(bx - 26.0, ground_y + 8.0, 52.0, 3.0), Color(bcol.r, bcol.g, bcol.b, 0.55))
+		# 왼쪽 경계: 안쪽은 오른쪽 / 오른쪽 경계: 안쪽은 왼쪽
+		var in_dir := "▶" if bside == -1 else "◀"
+		var out_dir := "◀" if bside == -1 else "▶"
+		_draw_nameplate(bx + (52.0 if bside == -1 else -52.0), ground_y - 14.0, "%s %s" % [lbl_in, in_dir], Color(1.0, 0.88, 0.42))
+		_draw_nameplate(bx + (-56.0 if bside == -1 else 56.0), ground_y - 14.0, "%s %s" % [out_dir, lbl_out], Color(0.72, 0.76, 0.84))
 
 
 func _draw_god_rays(view_l: float, view_w: float, cam_x: float) -> void:
