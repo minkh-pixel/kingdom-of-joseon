@@ -5631,7 +5631,7 @@ func apply_debug_action(action: String) -> bool:
 			add_banner("디버그: 어보 낙하 테스트", 1.5)
 			return true
 		"seal_take":
-			# Sprint 22 라이브 확인: 어보 낙하 + 도깨비가 집어 들고 귀문으로 도주 (추격 HUD·게임오버 테스트)
+			# Sprint 22 라이브 확인: 어보 낙하 + 어보도둑이 채 가 귀문으로 도주 (추격 HUD·게임오버 테스트)
 			if not royal_seal_dropped:
 				king_coins = 0
 				has_royal_seal = true
@@ -5642,12 +5642,12 @@ func apply_debug_action(action: String) -> bool:
 				damage_king("normal")
 			var sx_dbg := clampf(royal_seal_x, world_min_x + 80.0, world_max_x - 80.0)
 			var sside_dbg := -1 if sx_dbg < 0.0 else 1
-			_spawn_dokkaebi(sside_dbg, "normal")
+			_spawn_dokkaebi(sside_dbg, "thief")
 			if not dokkaebis.is_empty():
 				var de_dbg: Dictionary = dokkaebis[dokkaebis.size() - 1]
-				de_dbg["x"] = clampf(sx_dbg - float(sside_dbg) * 26.0, world_min_x + 60.0, world_max_x - 60.0)
+				de_dbg["x"] = sx_dbg
 				de_dbg["from_gate"] = "small"
-			add_banner("디버그: 어보 탈취 테스트 (귀문 도주)", 1.5)
+				_dokkaebi_grab_seal(de_dbg)
 			return true
 		"battle":
 			# 야간 전투 테스트: 밤으로 전환하고 세자 쪽 성벽 앞에 단단한 도깨비 3마리 배치
