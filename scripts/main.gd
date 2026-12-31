@@ -5287,7 +5287,7 @@ func apply_debug_action(action: String) -> bool:
 					w["tier"] = 1
 					w["max_hp"] = float(hp_arr_t[1])
 					w["hp"] = float(hp_arr_t[1])
-					king_x = float(w["x"]) - 880.0
+					king_x = float(w["x"]) - 420.0
 					break
 			var tb_d := get_territory_bounds()
 			add_banner("디버그: 영토 확장 데모 — 오른쪽 외성 1단계 건설 · 영토 %d ~ %d" % [int(tb_d.x), int(tb_d.y)], 2.5)
