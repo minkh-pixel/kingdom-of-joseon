@@ -12689,27 +12689,29 @@ func _draw_seal_alert(cam_x: float) -> void:
 		lbl = "어보 낙하!"
 	if not has_target:
 		return
-	if seal_alert_timer <= 0.0 and not urgent and absf(tx - cam_x) <= 700.0:
-		return
 	var view_l := cam_x - 740.0
 	var view_r := cam_x + 740.0
-	var pulse := 0.65 + 0.35 * sin(anim_time * 9.0)
+	# Sprint 22: 화면 밖(가장자리 밖)에 있을 때만 가장자리 방향 화살표를 그린다 — 화면 안이면 어보 위치/도깨비 머리 위 표시와 HUD 경고줄로 충분
 	var offscreen_left := tx < view_l + 60.0
 	var offscreen_right := tx > view_r - 60.0
-	var ax := view_l + 54.0 if offscreen_left else (view_r - 54.0 if offscreen_right else tx)
-	var ay := ground_y - 150.0
+	if not offscreen_left and not offscreen_right:
+		return
+	var pulse := 0.65 + 0.35 * sin(anim_time * 9.0)
+	var ax := view_l + 54.0 if offscreen_left else view_r - 54.0
+	var ay := 340.0
 	var col := Color(1.0, 0.34, 0.28, 0.55 + 0.45 * pulse) if (urgent or royal_seal_dropped) else Color(1.0, 0.86, 0.36, 0.55 + 0.45 * pulse)
-	if offscreen_left or offscreen_right:
-		var d := -1.0 if offscreen_left else 1.0
-		for k in range(3):
-			var off := float(k) * 15.0
-			var a := (0.30 + 0.55 * pulse) * (1.0 - float(k) * 0.22)
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(ax + d * off, ay - 13.0), Vector2(ax + d * (off + 18.0), ay), Vector2(ax + d * off, ay + 13.0),
-			]), Color(col.r, col.g, col.b, a))
+	var d := -1.0 if offscreen_left else 1.0
+	for k in range(3):
+		var off := float(k) * 15.0
+		var a := (0.30 + 0.55 * pulse) * (1.0 - float(k) * 0.22)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(ax + d * off, ay - 13.0), Vector2(ax + d * (off + 18.0), ay), Vector2(ax + d * off, ay + 13.0),
+		]), Color(col.r, col.g, col.b, a))
 	var dist_txt := "%dpx" % int(absf(tx - king_x))
-	var extra := " · 귀문까지 %.1f초" % get_seal_escape_time_left() if urgent else ""
-	_draw_nameplate(ax, ay - 22.0, "%s %s%s" % [lbl, dist_txt, extra], col)
+	var arrow_txt := "◀" if offscreen_left else "▶"
+	var extra := " · %.1f초" % get_seal_escape_time_left() if urgent else ""
+	var lbl_x := ax + (130.0 if offscreen_left else -130.0)
+	_draw_nameplate(lbl_x, ay + 30.0, "%s %s %s%s" % [lbl, arrow_txt, dist_txt, extra], col)
 
 
 func _draw_float_texts() -> void:
