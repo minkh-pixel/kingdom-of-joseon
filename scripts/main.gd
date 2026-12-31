@@ -5646,7 +5646,8 @@ func apply_debug_action(action: String) -> bool:
 			if not dokkaebis.is_empty():
 				var de_dbg: Dictionary = dokkaebis[dokkaebis.size() - 1]
 				de_dbg["x"] = sx_dbg
-				de_dbg["from_gate"] = "small"
+				# 라이브 확인용: 먼 큰 귀문(±6,952/7,084)으로 도주시켜 추격 HUD를 오래 보여준다
+				de_dbg["from_gate"] = "big"
 				_dokkaebi_grab_seal(de_dbg)
 			return true
 		"battle":
