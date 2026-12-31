@@ -178,7 +178,8 @@ class WorldMapCanvas extends Control:
 			draw_rect(Rect2(p.x - 8.0, p.y + 24.0, 16.0, 12.0), Color(0.60, 0.62, 0.66))
 			draw_arc(Vector2(p.x, p.y + 24.0), 6.0, PI, TAU, 10, Color(0.60, 0.62, 0.66), 2.5)
 		if font != null:
-			var title := "제%d섬 %s" % [int(isl.get("island_no", idx + 1)), str(isl.get("name", ""))]
+			var stg_lbl := str(isl.get("stage_label", ""))
+			var title := ("%s %s" % [stg_lbl, str(isl.get("name", ""))]) if stg_lbl != "" else ("제%d섬 %s" % [int(isl.get("island_no", idx + 1)), str(isl.get("name", ""))])
 			var ts := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 19)
 			draw_string(font, p + Vector2(-ts.x * 0.5, 80.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(1.0, 0.94, 0.78) if not locked else Color(0.68, 0.72, 0.78))
 			var sub := str(isl.get("status_label", ""))
@@ -2135,7 +2136,7 @@ func _setup_camera_and_hud() -> void:
 	# Top-left HUD backdrop for high contrast
 	var top_bg := ColorRect.new()
 	top_bg.position = Vector2(12, 10)
-	top_bg.size = Vector2(830, 68)
+	top_bg.size = Vector2(830, 120)
 	top_bg.color = Color(0.06, 0.07, 0.10, 0.62)
 	top_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(top_bg)
@@ -2148,51 +2149,34 @@ func _setup_camera_and_hud() -> void:
 	hud_layer.add_child(hud_label)
 
 	status_label = Label.new()
-	status_label.position = Vector2(22, 46)
+	status_label.position = Vector2(22, 94)
 	status_label.add_theme_font_override("font", KOREAN_FONT)
-	status_label.add_theme_font_size_override("font_size", 16)
+	status_label.add_theme_font_size_override("font_size", 14)
 	status_label.add_theme_color_override("font_color", Color(0.88, 0.90, 0.94))
 	hud_layer.add_child(status_label)
 
-	# Sprint 22: 남은 직업 백성 수 + 현재 캠페인 단계 (유저 모드에서도 항상 표시)
-	var job_bg := Panel.new()
-	job_bg.position = Vector2(12, 84)
-	job_bg.size = Vector2(560, 58)
-	var jsb := StyleBoxFlat.new()
-	jsb.bg_color = Color(0.07, 0.08, 0.10, 0.72)
-	jsb.border_width_left = 2
-	jsb.border_width_right = 2
-	jsb.border_width_top = 2
-	jsb.border_width_bottom = 2
-	jsb.border_color = Color(0.72, 0.58, 0.34)
-	jsb.corner_radius_top_left = 8
-	jsb.corner_radius_top_right = 8
-	jsb.corner_radius_bottom_left = 8
-	jsb.corner_radius_bottom_right = 8
-	job_bg.add_theme_stylebox_override("panel", jsb)
-	job_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud_layer.add_child(job_bg)
+	# Sprint 22: 남은 직업 백성 수 + 현재 캠페인 단계 (좌상단 HUD 패널 안 · 유저 모드에서도 항상 표시)
 	job_hud_label = Label.new()
-	job_hud_label.position = Vector2(14, 3)
-	job_hud_label.size = Vector2(540, 26)
+	job_hud_label.position = Vector2(22, 45)
+	job_hud_label.size = Vector2(800, 24)
 	job_hud_label.add_theme_font_override("font", KOREAN_FONT)
-	job_hud_label.add_theme_font_size_override("font_size", 17)
-	job_hud_label.add_theme_color_override("font_color", Color(0.94, 0.92, 0.84))
+	job_hud_label.add_theme_font_size_override("font_size", 16)
+	job_hud_label.add_theme_color_override("font_color", Color(0.96, 0.93, 0.84))
 	job_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	job_bg.add_child(job_hud_label)
+	hud_layer.add_child(job_hud_label)
 	stage_hud_label = Label.new()
-	stage_hud_label.position = Vector2(14, 30)
-	stage_hud_label.size = Vector2(540, 24)
+	stage_hud_label.position = Vector2(22, 70)
+	stage_hud_label.size = Vector2(800, 22)
 	stage_hud_label.add_theme_font_override("font", KOREAN_FONT)
-	stage_hud_label.add_theme_font_size_override("font_size", 15)
+	stage_hud_label.add_theme_font_size_override("font_size", 14)
 	stage_hud_label.add_theme_color_override("font_color", Color(0.98, 0.84, 0.54))
 	stage_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	job_bg.add_child(stage_hud_label)
+	hud_layer.add_child(stage_hud_label)
 
 	# Clear onboarding goal & controls hint (center-top)
 	guide_label = Label.new()
-	guide_label.position = Vector2(280, 148)
-	guide_label.size = Vector2(720, 46)
+	guide_label.position = Vector2(360, 134)
+	guide_label.size = Vector2(760, 46)
 	guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	guide_label.add_theme_font_override("font", KOREAN_FONT)
 	guide_label.add_theme_font_size_override("font_size", 18)
@@ -2202,8 +2186,8 @@ func _setup_camera_and_hud() -> void:
 	hud_layer.add_child(guide_label)
 
 	banner_label = Label.new()
-	banner_label.position = Vector2(280, 198)
-	banner_label.size = Vector2(720, 38)
+	banner_label.position = Vector2(360, 184)
+	banner_label.size = Vector2(760, 38)
 	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_label.add_theme_font_override("font", KOREAN_FONT)
 	banner_label.add_theme_font_size_override("font_size", 22)
@@ -2214,11 +2198,11 @@ func _setup_camera_and_hud() -> void:
 
 	# Sprint 22: 어보 낙하/탈취 경고·추격 거리·귀문까지 남은 시간 (조건 충족 시 표시)
 	seal_alert_label = Label.new()
-	seal_alert_label.position = Vector2(190, 240)
+	seal_alert_label.position = Vector2(190, 232)
 	seal_alert_label.size = Vector2(900, 44)
 	seal_alert_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	seal_alert_label.add_theme_font_override("font", KOREAN_FONT)
-	seal_alert_label.add_theme_font_size_override("font_size", 22)
+	seal_alert_label.add_theme_font_size_override("font_size", 20)
 	seal_alert_label.add_theme_color_override("font_color", Color(1.0, 0.44, 0.36))
 	seal_alert_label.add_theme_color_override("font_outline_color", Color(0.06, 0.04, 0.04, 0.95))
 	seal_alert_label.add_theme_constant_override("outline_size", 6)
@@ -2473,7 +2457,7 @@ func _setup_camera_and_hud() -> void:
 
 	# --- Sprint 15: 개발자 모드 전용 정보 패널 (좌표·웨이브·디버그 상태) ---
 	debug_label = Label.new()
-	debug_label.position = Vector2(16, 214)
+	debug_label.position = Vector2(16, 292)
 	debug_label.size = Vector2(360, 320)
 	debug_label.add_theme_font_override("font", KOREAN_FONT)
 	debug_label.add_theme_font_size_override("font_size", 13)
@@ -2487,8 +2471,8 @@ func _setup_camera_and_hud() -> void:
 
 	# --- Sprint 13: 탐험 진행도 (top-left, under HUD backdrop) ---
 	explore_label = Label.new()
-	explore_label.position = Vector2(16, 82)
-	explore_label.size = Vector2(330, 120)
+	explore_label.position = Vector2(16, 134)
+	explore_label.size = Vector2(330, 92)
 	explore_label.add_theme_font_override("font", KOREAN_FONT)
 	explore_label.add_theme_font_size_override("font_size", 13)
 	explore_label.add_theme_color_override("font_color", Color(0.86, 0.94, 0.90))
@@ -4291,18 +4275,18 @@ func get_campaign_roadmap_text() -> String:
 	for node in (get_campaign_cfg().get("roadmap", []) as Array):
 		if not (node is Dictionary):
 			continue
-		var mark := "　"
+		var mark := ""
 		if is_roadmap_node_done(node):
-			mark = "[완료]"
+			mark = " [완료]"
 		elif is_roadmap_node_current(node):
-			mark = "[현재]"
-		parts.append("%s %s %s" % [str(node.get("stage", "")), str(node.get("name", "")), mark])
+			mark = " [현재]"
+		parts.append("%s %s%s" % [str(node.get("stage", "")), str(node.get("name", "")), mark])
 	return "캠페인: " + " → ".join(PackedStringArray(parts))
 
 
 func get_stage_hud_text() -> String:
 	var reg := _get_region()
-	return "%s — %s" % [str(reg.get("subtitle", "")), str(reg.get("island_name", reg.get("name", "")))]
+	return "%s — %s" % [str(reg.get("subtitle", "")), str(reg.get("name", ""))]
 
 
 func get_title_intro_text() -> String:
@@ -4353,7 +4337,7 @@ func get_boarding_roster() -> Dictionary:
 		"farmers": {"available": farmers, "board": 0, "cap": 0, "stays": bool(bcfg.get("farmers_stay", true))},
 		"vagrants": count_units(Job.VAGRANT), "peasants": count_units(Job.PEASANT),
 		"hermit": hermit_unlocked, "sapsal": has_sapsal,
-		"hermit_label": str(comp.get("hermit", "은둔자 장수 동행")) if hermit_unlocked else "은둔자 없음",
+		"hermit_label": str(comp.get("hermit", "은둔자 장수 동행")) if hermit_unlocked else "은둔자 장수 없음",
 		"sapsal_label": str(comp.get("sapsal", "삽살개 동행")) if has_sapsal else "삽살개 없음",
 	}
 
@@ -4482,6 +4466,7 @@ func _refresh_world_map() -> void:
 			"status": get_island_status(i),
 			"status_label": get_island_status_label(i),
 			"island_no": int(regs[i].get("island_no", i + 1)),
+			"stage_label": str(regs[i].get("subtitle", "")),
 		})
 	if world_map_canvas != null:
 		world_map_canvas.islands = islands
@@ -5492,6 +5477,8 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_X: action = "break_gate"
 		KEY_V: action = "tier_up"
 		KEY_Y: action = "territory"
+		KEY_K: action = "seal_drop"
+		KEY_L: action = "seal_take"
 	if action == "":
 		return false
 	return apply_debug_action(action)
@@ -5631,6 +5618,36 @@ func apply_debug_action(action: String) -> bool:
 		"wall":
 			if not walls.is_empty():
 				king_x = float(walls[0]["x"])
+			return true
+		"seal_drop":
+			# Sprint 22 라이브 확인: 어보 낙하 경고 연출 테스트
+			king_coins = 0
+			has_royal_seal = true
+			royal_seal_dropped = false
+			has_protection_talisman = false
+			is_game_over = false
+			dokkaebis.clear()
+			damage_king("normal")
+			add_banner("디버그: 어보 낙하 테스트", 1.5)
+			return true
+		"seal_take":
+			# Sprint 22 라이브 확인: 어보 낙하 + 도깨비가 집어 들고 귀문으로 도주 (추격 HUD·게임오버 테스트)
+			if not royal_seal_dropped:
+				king_coins = 0
+				has_royal_seal = true
+				royal_seal_dropped = false
+				has_protection_talisman = false
+				is_game_over = false
+				dokkaebis.clear()
+				damage_king("normal")
+			var sx_dbg := clampf(royal_seal_x, world_min_x + 80.0, world_max_x - 80.0)
+			var sside_dbg := -1 if sx_dbg < 0.0 else 1
+			_spawn_dokkaebi(sside_dbg, "normal")
+			if not dokkaebis.is_empty():
+				var de_dbg: Dictionary = dokkaebis[dokkaebis.size() - 1]
+				de_dbg["x"] = clampf(sx_dbg - float(sside_dbg) * 26.0, world_min_x + 60.0, world_max_x - 60.0)
+				de_dbg["from_gate"] = "small"
+			add_banner("디버그: 어보 탈취 테스트 (귀문 도주)", 1.5)
 			return true
 		"battle":
 			# 야간 전투 테스트: 밤으로 전환하고 세자 쪽 성벽 앞에 단단한 도깨비 3마리 배치
@@ -8502,8 +8519,8 @@ func get_seal_alert_text() -> String:
 	if not c.is_empty():
 		var cx := float(c["x"])
 		var dir_txt := "◀ 왼쪽" if cx < king_x else "▶ 오른쪽"
-		return "어보 탈취! %s → 귀문까지 %.1f초 (%dpx)  ·  추격 거리 %dpx %s  ·  엽전 미끼로 시간을 버세요" % [
-			str(c.get("label", "도깨비")), get_seal_escape_time_left(), int(get_seal_gate_distance()), int(get_seal_chase_distance()), dir_txt
+		return "어보 탈취! %s → 귀문까지 %.1f초 · 추격 거리 %dpx %s · 엽전 미끼로 시간을 버세요" % [
+			str(c.get("label", "도깨비")), get_seal_escape_time_left(), int(get_seal_chase_distance()), dir_txt
 		]
 	if royal_seal_dropped:
 		var dir_txt2 := "◀ 왼쪽" if royal_seal_x < king_x else "▶ 오른쪽"
@@ -9330,7 +9347,7 @@ func _get_debug_status_text() -> String:
 	for w in walls:
 		if bool(w.get("outer", false)):
 			outer_txt.append("%s:%s" % [str(w.get("id", "")).replace("wall_", ""), "Lv%d" % int(w["tier"]) if int(w["tier"]) > 0 else "\u2014"])
-	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · Q/H/J/2/3 먼 구역" % [
+	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · K 어보낙하 · L 어보탈취 · Q/H/J/2/3 먼 구역" % [
 		king_x, get_sector_name_at(king_x), rng.x, rng.y,
 		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(), terr_b.x, terr_b.y,
 		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),
@@ -9573,17 +9590,19 @@ func _setup_overlays() -> void:
 	var t := _make_overlay()
 	title_overlay = t["root"]
 	var tv: VBoxContainer = t["vbox"]
+	tv.offset_left = -520.0
+	tv.offset_right = 520.0
 	tv.offset_top = -320.0
 	tv.offset_bottom = 320.0
 	tv.add_child(_make_label("킹덤오브조선", 52, Color(1.0, 0.92, 0.68), true))
 	tv.add_child(_make_label("세자의 조선 뱃길 지키기 — 낮에는 엽전을 모으고, 밤에는 귀문을 막아내세요", 19, Color(0.90, 0.92, 0.96)))
 	title_intro_label = _make_label(get_title_intro_text(), 17, Color(0.94, 0.90, 0.78))
 	title_intro_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title_intro_label.custom_minimum_size = Vector2(680, 0)
+	title_intro_label.custom_minimum_size = Vector2(960, 0)
 	tv.add_child(title_intro_label)
 	roadmap_label = _make_label(get_campaign_roadmap_text(), 15, Color(0.98, 0.82, 0.48))
 	roadmap_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	roadmap_label.custom_minimum_size = Vector2(680, 0)
+	roadmap_label.custom_minimum_size = Vector2(960, 0)
 	tv.add_child(roadmap_label)
 	tv.add_child(_make_label("광활한 섬 탐험 · 조선소와 판옥선 수리 · 섬 월드맵(M) · 밤 횃불", 15, Color(0.82, 0.88, 0.72)))
 	tv.add_child(_make_label(" ", 6, Color(1, 1, 1)))
