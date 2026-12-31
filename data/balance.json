@@ -2930,14 +2930,14 @@
       0.88,
       0.46
     ],
-    "inside_alpha": 0.16,
+    "inside_alpha": 0.21,
     "outside_tint": [
       0.04,
       0.07,
       0.15
     ],
-    "outside_alpha": 0.24,
-    "paving_alpha": 0.22,
+    "outside_alpha": 0.40,
+    "paving_alpha": 0.30,
     "paving_step": 54.0,
     "border_tint": [
       1.0,
