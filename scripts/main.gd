@@ -662,6 +662,11 @@ var general_join_enemies := 0
 var general_join_announced := false
 var general_join_x := 5800.0
 var general_join_radius := 230.0
+# Sprint 31 (36번): 장군 조우 연출 — 장군을 처음 마주친 순간(found)·합류 순간(joined)에 1.6초 금빛 강조
+var general_encounter_fx := 0.0
+var general_encounter_total := 0.0
+var general_encounter_kind := ""
+var general_encounter_x := 0.0
 var hidden_pieces: Array[Dictionary] = []
 var region_landmark: Dictionary = {}
 var bull_unlocked := false
@@ -709,6 +714,10 @@ var intro_text_label: Label
 var intro_hint_label: Label
 var intro_dim: ColorRect
 var btn_intro_skip: Button
+# Sprint 31 (38번): 인트로 수동 넘기기 — [넘어가기]/[시작하기] 주 버튼 + 장면 전환 페이드
+var btn_intro_next: Button
+var intro_advance_timer := 0.0
+var intro_advance_sec := 0.45
 var pouch_canvas: CoinPouchCanvas
 var jade_panel: Panel
 var hud_top_bg: ColorRect
@@ -764,6 +773,7 @@ func _apply_balance() -> void:
 	gallop_mult = float(balance.get_value("movement", "gallop_mult", 1.28))
 	signpost_radius = float(balance.get_value("movement", "signpost_radius", 90.0))
 	bgm_fade_duration = float(balance.get_value("audio", "bgm_crossfade_sec", 3.0))
+	intro_advance_sec = float(balance.get_value("intro_flow", "advance_fade_sec", 0.45))
 	_variant_cfg_cache_valid = false
 
 
@@ -831,6 +841,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	intro_step_timer = 0.0
 	intro_time = 0.0
 	intro_step_elapsed = 0.0
+	intro_advance_timer = 0.0
 	intro_caption_shown = -1
 	story_fragments.clear()
 	explore_buff_timer = 0.0
@@ -865,6 +876,8 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	general_join_event_active = false
 	general_join_enemies = 0
 	general_join_announced = false
+	general_encounter_fx = 0.0
+	general_encounter_kind = ""
 	var gj_cfg0: Dictionary = regp.get("general_join", {}) if regp.get("general_join", {}) is Dictionary else {}
 	general_join_x = float(gj_cfg0.get("x", 5800.0))
 	general_join_radius = float(gj_cfg0.get("radius", 230.0))
@@ -1383,7 +1396,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	last_peddler_result = ""
 	# General AI: 궁장 (Master Archer) — Sprint 23: 유배도에는 없다가, 더 큰 섬에서 합류한다
 	general = {
-		"name": str(balance.get_value("general", "name", "궁장")),
+		"name": str(balance.get_value("general", "name", "장군")),
 		"x": -48.0 if general_joined else general_join_x,
 		"state": GeneralState.FOLLOW_KING,
 		"bubble": "",
@@ -3457,9 +3470,12 @@ func _get_king_screen_x() -> float:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if intro_active:
-		# Sprint 24: 인트로 중에는 이동·드롭 입력을 막고 스킵만 받는다
-		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
-			skip_intro()
+		# Sprint 31 (38번): 인트로 중에는 이동·드롭 입력을 막는다 — Esc = 전체 건너뛰기(즉시 본진), Enter/Space = 다음 장면 넘어가기(마지막 장면은 시작)
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_ESCAPE:
+				skip_intro()
+			elif event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+				advance_intro()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode in [KEY_F1, KEY_QUOTELEFT, KEY_F9]:
@@ -3580,6 +3596,10 @@ func step_simulation(delta: float) -> void:
 		banner_override_timer = maxf(0.0, banner_override_timer - delta)
 		if banner_override_timer <= 0.0:
 			banner_override_text = ""
+	if general_encounter_fx > 0.0:
+		general_encounter_fx = maxf(0.0, general_encounter_fx - delta)
+		if general_encounter_fx <= 0.0:
+			general_encounter_kind = ""
 	if seal_alert_timer > 0.0:
 		seal_alert_timer = maxf(0.0, seal_alert_timer - delta)
 	if job_loss_flash_timer > 0.0:
@@ -5695,7 +5715,7 @@ func recruit_hermit() -> bool:
 		return false
 	hermit_unlocked = true
 	hermit["opened"] = true
-	add_banner("은둔자 장수가 합류했습니다! 궁장이 장수로 각성 — 공격력 x%.1f · 사거리 +%.0f" % [float(hermit.get("general_damage_mult", 1.6)), float(hermit.get("general_range_bonus", 80.0))], 4.0)
+	add_banner("은둔자 장수가 합류했습니다! 장군이 각성 — 공격력 x%.1f · 사거리 +%.0f" % [float(hermit.get("general_damage_mult", 1.6)), float(hermit.get("general_range_bonus", 80.0))], 4.0)
 	_spawn_particles("spark", float(hermit.get("x", king_x)), 18)
 	play_sfx("win")
 	_autosave("recruit_hermit")
@@ -6133,8 +6153,8 @@ func get_hermit_guide_text() -> String:
 	if hermit.is_empty():
 		return ""
 	if hermit_unlocked:
-		return "은둔자 장수 — 궁장이 장수로 각성했습니다 (공격력 x%.1f · 사거리 +%.0f)" % [float(hermit.get("general_damage_mult", 1.6)), float(hermit.get("general_range_bonus", 80.0))]
-	return "은둔자 장수 — 옥 %d개를 바치면 궁장이 장수로 각성 (공격력 x%.1f · 사거리 +%.0f)\n좌하단 [청하기] 버튼 · 소지 옥 %d · 금고 %d" % [int(hermit.get("cost", 3)), float(hermit.get("general_damage_mult", 1.6)), float(hermit.get("general_range_bonus", 80.0)), king_jades, vault_jades]
+		return "은둔자 장수 — 장군이 각성했습니다 (공격력 x%.1f · 사거리 +%.0f)" % [float(hermit.get("general_damage_mult", 1.6)), float(hermit.get("general_range_bonus", 80.0))]
+	return "은둔자 장수 — 옥 %d개를 바치면 장군 각성 (공격력 x%.1f · 사거리 +%.0f)\n좌하단 [청하기] 버튼 · 소지 옥 %d · 금고 %d" % [int(hermit.get("cost", 3)), float(hermit.get("general_damage_mult", 1.6)), float(hermit.get("general_range_bonus", 80.0)), king_jades, vault_jades]
 
 
 func get_statue_guide_text(st: Dictionary) -> String:
@@ -6318,11 +6338,11 @@ func _get_play_notify_candidates() -> Array:
 	if not gj.is_empty() and not general_joined:
 		var gj_dist := absf(king_x - general_join_x)
 		if general_join_event_active:
-			out.append({"key": "general_join_fight", "priority": 86, "cooldown_sec": 12.0, "text": "궁장을 돕는 도깨비 %d마리를 물리치면 합류합니다" % general_join_enemies})
+			out.append({"key": "general_join_fight", "priority": 86, "cooldown_sec": 12.0, "text": "장군을 돕는 도깨비 %d마리를 물리치면 합류합니다" % general_join_enemies})
 		elif gj_dist <= 900.0:
-			out.append({"key": "general_join_near", "priority": 86, "cooldown_sec": 25.0, "text": "궁장이 도깨비와 맞서고 있습니다 — 가까이 가서 돕고 합류시키세요"})
+			out.append({"key": "general_join_near", "priority": 86, "cooldown_sec": 25.0, "text": "장군이 도깨비와 맞서고 있습니다 — 가까이 가서 돕고 합류시키세요"})
 		elif region_idx == 1 and day == 1 and phase == Phase.DAY:
-			out.append({"key": "general_join_guide", "priority": 58, "cooldown_sec": 60.0, "text": "동쪽 성황당 옆에 궁장이 도깨비와 맞서고 있습니다 — 동쪽으로 가서 만나세요"})
+			out.append({"key": "general_join_guide", "priority": 58, "cooldown_sec": 60.0, "text": "동쪽 성황당 옆에 장군이 도깨비와 맞서고 있습니다 — 동쪽으로 가서 만나세요"})
 	# ⑤ 해질녘 귀환
 	if phase == Phase.DUSK_WARNING and (not is_in_territory(king_x) or absf(king_x) > 1200.0):
 		out.append({"key": "dusk_return", "priority": 85, "cooldown_sec": 15.0, "text": "해질녘 — 밤이 오기 전에 본진이나 이정표로 돌아가세요"})
@@ -10489,7 +10509,7 @@ func _apply_dokkaebi_damage(idx: int, dmg: float, source: String = "unit", attac
 		if was_join_guard:
 			general_join_enemies = maxi(0, general_join_enemies - 1)
 			if general_join_enemies > 0:
-				add_banner("궁장을 돕는 도깨비를 물리쳤습니다 — 남은 도깨비 %d마리" % general_join_enemies, 2.2)
+				add_banner("장군을 돕는 도깨비를 물리쳤습니다 — 남은 도깨비 %d마리" % general_join_enemies, 2.2)
 		var amb_id := str(e.get("ambush_id", ""))
 		if amb_id != "":
 			_on_ambush_dokkaebi_killed(amb_id)
@@ -12148,7 +12168,7 @@ func get_user_exploration_text() -> String:
 	if not st_parts.is_empty():
 		out += " · " + " · ".join(PackedStringArray(st_parts))
 	if hermit_unlocked:
-		out += " · 장수 각성"
+		out += " · 장군 각성"
 	if not jade_stage_text().is_empty():
 		out += "\n" + jade_stage_text()
 	out += "\n" + get_gate_mission_text()
@@ -12779,6 +12799,7 @@ func _show_result_overlay(victory: bool) -> void:
 
 func _setup_intro_ui() -> void:
 	# Sprint 24: 인트로 연출용 HUD (본진 시작 전 4단계 스토리 · 건너뛰기 버튼)
+	# Sprint 31 (38번): 자동 넘김 대신 [넘어가기 ▶] 주 버튼(마지막 4장면은 [시작하기 ▶]) + 전체 건너뛰기 보조 버튼 · Enter/Space로도 넘어가기
 	intro_dim = ColorRect.new()
 	intro_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	intro_dim.color = Color(0.0, 0.0, 0.0, 0.0)
@@ -12791,10 +12812,10 @@ func _setup_intro_ui() -> void:
 	panel.anchor_right = 0.5
 	panel.anchor_top = 1.0
 	panel.anchor_bottom = 1.0
-	panel.offset_left = -470.0
-	panel.offset_right = 470.0
-	panel.offset_top = -176.0
-	panel.offset_bottom = -22.0
+	panel.offset_left = -520.0
+	panel.offset_right = 520.0
+	panel.offset_top = -216.0
+	panel.offset_bottom = -20.0
 	var psb := StyleBoxFlat.new()
 	psb.bg_color = Color(0.05, 0.06, 0.09, 0.90)
 	psb.border_width_left = 2
@@ -12815,31 +12836,46 @@ func _setup_intro_ui() -> void:
 	intro_dim.set_meta("panel", panel)
 	intro_title_label = _make_label("", 24, Color(1.0, 0.92, 0.68), true)
 	intro_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	intro_title_label.position = Vector2(24, 14)
-	intro_title_label.size = Vector2(880, 34)
+	intro_title_label.position = Vector2(24, 12)
+	intro_title_label.size = Vector2(760, 34)
 	panel.add_child(intro_title_label)
 	intro_text_label = _make_label("", 18, Color(0.96, 0.94, 0.86))
 	intro_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	intro_text_label.position = Vector2(24, 52)
-	intro_text_label.size = Vector2(880, 66)
+	intro_text_label.size = Vector2(760, 66)
 	intro_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(intro_text_label)
-	intro_hint_label = _make_label("", 14, Color(0.76, 0.84, 0.92))
+	intro_hint_label = _make_label("", 15, Color(0.80, 0.86, 0.94))
 	intro_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	intro_hint_label.position = Vector2(24, 122)
-	intro_hint_label.size = Vector2(620, 22)
+	intro_hint_label.position = Vector2(24, 144)
+	intro_hint_label.size = Vector2(600, 24)
 	panel.add_child(intro_hint_label)
+	# 주 버튼: 다음 장면으로 넘어가기 (마지막 장면은 '시작하기') — 크고 밝은 금빛 버튼으로 터치하기 쉽게
+	btn_intro_next = Button.new()
+	btn_intro_next.name = "IntroNextButton"
+	btn_intro_next.text = "넘어가기 ▶"
+	btn_intro_next.position = Vector2(700, 118)
+	btn_intro_next.size = Vector2(316, 64)
+	_style_button(btn_intro_next, Color(0.38, 0.27, 0.08, 0.98), Color(1.0, 0.86, 0.40))
+	btn_intro_next.add_theme_font_size_override("font_size", 26)
+	btn_intro_next.add_theme_color_override("font_color", Color(1.0, 0.94, 0.72))
+	btn_intro_next.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.86))
+	btn_intro_next.add_theme_color_override("font_pressed_color", Color(1.0, 0.90, 0.60))
+	btn_intro_next.pressed.connect(func() -> void:
+		advance_intro()
+	)
+	panel.add_child(btn_intro_next)
+	# 보조 버튼: 전체 건너뛰기 (Esc) — 언제든 인트로 즉시 종료 + 보부상 엽전 2닢 1회 지급
 	btn_intro_skip = Button.new()
-	btn_intro_skip.text = "건너뛰기 (Esc)"
-	btn_intro_skip.position = Vector2(720, 112)
-	btn_intro_skip.size = Vector2(190, 42)
+	btn_intro_skip.text = "전체 건너뛰기 (Esc)"
+	btn_intro_skip.position = Vector2(792, 56)
+	btn_intro_skip.size = Vector2(224, 42)
 	_style_button(btn_intro_skip, Color(0.16, 0.20, 0.28, 0.95), Color(0.72, 0.82, 0.94))
 	btn_intro_skip.add_theme_font_size_override("font_size", 16)
 	btn_intro_skip.pressed.connect(func() -> void:
 		skip_intro()
 	)
 	panel.add_child(btn_intro_skip)
-
 
 func _intro_hud_nodes() -> Array:
 	return [hud_top_bg, hud_label, status_label, job_hud_label, stage_hud_label, guide_label, banner_label, seal_alert_label, pool_label, notify_label, hidden_hud_label, drop_gesture_label, jade_panel, res_panel, pouch_canvas, speed_label, stamina_bar, debug_label, explore_label, nearby_panel, btn_drop, btn_mute, btn_volume, btn_worldmap, btn_dev, btn_action, btn_promote, btn_squad, btn_special]
@@ -12892,12 +12928,14 @@ func get_intro_current_step() -> Dictionary:
 
 func begin_intro() -> void:
 	# Sprint 24: 새 게임 시작 인트로 — 활잡이의 한양 → 세자 상봉 → 보부상 엽전 지원 → 본진 진입
+	# Sprint 31 (38번): 장면은 자동으로 넘어가지 않는다 — 플레이어가 [넘어가기]/Enter/Space로 넘긴다
 	var steps := get_intro_steps()
 	intro_completed = false
 	intro_reward_granted = 0
 	intro_step_index = 0
 	intro_time = 0.0
 	intro_step_elapsed = 0.0
+	intro_advance_timer = 0.0
 	intro_caption_shown = -1
 	if steps.is_empty():
 		finish_intro(false)
@@ -12905,6 +12943,7 @@ func begin_intro() -> void:
 	intro_active = true
 	intro_step_timer = float((steps[0] as Dictionary).get("sec", 3.0))
 	intro_dim_refresh()
+	_refresh_intro_advance_button()
 	_show_intro_ui()
 	play_sfx("gong_dawn")
 	play_bgm_phase_for_intro()
@@ -12920,8 +12959,10 @@ func intro_dim_refresh() -> void:
 	intro_caption_text = ""
 	if intro_text_label != null:
 		intro_text_label.text = ""
+	var flow_cfg: Dictionary = balance.data.get("intro_flow", {}) if balance.data.get("intro_flow", {}) is Dictionary else {}
 	if intro_hint_label != null:
-		intro_hint_label.text = "Esc · Enter · Space · 건너뛰기 버튼으로 바로 본진 시작"
+		intro_hint_label.text = str(flow_cfg.get("advance_hint", "Enter · Space · 넘어가기 버튼으로 다음 장면 · Esc/전체 건너뛰기로 바로 본진"))
+	_refresh_intro_advance_button()
 	intro_caption_shown = -1
 	_update_intro_caption()
 
@@ -12945,8 +12986,51 @@ func _intro_ease_in_out(p: float) -> float:
 	return c * c * (3.0 - 2.0 * c)
 
 
+func is_intro_manual_advance() -> bool:
+	# Sprint 31 (38번): 인트로 수동 넘기기 설정 (기본 true — 자동으로 넘어가지 않는다)
+	return bool(balance.get_value("intro_flow", "manual_advance", true))
+
+
+func is_intro_last_step() -> bool:
+	return intro_step_index >= get_intro_steps().size() - 1
+
+
+func is_intro_step_settled() -> bool:
+	# 장면 연출(패닝·이동·타이핑·불티)이 끝나 마지막 상태에서 다음 입력을 기다리는지
+	var step := get_intro_current_step()
+	if step.is_empty():
+		return false
+	return intro_step_elapsed >= maxf(0.1, float(step.get("sec", 3.0))) - 0.001
+
+
+func get_intro_advance_label() -> String:
+	# Sprint 31 (38번): 마지막 장면 버튼은 '시작하기' — 게임 진입을 분명히
+	var cfg: Dictionary = balance.data.get("intro_flow", {}) if balance.data.get("intro_flow", {}) is Dictionary else {}
+	if is_intro_last_step():
+		return str(cfg.get("finish_label", "시작하기"))
+	return str(cfg.get("advance_label", "넘어가기"))
+
+
+func _refresh_intro_advance_button() -> void:
+	if btn_intro_next == null:
+		return
+	btn_intro_next.text = "%s ▶" % get_intro_advance_label()
+
+
+func _update_intro_advance_button() -> void:
+	if btn_intro_next == null:
+		return
+	# 장면 연출이 끝나(settled) 기다리는 중이면 버튼이 살짝 숨쉬듯 빛난다 — '이제 넘어갈 수 있다'는 신호
+	if is_intro_step_settled():
+		var pulse := 0.86 + 0.14 * absf(sin(anim_time * 4.2))
+		btn_intro_next.modulate = Color(1.0, 1.0, 1.0, pulse)
+	else:
+		btn_intro_next.modulate = Color(1.0, 1.0, 1.0, 0.86)
+
+
 func get_intro_stage_state() -> Dictionary:
 	# Sprint 30 (32번): 현재 장면의 연출 타임라인 상태 (그리기·테스트 공용)
+	# Sprint 31 (37·38번): 수동 넘기기 — sec 동안 연출 재생 후 마지막 상태 유지. 페이드 아웃은 [넘어가기] 전환 때만
 	var step := get_intro_current_step()
 	if step.is_empty():
 		return {}
@@ -12960,8 +13044,14 @@ func get_intro_stage_state() -> Dictionary:
 	var fade := 0.0
 	if fi > 0.0 and el < fi:
 		fade = 1.0 - el / fi
-	elif fo > 0.0 and (dur - el) < fo:
-		fade = 1.0 - (dur - el) / fo
+	var manual := is_intro_manual_advance()
+	var advance_fade := 0.0
+	if intro_advance_timer > 0.0 and intro_advance_sec > 0.0:
+		advance_fade = clampf(1.0 - intro_advance_timer / intro_advance_sec, 0.0, 1.0)
+	if not manual:
+		if fo > 0.0 and (dur - el) < fo:
+			fade = 1.0 - (dur - el) / fo
+	fade = maxf(fade, advance_fade)
 	var delay := float(step.get("caption_delay", 0.0))
 	var type_sec := maxf(0.1, float(step.get("caption_type_sec", 1.0)))
 	var reveal := clampf((el - delay) / type_sec, 0.0, 1.0)
@@ -12971,6 +13061,12 @@ func get_intro_stage_state() -> Dictionary:
 		"fade": clampf(fade, 0.0, 1.0),
 		"caption_reveal": reveal,
 		"total_sec": get_intro_total_sec(),
+		"manual": manual,
+		"settled": intro_step_elapsed >= dur - 0.001,
+		"can_advance": intro_active and intro_advance_timer <= 0.0,
+		"is_last": is_intro_last_step(),
+		"advance_fade": advance_fade,
+		"advance_label": get_intro_advance_label(),
 	}
 
 
@@ -13009,25 +13105,57 @@ func _grant_intro_rewards() -> void:
 		intro_reward_granted = total
 
 
+func _grant_intro_step_reward(step: Dictionary) -> void:
+	# 보부상 장면을 마치면 엽전 2닢 지급(전체 합계 기준 — 어느 장면에서 스킵해도 1회만)
+	if not step.is_empty() and int(step.get("reward_coins", 0)) > 0 and str(step.get("id", "")) == "peddler_gift":
+		_grant_intro_rewards()
+		add_banner("보부상의 지원: 엽전 +%d닢" % int(step.get("reward_coins", 0)), 2.4)
+		play_sfx("coin")
+
+
+func _leave_intro_step() -> void:
+	# Sprint 31 (38번): 현재 장면을 마치고 다음 장면으로 (마지막 장면 다음이면 finish_intro)
+	var steps := get_intro_steps()
+	var prev := get_intro_current_step()
+	_grant_intro_step_reward(prev)
+	intro_step_index += 1
+	if intro_step_index >= steps.size():
+		finish_intro(false)
+		return
+	intro_step_timer = float((steps[intro_step_index] as Dictionary).get("sec", 3.0))
+	intro_step_elapsed = 0.0
+	intro_advance_timer = 0.0
+	intro_dim_refresh()
+
+
+func advance_intro() -> bool:
+	# Sprint 31 (38번): 플레이어가 [넘어가기] 버튼·Enter·Space를 누르면 다음 장면으로. 마지막 장면이면 게임 시작
+	if not intro_active:
+		return false
+	if intro_advance_timer > 0.0:
+		return false
+	if is_intro_last_step():
+		finish_intro(false)
+		return true
+	intro_advance_timer = maxf(0.01, intro_advance_sec)
+	return true
+
+
 func _step_intro(delta: float) -> void:
 	intro_time += delta
+	if intro_advance_timer > 0.0:
+		# 넘어가기 전환: 짧게 페이드 아웃(advance_fade_sec)한 뒤 다음 장면으로
+		intro_advance_timer = maxf(0.0, intro_advance_timer - delta)
+		if intro_advance_timer <= 0.0:
+			_leave_intro_step()
+		return
 	intro_step_elapsed += delta
 	intro_step_timer -= delta
 	_update_intro_caption()
-	if intro_step_timer <= 0.0:
-		var steps := get_intro_steps()
-		var prev := get_intro_current_step()
-		if not prev.is_empty() and int(prev.get("reward_coins", 0)) > 0 and str(prev.get("id", "")) == "peddler_gift":
-			_grant_intro_rewards()
-			add_banner("보부상의 지원: 엽전 +%d닢" % int(prev.get("reward_coins", 0)), 2.4)
-			play_sfx("coin")
-		intro_step_index += 1
-		if intro_step_index >= steps.size():
-			finish_intro(false)
-			return
-		intro_step_timer = float((steps[intro_step_index] as Dictionary).get("sec", 3.0))
-		intro_step_elapsed = 0.0
-		intro_dim_refresh()
+	_update_intro_advance_button()
+	if intro_step_timer <= 0.0 and not is_intro_manual_advance():
+		# (설정으로 자동 넘김을 켠 경우만) 기존 자동 진행 유지
+		_leave_intro_step()
 
 
 func finish_intro(skipped: bool) -> void:
@@ -13039,6 +13167,7 @@ func finish_intro(skipped: bool) -> void:
 	intro_step_index = 0
 	intro_step_timer = 0.0
 	intro_step_elapsed = 0.0
+	intro_advance_timer = 0.0
 	intro_caption_text = ""
 	intro_caption_shown = -1
 	_hide_intro_ui()
@@ -13201,8 +13330,11 @@ func _draw_jade_pips(x: float, y: float, paid: int, total: int) -> void:
 func _draw() -> void:
 	_play_nameplate_count = 0
 	var cam_x: float = cam.position.x if cam != null else king_x
-	var view_l := cam_x - 780.0
-	var view_w := 1560.0
+	# Sprint 31 (37번): 화면 비율과 무관하게 좌우 빈틈이 없도록 실제 뷰포트 논리 폭 기준으로 덮는다 (헤드리스 = 기존 1560 기준선)
+	var _half_w := get_visible_world_half_width(60.0)
+	var view_l := cam_x - _half_w
+	var view_w := _half_w * 2.0
+	var _yspan := get_visible_world_y_span(120.0)
 	# Sprint 30: 화면 밖 개체 그리기 컬링용 경계 (여유 150px)
 	_view_l_f = view_l - 150.0
 	_view_r_f = view_l + view_w + 150.0
@@ -13297,14 +13429,17 @@ func _draw() -> void:
 		soil_col = soil_col.darkened(0.20)
 		deep_col = deep_col.darkened(0.15)
 
-	# Sprint 30 (31번): 차분한 바탕 — 하늘·산·땅을 살짝 가라앉혀 포인트 컬러(귀문 보랏빛·횃불 따뜻한 빛·세자 금빛)가 살도록
-	var mute_gfx := 0.16 if phase != Phase.NIGHT else 0.06
-	sky_top = sky_top.lerp(Color(0.44, 0.48, 0.52), mute_gfx)
-	sky_bot = sky_bot.lerp(Color(0.66, 0.69, 0.70), mute_gfx)
-	mtn_far = mtn_far.lerp(Color(0.42, 0.46, 0.48), mute_gfx)
-	mtn_mid = mtn_mid.lerp(Color(0.36, 0.40, 0.40), mute_gfx)
-	mtn_near = mtn_near.lerp(Color(0.28, 0.34, 0.30), mute_gfx)
-	grass_col = grass_col.lerp(Color(0.34, 0.40, 0.30), mute_gfx * 0.8)
+	# Sprint 30 (31번 프로토타입) → Sprint 31 (39번 본격 적용): 차분한 바탕 — 하늘·산·땅 채도를 단계별로 가라앉혀
+	# 포인트 컬러(엽전·어보 금빛 · 귀문 보랏빛 · 횃불 따뜻한 빛 · 장군 청록 깃발 · 단청)가 또렷하게 살도록 전 섬·전 시간대 일관 적용
+	var mute_gfx := _s31_phase_mute()
+	sky_top = sky_top.lerp(Color(0.46, 0.50, 0.54), mute_gfx)
+	sky_bot = sky_bot.lerp(Color(0.68, 0.71, 0.72), mute_gfx)
+	mtn_far = mtn_far.lerp(Color(0.44, 0.48, 0.50), mute_gfx)
+	mtn_mid = mtn_mid.lerp(Color(0.38, 0.42, 0.42), mute_gfx)
+	mtn_near = mtn_near.lerp(Color(0.30, 0.36, 0.32), mute_gfx)
+	grass_col = grass_col.lerp(Color(0.36, 0.42, 0.32), mute_gfx * 0.9)
+	soil_col = soil_col.lerp(Color(0.34, 0.28, 0.24), mute_gfx * 0.5)
+	deep_col = deep_col.lerp(Color(0.22, 0.19, 0.18), mute_gfx * 0.35)
 
 	# ---------------- 1. Sky, celestial, clouds ----------------
 	# Sprint 14: 붉은 달(당일 밤)·전날 징조·보복 웨이브·비에 따른 하늘 색 변화
@@ -13332,8 +13467,8 @@ func _draw() -> void:
 		sky_top = sky_top.darkened(0.16 * rain_intensity)
 		sky_bot = sky_bot.darkened(0.10 * rain_intensity)
 	var bands := 8
-	var band_top := -260.0
-	var band_h := (ground_y + 260.0) / float(bands)
+	var band_top := minf(-260.0, _yspan.x)
+	var band_h := (ground_y - band_top) / float(bands)
 	for b in range(bands):
 		var t := float(b) / float(bands - 1)
 		draw_rect(Rect2(view_l, band_top + b * band_h, view_w, band_h + 2.0), sky_top.lerp(sky_bot, t))
@@ -13460,11 +13595,13 @@ func _draw() -> void:
 
 	# Sprint 24: 11) 섬별 배경 차별화 (유배도 안개·바다 / 단풍 능선 / 갯벌 성곽 / 폐허 한양)
 	_draw_island_bg_layer(cam_x, view_l, view_w, sky_bot, mtn_far, mtn_mid, mtn_near)
+	# Sprint 31 (39번): 원경 한옥 처마 실루엣 + 섬별 수평선 안개 띠(3겹) — 전 섬 일관된 다층 배경
+	_draw_s31_horizon_haze(cam_x, view_l, view_w, sky_bot, mtn_mid)
 
 	# Ground strata
 	draw_rect(Rect2(view_l, ground_y, view_w, 18.0), grass_col)
 	draw_rect(Rect2(view_l, ground_y + 18.0, view_w, 32.0), soil_col)
-	draw_rect(Rect2(view_l, ground_y + 50.0, view_w, 330.0), deep_col)
+	draw_rect(Rect2(view_l, ground_y + 50.0, view_w, maxf(330.0, _yspan.y - ground_y - 50.0)), deep_col)
 	if winter:
 		draw_rect(Rect2(view_l, ground_y, view_w, 6.0), Color(0.96, 0.98, 1.0, 0.85))
 	for i in range(-5, 6):
@@ -13801,7 +13938,7 @@ func _draw() -> void:
 		draw_rect(Rect2(royal_seal_x - 4.0, ground_y - 14.0, 8.0, 8.0), Color(0.80, 0.28, 0.22))
 		_draw_nameplate(royal_seal_x, ground_y - 26.0, "어보!", Color(1.0, 0.96, 0.45))
 
-	# 3r. General AI (궁장: teal armor + feathered helmet) — Sprint 23: 유배도에는 없다
+	# 3r. General AI (장군: teal armor + feathered helmet + 깃발) — Sprint 23: 유배도에는 없다
 	if general_present:
 		var gx := float(general["x"])
 		draw_rect(Rect2(gx - 11.0, ground_y - 44.0, 22.0, 44.0), Color(0.16, 0.54, 0.62))
@@ -13809,8 +13946,14 @@ func _draw() -> void:
 		draw_rect(Rect2(gx - 7.0, ground_y - 54.0, 14.0, 10.0), Color(0.96, 0.82, 0.68))
 		draw_rect(Rect2(gx - 10.0, ground_y - 62.0, 20.0, 8.0), Color(0.14, 0.28, 0.36))
 		draw_rect(Rect2(gx - 2.0, ground_y - 72.0, 4.0, 10.0), Color(0.95, 0.32, 0.26))
-		draw_rect(Rect2(gx + 11.0, ground_y - 54.0, 3.0, 44.0), Color(0.88, 0.80, 0.60))
+		# Sprint 31 (36·39): 금빛 허리띠 + 청록 깃발(금빛 테두리) — 장군 포인트 컬러
+		draw_rect(Rect2(gx - 11.0, ground_y - 30.0, 22.0, 3.0), Color(0.94, 0.78, 0.34))
+		draw_rect(Rect2(gx + 11.0, ground_y - 100.0, 3.0, 90.0), Color(0.84, 0.76, 0.56))
+		var gflag := sin(anim_time * 5.0) * 3.0
+		draw_colored_polygon(PackedVector2Array([Vector2(gx + 14.0, ground_y - 100.0), Vector2(gx + 36.0 + gflag, ground_y - 94.0), Vector2(gx + 30.0 + gflag * 0.5, ground_y - 86.0), Vector2(gx + 14.0, ground_y - 82.0)]), Color(0.16, 0.62, 0.66, 0.96))
+		draw_rect(Rect2(gx + 14.0, ground_y - 100.0, 22.0, 2.0), Color(0.96, 0.82, 0.38, 0.95))
 		_draw_nameplate(gx, ground_y - 78.0, str(general["name"]), Color(0.60, 0.96, 1.0))
+		_draw_general_encounter_fx()
 	else:
 		_draw_general_join_site()
 
@@ -13908,6 +14051,8 @@ func _draw() -> void:
 	_draw_sailing_anim()
 	# Sprint 30 (31번): 느리게 흐르는 안개 + 전경 갈대 실루엣(바람에 흔들림) — 깊이감과 잔잔한 생동감
 	_draw_drifting_fog(cam_x)
+	# Sprint 31 (39번): 환경 애니메이션 — 떠다니는 빛 입자 · 바람결 · 모닥불 불티/연기
+	_draw_s31_environment_fx(season_idx, winter, cam_x, view_l, view_w)
 	_draw_foreground_reeds(season_idx, winter, cam_x)
 	# Sprint 22: 화면 가장자리 어보 방향 표시 · 직업 상실 플로팅 텍스트
 	_draw_night_pool_indicator()
@@ -13979,14 +14124,21 @@ func _draw_intro_scene() -> void:
 	var prog := float(st.get("prog", 0.0))
 	var base_cam: float = cam.position.x if cam != null else king_x
 	var cam_x := base_cam + float(st.get("cam_pan", 0.0))
-	var view_l := cam_x - 780.0
-	var view_w := 1560.0
+	# Sprint 31 (37번): 패닝·화면 비율과 무관하게 화면 전체(기준 카메라 뷰 + 패닝된 장면)를 불투명하게 덮는다.
+	#  이전: view_l = cam_x-780, view_w = 1560 고정 → cam_pan(+110)만큼 왼쪽이 밀려 게임 배경이 비쳤다.
+	var cover := get_intro_cover_span(base_cam, cam_x)
+	var view_l := cover.x
+	var view_w := cover.y
+	var tone_v := get_intro_vertical_cover(get_visible_world_y_span(140.0))
+	var view_top := tone_v.x
+	var view_h := tone_v.y
+	var ground_h := maxf(200.0, view_top + view_h - gy)
 	# ------ 장면 1: 폐허의 한양 ------
 	if scene == "hanyang_ruins":
-		draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.07, 0.05, 0.07, 1.0))
+		draw_rect(Rect2(view_l, view_top, view_w, view_h), Color(0.07, 0.05, 0.07, 1.0))
 		for b in range(24):
 			var ft := float(b) / 23.0
-			draw_rect(Rect2(view_l, -260.0 + ft * (gy + 260.0), view_w, (gy + 260.0) / 24.0 + 2.0), Color(0.13, 0.06, 0.10, 1.0).lerp(Color(0.78, 0.30, 0.14, 1.0), ft))
+			draw_rect(Rect2(view_l, view_top + ft * (gy - view_top), view_w, (gy - view_top) / 24.0 + 2.0), Color(0.13, 0.06, 0.10, 1.0).lerp(Color(0.78, 0.30, 0.14, 1.0), ft))
 		# 피어오르는 연기 기둥
 		for si in range(4):
 			var smoke_t := fmod(t * 0.15 + float(si) * 0.25, 1.0)
@@ -14012,7 +14164,7 @@ func _draw_intro_scene() -> void:
 			var ex_e := px - 130.0 + fmod(float(ei) * 71.0, 270.0) + sin(t * 2.0 + float(ei)) * 18.0
 			var ey_e := gy - 196.0 - ep * 160.0
 			draw_rect(Rect2(ex_e, ey_e, 3.0, 3.0), Color(1.0, 0.62 + 0.30 * ep, 0.24, (1.0 - ep) * 0.9))
-		draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.10, 0.08, 0.08, 1.0))
+		draw_rect(Rect2(view_l, gy, view_w, ground_h), Color(0.10, 0.08, 0.08, 1.0))
 		# 활잡이: 왼쪽에서 달려와(0.35~4.25초) 멈춰 서고, 4.6초에 품의 어보가 빛난다
 		var run_p := clampf((el - 0.35) / 3.9, 0.0, 1.0)
 		var ax := lerpf(cam_x - 650.0, cam_x - 230.0, _intro_ease_out(run_p))
@@ -14024,10 +14176,10 @@ func _draw_intro_scene() -> void:
 		_draw_nameplate(ax, gy - 78.0, "충신 활잡이 · 어보를 들고 유배도로", Color(1.0, 0.90, 0.62))
 	# ------ 장면 2: 유배도, 세자를 만나다 ------
 	elif scene == "exile_shore":
-		draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.05, 0.07, 0.10, 1.0))
+		draw_rect(Rect2(view_l, view_top, view_w, view_h), Color(0.05, 0.07, 0.10, 1.0))
 		for b in range(24):
 			var ft2 := float(b) / 23.0
-			draw_rect(Rect2(view_l, -260.0 + ft2 * (gy + 260.0), view_w, (gy + 260.0) / 24.0 + 2.0), Color(0.08, 0.11, 0.20, 1.0).lerp(Color(0.62, 0.52, 0.52, 1.0).lerp(Color(0.52, 0.62, 0.68, 1.0), clampf(prog * 1.4, 0.0, 1.0)), ft2))
+			draw_rect(Rect2(view_l, view_top + ft2 * (gy - view_top), view_w, (gy - view_top) / 24.0 + 2.0), Color(0.08, 0.11, 0.20, 1.0).lerp(Color(0.62, 0.52, 0.52, 1.0).lerp(Color(0.52, 0.62, 0.68, 1.0), clampf(prog * 1.4, 0.0, 1.0)), ft2))
 		# 먼 유배도 섬 실루엣 + 수평선 노을
 		for i in range(3):
 			var ix := cam_x - 520.0 + float(i) * 460.0
@@ -14037,7 +14189,7 @@ func _draw_intro_scene() -> void:
 		for i in range(5):
 			var wx := view_l + fmod(float(i * 340) + t * 14.0, view_w)
 			draw_rect(Rect2(wx, gy - 70.0 + float(i % 3) * 16.0, 80.0, 3.0), Color(0.80, 0.90, 0.96, 0.20))
-		draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.20, 0.22, 0.18, 1.0))
+		draw_rect(Rect2(view_l, gy, view_w, ground_h), Color(0.20, 0.22, 0.18, 1.0))
 		# 바위와 표석
 		draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 220.0, gy), Vector2(cam_x + 270.0, gy - 60.0), Vector2(cam_x + 340.0, gy)]), Color(0.30, 0.32, 0.34, 0.95))
 		draw_rect(Rect2(cam_x + 92.0, gy - 96.0, 30.0, 96.0), Color(0.34, 0.36, 0.38, 0.95))
@@ -14067,17 +14219,17 @@ func _draw_intro_scene() -> void:
 			draw_rect(Rect2(mfx, gy - 110.0 + float(i) * 26.0, 280.0, 10.0), Color(0.86, 0.92, 0.96, 0.14))
 	# ------ 장면 3: 길 위의 보부상 ------
 	elif scene == "peddler_road":
-		draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.05, 0.07, 0.08, 1.0))
+		draw_rect(Rect2(view_l, view_top, view_w, view_h), Color(0.05, 0.07, 0.08, 1.0))
 		for b in range(24):
 			var ft3 := float(b) / 23.0
-			draw_rect(Rect2(view_l, -260.0 + ft3 * (gy + 260.0), view_w, (gy + 260.0) / 24.0 + 2.0), Color(0.06, 0.09, 0.12, 1.0).lerp(Color(0.38, 0.46, 0.34, 1.0), ft3))
+			draw_rect(Rect2(view_l, view_top + ft3 * (gy - view_top), view_w, (gy - view_top) / 24.0 + 2.0), Color(0.06, 0.09, 0.12, 1.0).lerp(Color(0.38, 0.46, 0.34, 1.0), ft3))
 		# 숲 실루엣 (배경 패럴랙스처럼 천천히 흐른다)
-		for i in range(7):
+		for i in range(-1, int(ceil(view_w / 240.0)) + 1):
 			var tx := view_l + float(i) * 240.0 + fmod(-t * 12.0, 240.0)
 			draw_rect(Rect2(tx - 5.0, gy - 70.0, 10.0, 70.0), Color(0.10, 0.14, 0.10, 0.9))
 			draw_circle(Vector2(tx, gy - 96.0), 44.0, Color(0.12, 0.22, 0.16, 0.9))
 			draw_circle(Vector2(tx - 28.0, gy - 76.0), 28.0, Color(0.10, 0.20, 0.14, 0.88))
-		draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.24, 0.20, 0.14, 1.0))
+		draw_rect(Rect2(view_l, gy, view_w, ground_h), Color(0.24, 0.20, 0.14, 1.0))
 		draw_rect(Rect2(view_l, gy + 26.0, view_w, 16.0), Color(0.30, 0.25, 0.17, 0.9))
 		# 세자 일행(왼쪽)과 보부상(오른쪽)이 서로에게 걸어와 멈춘다 (0.4~3.3초)
 		var walk3 := _intro_ease_out(clampf((el - 0.4) / 2.9, 0.0, 1.0))
@@ -14110,11 +14262,11 @@ func _draw_intro_scene() -> void:
 		_draw_nameplate(cam_x + 330.0, gy - 92.0, "안내 팻말", Color(1.0, 0.94, 0.72))
 	# ------ 장면 4: 본진 도착 ------
 	else:
-		draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.05, 0.06, 0.09, 1.0))
+		draw_rect(Rect2(view_l, view_top, view_w, view_h), Color(0.05, 0.06, 0.09, 1.0))
 		for b in range(24):
 			var ft4 := float(b) / 23.0
-			draw_rect(Rect2(view_l, -260.0 + ft4 * (gy + 260.0), view_w, (gy + 260.0) / 24.0 + 2.0), Color(0.07, 0.09, 0.18, 1.0).lerp(Color(0.80, 0.60, 0.42, 1.0), ft4))
-		draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.24, 0.22, 0.16, 1.0))
+			draw_rect(Rect2(view_l, view_top + ft4 * (gy - view_top), view_w, (gy - view_top) / 24.0 + 2.0), Color(0.07, 0.09, 0.18, 1.0).lerp(Color(0.80, 0.60, 0.42, 1.0), ft4))
+		draw_rect(Rect2(view_l, gy, view_w, ground_h), Color(0.24, 0.22, 0.16, 1.0))
 		# 본진 모닥불: 1.5초부터 불이 붙는다
 		var cxp := cam_x + 30.0
 		var ign := clampf((el - 1.5) / 0.9, 0.0, 1.0)
@@ -14177,7 +14329,168 @@ func _draw_intro_scene() -> void:
 	# ------ 페이드 인/아웃 (장면 전환을 부드럽게) ------
 	var fade_a := float(st.get("fade", 0.0))
 	if fade_a > 0.005:
-		draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.02, 0.02, 0.03, fade_a))
+		draw_rect(Rect2(view_l, view_top, view_w, view_h), Color(0.02, 0.02, 0.03, fade_a))
+
+func _s31_gfx_cfg() -> Dictionary:
+	var g: Variant = balance.data.get("gfx_s31", {})
+	return g if g is Dictionary else {}
+
+
+func _s31_phase_key() -> String:
+	match phase:
+		Phase.DUSK_WARNING:
+			return "dusk"
+		Phase.NIGHT:
+			return "night"
+		Phase.DAWN_SUMMARY:
+			return "dawn"
+	return "day"
+
+
+func _s31_phase_mute() -> float:
+	# Sprint 31 (39번): 단계별 바탕 mute 강도 (낮 0.20 · 해질녘 0.14 · 밤 0.06 · 새벽 0.12)
+	var m: Variant = _s31_gfx_cfg().get("mute", {})
+	if m is Dictionary:
+		return float((m as Dictionary).get(_s31_phase_key(), 0.16))
+	return 0.16
+
+
+func _s31_static_dim() -> float:
+	# Sprint 31 (39번): 정적 구조물(단청·처마 금빛)의 시간대 감광 — 낮 1.0 · 해질녘/새벽 0.78 · 밤 0.55
+	match phase:
+		Phase.NIGHT:
+			return 0.55
+		Phase.DUSK_WARNING, Phase.DAWN_SUMMARY:
+			return 0.78
+	return 1.0
+
+
+func _s31_accent(key: String, fallback: Color = Color(1.0, 0.84, 0.36)) -> Color:
+	var v: Variant = _s31_gfx_cfg().get(key, [])
+	if v is Array and (v as Array).size() >= 3:
+		var a: Array = v
+		return Color(float(a[0]), float(a[1]), float(a[2]))
+	return fallback
+
+
+func _s31_dancheong() -> Array:
+	# 단청 4색(청록·쪽빛·주홍·금) — balance gfx_s31.dancheong
+	var d: Variant = _s31_gfx_cfg().get("dancheong", [])
+	var out: Array = []
+	if d is Array:
+		for c in d:
+			if c is Array and (c as Array).size() >= 3:
+				out.append(Color(float(c[0]), float(c[1]), float(c[2])))
+	if out.is_empty():
+		out = [Color(0.14, 0.46, 0.36), Color(0.18, 0.34, 0.56), Color(0.66, 0.22, 0.16), Color(0.90, 0.74, 0.32)]
+	return out
+
+
+func _draw_dancheong_eave(x_left: float, y: float, width: float, dim: float = 1.0) -> void:
+	# Sprint 31 (39번): 한옥 처마 단청 띠 — 청록·쪽빛·주홍·금 4색 교차 마루 밑 장식(가로 width, 높이 5px) + 금빛 처마선.
+	#  정적 구조물(본진·사당·궁궐문·성루)에만 그려 개체 수 비용 없이 조선 건축의 포인트 컬러를 만든다.
+	if width <= 8.0:
+		return
+	var cols := _s31_dancheong()
+	var n := maxi(4, int(width / 12.0))
+	var seg := width / float(n)
+	for i in range(n):
+		var c: Color = cols[i % cols.size()]
+		draw_rect(Rect2(x_left + float(i) * seg, y, seg + 0.4, 5.0), Color(c.r * dim, c.g * dim, c.b * dim, 0.95))
+	draw_rect(Rect2(x_left - 1.0, y - 1.5, width + 2.0, 1.6), Color(0.94 * dim, 0.80 * dim, 0.38 * dim, 0.92))
+
+
+func _draw_s31_far_hanok(cam_x: float, horizon_y: float, mtn_mid: Color) -> void:
+	# Sprint 31 (39번): 수평선 너머 멀리 보이는 한옥 처마 실루엣 3채 (파라랙스 0.07 · 저비용)
+	var dim := 0.55 if phase == Phase.NIGHT else (0.82 if phase == Phase.DUSK_WARNING or phase == Phase.DAWN_SUMMARY else 1.0)
+	var body := Color(mtn_mid.r * dim, mtn_mid.g * dim, mtn_mid.b * dim, 0.78)
+	var roof := body.darkened(0.22)
+	var yb := horizon_y + 6.0
+	for i in range(3):
+		var hx := cam_x - 560.0 + float(i) * 480.0 + fmod(cam_x * 0.07, 190.0)
+		if hx < cam_x - 1000.0 or hx > cam_x + 1000.0:
+			continue
+		draw_rect(Rect2(hx - 30.0, yb - 15.0, 60.0, 15.0), body)
+		draw_colored_polygon(PackedVector2Array([Vector2(hx - 46.0, yb - 15.0), Vector2(hx - 30.0, yb - 25.0), Vector2(hx + 30.0, yb - 25.0), Vector2(hx + 46.0, yb - 15.0)]), roof)
+		draw_rect(Rect2(hx - 27.0, yb - 28.0, 54.0, 3.0), roof.darkened(0.12))
+
+
+func _draw_s31_horizon_haze(cam_x: float, view_l: float, view_w: float, sky_bot: Color, mtn_mid: Color) -> void:
+	# Sprint 31 (39번): 원경 한옥 + 섬별 수평선 안개 띠(3겹) — 유배도·단풍 섬·강화도·한양 모두 같은 규칙으로 적용
+	var cfg := _s31_gfx_cfg()
+	var bp := _get_bg_profile()
+	var style := str(bp.get("style", "misty_exile"))
+	if style != "hanyang_ruins":
+		_draw_s31_far_hanok(cam_x, ground_y - 84.0, mtn_mid)
+	var by_isl: Variant = cfg.get("fog_alpha_by_island", {})
+	var base_a := 0.10
+	if by_isl is Dictionary:
+		base_a = float((by_isl as Dictionary).get(style, 0.10))
+	match phase:
+		Phase.NIGHT:
+			base_a *= 0.55
+		Phase.DUSK_WARNING:
+			base_a *= 1.15
+		Phase.DAWN_SUMMARY:
+			base_a *= 1.20
+	var bands := int(cfg.get("fog_bands", 3))
+	var fog_c := Color(minf(1.0, sky_bot.r * 1.08), minf(1.0, sky_bot.g * 1.06), minf(1.0, sky_bot.b * 1.04), 1.0)
+	for i in range(bands):
+		var w := 420.0 + float(i) * 130.0
+		var fx := view_l + fmod(float(i * 530) + anim_time * (5.0 + float(i) * 2.5), view_w + w) - w
+		var fy := ground_y - 98.0 + float(i) * 15.0
+		var a_i := base_a * (1.0 - float(i) * 0.22)
+		draw_rect(Rect2(fx, fy, w, 16.0), Color(fog_c.r, fog_c.g, fog_c.b, a_i))
+		draw_rect(Rect2(fx + w * 0.2, fy - 8.0, w * 0.55, 10.0), Color(fog_c.r, fog_c.g, fog_c.b, a_i * 0.55))
+
+
+func _draw_s31_environment_fx(season_idx: int, winter: bool, cam_x: float, view_l: float, view_w: float) -> void:
+	# Sprint 31 (39번): 환경 애니메이션 — ① 떠다니는 빛 입자(단계별 색) ② 바람결 ③ 본진 모닥불 불티(밤·해질녘)/연기(낮)
+	var cfg := _s31_gfx_cfg()
+	var pk := _s31_phase_key()
+	var motes_cfg: Variant = cfg.get("motes_per_phase", {})
+	var motes := 10
+	if motes_cfg is Dictionary:
+		motes = int((motes_cfg as Dictionary).get(pk, 10))
+	var mote_col := Color(1.0, 0.92, 0.72, 0.46)
+	match phase:
+		Phase.DUSK_WARNING:
+			mote_col = Color(1.0, 0.66, 0.38, 0.52)
+		Phase.NIGHT:
+			mote_col = Color(0.74, 0.88, 1.0, 0.42)
+		Phase.DAWN_SUMMARY:
+			mote_col = Color(1.0, 0.82, 0.78, 0.48)
+	for i in range(motes):
+		var mx := view_l + fmod(float(i * 173 + 37) + anim_time * (6.0 + float(i % 3) * 3.0) + sin(anim_time * 0.6 + float(i)) * 30.0, view_w)
+		var rise := fmod(float((i * 97) % 260) + anim_time * (4.0 + float(i % 2) * 2.0), 240.0)
+		var my := ground_y - 24.0 - rise + sin(anim_time * 0.5 + float(i) * 1.1) * 10.0
+		var tw := 0.45 + 0.55 * absf(sin(anim_time * 1.8 + float(i) * 1.3))
+		draw_rect(Rect2(mx, my, 3.0, 3.0), Color(mote_col.r, mote_col.g, mote_col.b, mote_col.a * tw))
+	# 바람결 — 가늘고 옅은 흰 줄 3개가 천천히 흘러간다
+	var streaks := int(cfg.get("wind_streaks", 3))
+	var wa := 0.055 if phase == Phase.DAY else 0.07
+	for i in range(streaks):
+		var sx := view_l + fmod(float(i * 470) + anim_time * (16.0 + float(i) * 5.0), view_w + 220.0) - 220.0
+		var sy := 150.0 + float(i) * 52.0 + sin(anim_time * 0.4 + float(i)) * 10.0
+		draw_rect(Rect2(sx, sy, 130.0, 2.0), Color(1.0, 1.0, 1.0, wa))
+	# 본진 모닥불: 밤·해질녘엔 불티가 위로, 낮엔 옅은 연기 두 줄기
+	var tx := float(town_center.get("x", 0.0))
+	if tx >= view_l - 140.0 and tx <= view_l + view_w + 140.0:
+		if phase == Phase.NIGHT or phase == Phase.DUSK_WARNING:
+			var embers := int(cfg.get("ember_count", 6))
+			for i in range(embers):
+				var ep := fmod(anim_time * 0.7 + float(i) * 0.17, 1.0)
+				var ex := tx + sin(anim_time * 3.0 + float(i) * 1.7) * 12.0 + float(i % 3 - 1) * 5.0
+				var ey := ground_y - 34.0 - ep * 70.0
+				draw_rect(Rect2(ex, ey, 2.5, 2.5), Color(1.0, 0.70, 0.30, (1.0 - ep) * 0.85))
+		else:
+			var wisps := int(cfg.get("smoke_wisps", 2))
+			for i in range(wisps):
+				var sp := fmod(anim_time * 0.22 + float(i) * 0.5, 1.0)
+				var sx2 := tx + sin(anim_time * 0.9 + float(i) * 2.0) * 12.0 + float(i) * 6.0
+				var sy2 := ground_y - 44.0 - sp * 76.0
+				draw_rect(Rect2(sx2 - 8.0 - sp * 6.0, sy2, 20.0 + sp * 14.0, 5.0), Color(0.86, 0.88, 0.90, (1.0 - sp) * 0.13))
+
 
 func _draw_accent_glows(cam_x: float) -> void:
 	# Sprint 30 (31번): 포인트 컬러 — 큰 귀문·작은 귀문의 보랏빛 호흡 글로우 (화면 밖은 건너뜀)
@@ -14290,6 +14603,11 @@ func _draw_town_center() -> void:
 		draw_rect(Rect2(tx - 42.0, gy - 114.0, 84.0, 10.0), Color(0.28, 0.32, 0.42))
 		draw_rect(Rect2(tx - 78.0, gy - 100.0, 10.0, 6.0), Color(0.20, 0.24, 0.34))
 		draw_rect(Rect2(tx + 68.0, gy - 100.0, 10.0, 6.0), Color(0.20, 0.24, 0.34))
+		# Sprint 31 (39번): 처마 단청 띠 + 금빛 치미(용마루 끝 장식) — 한옥 본진의 포인트 컬러
+		var tc_dim := _s31_static_dim()
+		_draw_dancheong_eave(tx - 58.0, gy - 83.0, 116.0, tc_dim)
+		draw_rect(Rect2(tx - 82.0, gy - 105.0, 6.0, 5.0), Color(0.94 * tc_dim, 0.78 * tc_dim, 0.34 * tc_dim, 0.95))
+		draw_rect(Rect2(tx + 76.0, gy - 105.0, 6.0, 5.0), Color(0.94 * tc_dim, 0.78 * tc_dim, 0.34 * tc_dim, 0.95))
 		if tier >= 3:
 			# second storey
 			draw_rect(Rect2(tx - 46.0, gy - 140.0, 92.0, 28.0), Color(0.44, 0.20, 0.18))
@@ -14300,6 +14618,10 @@ func _draw_town_center() -> void:
 			draw_rect(Rect2(tx - 30.0, gy - 176.0, 60.0, 11.0), Color(0.28, 0.32, 0.42))
 			draw_rect(Rect2(tx - 68.0, gy - 158.0, 10.0, 6.0), Color(0.20, 0.24, 0.34))
 			draw_rect(Rect2(tx + 58.0, gy - 158.0, 10.0, 6.0), Color(0.20, 0.24, 0.34))
+			# Sprint 31 (39번): 2층 처마 단청 + 금빛 치미
+			_draw_dancheong_eave(tx - 44.0, gy - 143.0, 88.0, tc_dim)
+			draw_rect(Rect2(tx - 66.0, gy - 165.0, 6.0, 5.0), Color(0.94 * tc_dim, 0.78 * tc_dim, 0.34 * tc_dim, 0.95))
+			draw_rect(Rect2(tx + 60.0, gy - 165.0, 6.0, 5.0), Color(0.94 * tc_dim, 0.78 * tc_dim, 0.34 * tc_dim, 0.95))
 		# banner flag
 		draw_rect(Rect2(tx + 60.0, gy - 96.0, 3.0, 60.0), Color(0.34, 0.26, 0.16))
 		draw_rect(Rect2(tx + 63.0, gy - 94.0 + sin(anim_time * 4.0) * 1.5, 16.0, 10.0), Color(0.58, 0.20, 0.20))
@@ -15235,6 +15557,11 @@ func _draw_hidden_shrine() -> void:
 	draw_rect(Rect2(sx - 10.0, gy - 32.0, 20.0, 22.0), Color(0.18, 0.14, 0.12))
 	draw_rect(Rect2(sx - 28.0, gy - 52.0, 56.0, 12.0), Color(0.24, 0.26, 0.32))
 	draw_rect(Rect2(sx - 18.0, gy - 60.0, 36.0, 8.0), Color(0.28, 0.30, 0.36))
+	# Sprint 31 (39번): 사당 처마 단청 띠 + 금빛 처마 끝
+	var shd := _s31_static_dim()
+	_draw_dancheong_eave(sx - 26.0, gy - 43.0, 52.0, shd)
+	draw_rect(Rect2(sx - 32.0, gy - 54.0, 5.0, 4.0), Color(0.94 * shd, 0.78 * shd, 0.34 * shd, 0.95))
+	draw_rect(Rect2(sx + 27.0, gy - 54.0, 5.0, 4.0), Color(0.94 * shd, 0.78 * shd, 0.34 * shd, 0.95))
 	if opened:
 		# offering candles & glow
 		draw_circle(Vector2(sx, gy - 40.0), 46.0, Color(1.0, 0.72, 0.36, 0.14 + 0.03 * sin(anim_time * 6.0)))
@@ -16069,6 +16396,41 @@ func _draw_ground_details(view_l: float, view_w: float, cam_x: float, grass_col:
 			draw_rect(Rect2(px + 12.0, ground_y + 17.0, 26.0, 2.0), Color(0.86, 0.94, 0.98, 0.20 * rain_intensity))
 
 
+func get_visible_world_half_width(margin: float = 60.0) -> float:
+	# Sprint 31 (37번): 실제 창(논리) 폭의 절반 + 여유. 헤드리스/미확정 시 기존 기준선 780px 유지
+	#  stretch canvas_items + aspect expand: 16:9(1280x720)=640 · 20:9(1600x720)=800 · 4:3=640
+	var vw := 1280.0
+	if not is_headless_test and get_viewport() != null:
+		vw = get_viewport_rect().size.x
+	return maxf(780.0, vw * 0.5 + margin)
+
+
+func get_visible_world_y_span(margin: float = 120.0) -> Vector2:
+	# Sprint 31 (37번): 카메라(y=360) 기준 세로로 보이는 월드 y 범위 (위, 아래). 세로가 늘어나는 비율(4:3 등) 대응
+	var vh := 720.0
+	if not is_headless_test and get_viewport() != null:
+		vh = get_viewport_rect().size.y
+	var cy := 360.0
+	return Vector2(cy - vh * 0.5 - margin, cy + vh * 0.5 + margin)
+
+
+func get_intro_vertical_cover(span: Vector2) -> Vector2:
+	# Sprint 31 (37번): 인트로 세로 커버 (위 y, 높이) — 4:3처럼 화면이 세로로 늘어나는 비율도 빈틈없이 덮는다
+	var top := minf(-260.0, span.x)
+	var bottom := maxf(740.0, span.y)
+	return Vector2(top, bottom - top)
+
+
+func get_intro_cover_span(base_cam: float, cam_x: float, half_override: float = -1.0) -> Vector2:
+	# Sprint 31 (37번): 인트로 장면이 불투명하게 덮어야 할 가로 범위 (좌표 x, 폭).
+	#  기준 카메라 화면(base_cam 주변 view)과 패닝된 장면(cam_x±780)을 모두 포함 + 여유 60px →
+	#  어떤 패닝 위치·화면 비율에서도 좌우로 게임 배경이나 빈틈이 비치지 않는다.
+	var half := half_override if half_override > 0.0 else get_visible_world_half_width(90.0)
+	var left := minf(base_cam - half, cam_x - 780.0) - 60.0
+	var right := maxf(base_cam + half, cam_x + 780.0) + 60.0
+	return Vector2(left, right - left)
+
+
 func _get_bg_profile() -> Dictionary:
 	var bp: Variant = _get_region().get("bg_profile", {})
 	return bp if bp is Dictionary else {}
@@ -16244,6 +16606,9 @@ func _draw_territory_tower(bx: float, tier: int, side: int, dim: float) -> void:
 		if tier >= 3:
 			draw_rect(Rect2(bx - tw * 0.5 - 6.0, base_y - th * 0.55, 6.0, th * 0.55), stn_d)
 			draw_rect(Rect2(bx + tw * 0.5, base_y - th * 0.55, 6.0, th * 0.55), stn_d)
+	# Sprint 31 (39번): 성루 단청 띠 (2단계 이상 — 성문·망루 포인트)
+	if tier >= 2:
+		_draw_dancheong_eave(bx - tw * 0.5 + 4.0, base_y - th - 0.5, tw - 8.0, _s31_static_dim() * 0.95)
 	# 깃발
 	var pole_h := 26.0 + float(tier) * 6.0
 	draw_line(Vector2(bx, base_y - th - 4.0), Vector2(bx, base_y - th - 4.0 - pole_h), Color(0.30 * dim, 0.24 * dim, 0.16 * dim), 2.0)
@@ -17643,14 +18008,33 @@ func _ensure_archer_shop() -> void:
 	shops.sort_custom(func(a, b): return float(a["x"]) < float(b["x"]))
 
 
+func _play_general_encounter(kind: String, at_x: float) -> void:
+	# Sprint 31 (36번): 장군 조우 연출 시작 (1.0~2.0초로 제한 — 플레이를 막지 않게 짧게)
+	var dur := clampf(float(balance.get_value("general", "encounter_fx_sec", 1.6)), 1.0, 2.0)
+	general_encounter_kind = kind
+	general_encounter_total = dur
+	general_encounter_fx = dur
+	general_encounter_x = at_x
+
+
+func get_general_encounter_fx_state() -> Dictionary:
+	# Sprint 31 (36번): 조우 연출 상태 (그리기·테스트 공용)
+	if general_encounter_fx <= 0.0 or general_encounter_total <= 0.0:
+		return {"active": false, "kind": "", "progress": 0.0, "alpha": 0.0, "duration": 0.0, "x": general_encounter_x}
+	var pr := clampf(1.0 - general_encounter_fx / general_encounter_total, 0.0, 1.0)
+	return {"active": true, "kind": general_encounter_kind, "progress": pr, "alpha": 1.0 - pr, "duration": general_encounter_total, "x": general_encounter_x}
+
+
 func _start_general_join_event(gj: Dictionary) -> void:
 	general_join_event_active = true
 	general_join_announced = true
 	var cnt := int(gj.get("ambush_count", 2))
 	general_join_enemies = cnt
 	var variant := str(gj.get("ambush_variant", "swift"))
-	add_banner("궁장 발견! 도깨비 무리와 맞서고 있습니다 — 도깨비 %d마리를 물리치면 합류합니다" % cnt, 3.5)
+	add_banner("장군 발견! 도깨비 무리와 맞서고 있습니다 — 도깨비 %d마리를 물리치면 합류합니다" % cnt, 3.5)
 	play_sfx("alert")
+	_play_general_encounter("found", general_join_x)
+	_spawn_particles("spark", general_join_x, 12)
 	for i in range(cnt):
 		_spawn_dokkaebi(-1 if i % 2 == 0 else 1, variant, "small")
 		var e: Dictionary = dokkaebis[dokkaebis.size() - 1]
@@ -17676,13 +18060,14 @@ func _complete_general_join(gj: Dictionary) -> void:
 	_ensure_officer_stats(sub_u)
 	sub_u["officer_mode"] = "idle"
 	sub_u["officer_slot_side"] = SLOT_UNASSIGNED
-	_add_float_text("궁장 합류!", king_x, Color(0.60, 0.96, 1.0))
+	_add_float_text("장군 합류!", king_x, Color(0.60, 0.96, 1.0))
 	_ensure_archer_shop()
-	add_banner(str(gj.get("banner", "궁장 합류! 궁장과 부하 무관 1명이 일행에 합류합니다")), 4.5)
+	add_banner(str(gj.get("banner", "장군 합류! 장군과 부하 무관 1명이 일행에 합류합니다")), 4.5)
 	_spawn_particles("spark", king_x, 26)
 	_spawn_particles("spark", general["x"], 14)
 	shake_timer = maxf(shake_timer, 0.35)
 	play_sfx("win")
+	_play_general_encounter("joined", float(general["x"]))
 	_autosave("general_join")
 
 
@@ -17714,11 +18099,43 @@ func get_general_join_guide_text() -> String:
 	if gj.is_empty():
 		return ""
 	if general_join_event_active:
-		return "궁장이 도깨비 무리와 싸우고 있습니다 — 남은 도깨비 %d마리를 물리치면 합류합니다" % general_join_enemies
-	return "%s — 궁장이 도깨비와 맞서 버티고 있습니다. 가까이 가면 합류 이벤트가 시작됩니다" % str(gj.get("label", "궁장"))
+		return "장군이 도깨비 무리와 싸우고 있습니다 — 남은 도깨비 %d마리를 물리치면 합류합니다" % general_join_enemies
+	return "%s — 장군이 도깨비와 맞서 버티고 있습니다. 가까이 가면 합류 이벤트가 시작됩니다" % str(gj.get("label", "장군"))
 
 
 # ---- Sprint 23 draws ----
+func _draw_general_encounter_fx() -> void:
+	# Sprint 31 (36번): 장군 조우 연출 — 금빛 확산 고리 · 내려오는 빛줄기 · 흩날리는 금빛 입자 · 이름 강조 (1.6초)
+	var fx := get_general_encounter_fx_state()
+	if not bool(fx.get("active", false)):
+		return
+	var gx := float(fx.get("x", 0.0))
+	var gy := ground_y
+	var pr := float(fx.get("progress", 0.0))
+	var al := float(fx.get("alpha", 0.0))
+	# 1) 금빛 확산 고리 (두 겹, 시차)
+	for k in range(2):
+		var p2 := clampf((pr - float(k) * 0.22) / (1.0 - float(k) * 0.22), 0.0, 1.0)
+		if p2 <= 0.0 or p2 >= 1.0:
+			continue
+		draw_arc(Vector2(gx, gy - 40.0), 26.0 + p2 * 74.0, 0.0, TAU, 22, Color(1.0, 0.86, 0.40, (1.0 - p2) * 0.85), 3.0 - float(k))
+	# 2) 위에서 내려오는 금빛 빛줄기 3줄
+	for k in range(3):
+		var off := float(k - 1) * 22.0
+		draw_line(Vector2(gx + off * 0.35, gy - 190.0), Vector2(gx + off, gy - 14.0), Color(1.0, 0.88, 0.48, 0.38 * al), 3.0)
+	# 3) 흩날리는 금빛 입자 8개
+	for k in range(8):
+		var ang := float(k) * TAU / 8.0 + 0.4
+		var r := 18.0 + pr * 58.0 + float(k % 2) * 10.0
+		var px := gx + cos(ang) * r
+		var py := gy - 42.0 + sin(ang) * r * 0.72 - pr * 18.0
+		draw_rect(Rect2(px - 2.0, py - 2.0, 4.0, 4.0), Color(1.0, 0.90, 0.52, al))
+	# 4) 이름 강조 — 금빛 후광 + 강조 이름표
+	draw_circle(Vector2(gx, gy - 86.0), 26.0 + 6.0 * sin(pr * PI), Color(1.0, 0.86, 0.40, 0.22 * al))
+	var tag := "장군 조우!" if str(fx.get("kind", "")) == "found" else "장군 합류!"
+	_draw_nameplate(gx, gy - 108.0 - pr * 8.0, tag, Color(1.0, 0.92, 0.56))
+
+
 func _draw_general_join_site() -> void:
 	if general_join_event_active:
 		return
@@ -17735,9 +18152,10 @@ func _draw_general_join_site() -> void:
 	draw_rect(Rect2(jx - 6.0, gy - 38.0, 12.0, 18.0), Color(0.16, 0.44, 0.50))
 	draw_rect(Rect2(jx - 5.0, gy - 48.0, 10.0, 10.0), Color(0.92, 0.78, 0.64))
 	draw_rect(Rect2(jx + 10.0, gy - 60.0, 3.0, 42.0), Color(0.70, 0.58, 0.36))
-	draw_colored_polygon(PackedVector2Array([Vector2(jx + 13.0, gy - 60.0), Vector2(jx + 34.0, gy - 52.0), Vector2(jx + 13.0, gy - 44.0)]), Color(0.46, 0.72, 0.80))
+	draw_colored_polygon(PackedVector2Array([Vector2(jx + 13.0, gy - 60.0), Vector2(jx + 34.0, gy - 52.0), Vector2(jx + 13.0, gy - 44.0)]), Color(0.16, 0.62, 0.66, 0.96))
+	draw_rect(Rect2(jx + 13.0, gy - 60.0, 21.0, 2.0), Color(0.96, 0.82, 0.38, 0.95))
 	draw_circle(Vector2(jx + 20.0, gy - 20.0 + sin(anim_time * 3.0) * 3.0), 4.0, Color(1.0, 0.42, 0.30, 0.8))
-	_draw_nameplate(jx, gy - 72.0, "궁장 (고립) — 도깨비와 맞서는 중", Color(0.66, 0.96, 1.0))
+	_draw_nameplate(jx, gy - 72.0, "장군 (고립) — 도깨비와 맞서는 중", Color(0.66, 0.96, 1.0))
 
 
 func _draw_hidden_pieces() -> void:
@@ -17823,6 +18241,8 @@ func _draw_region_landmark() -> void:
 		draw_rect(Rect2(lx + 32.0, gy - 72.0, 10.0, 72.0), Color(0.62, 0.20, 0.16))
 		draw_rect(Rect2(lx - 44.0, gy - 92.0, 88.0, 14.0), Color(0.24, 0.26, 0.32))
 		draw_colored_polygon(PackedVector2Array([Vector2(lx - 56.0, gy - 90.0), Vector2(lx - 42.0, gy - 104.0), Vector2(lx + 42.0, gy - 104.0), Vector2(lx + 56.0, gy - 90.0)]), Color(0.28, 0.30, 0.36))
+		# Sprint 31 (39번): 궁궐 문 처마 단청 + 금빛 처마 끝 (불탄 한양에서도 남아 있는 단청 자락)
+		_draw_dancheong_eave(lx - 40.0, gy - 80.0, 80.0, _s31_static_dim())
 		draw_rect(Rect2(lx - 32.0, gy - 58.0, 64.0, 8.0), Color(0.44, 0.30, 0.20))
 		draw_rect(Rect2(lx - 30.0, gy - 50.0, 30.0, 50.0), Color(0.30, 0.18, 0.14))
 		draw_rect(Rect2(lx + 2.0, gy - 50.0, 30.0, 50.0), Color(0.24, 0.14, 0.12))
