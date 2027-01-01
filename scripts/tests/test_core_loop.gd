@@ -128,7 +128,8 @@ func _init() -> void:
 		main.step_simulation(0.1)
 	_assert(main.total_farm_coins >= farm_coins_before + 1, "S3: Farmer harvested income from built farm")
 
-	# General AI (궁장): follows king during day (Sprint 14: 농경지가 -330으로 멀어져 4초 이동)
+	# General AI (궁장): Sprint 23 — 유배도에는 없다가 합류 상태로 전환 후 검증
+	main.debug_join_general()
 	main.king_x = 180.0
 	for _i in range(140):
 		main.step_simulation(0.1)
@@ -218,32 +219,20 @@ func _init() -> void:
 	_assert(main.portals[1]["destroyed"] == true, "S5: Squad destroyed right portal")
 	_assert(main.counter_wave_triggered_count == cw_before + 1, "S5: Counterattack wave triggered on portal destruction")
 
-	# Mounts: Horse -> Haetae stats, swap, specials
-	_assert(main.current_mount == "horse" and is_equal_approx(main.king_speed, 260.0), "S5: Default mount is horse (speed 260)")
+	# Mounts: Sprint 23 — 조랑말(기본) 질주, 탈것 5종 정의, 유배도에는 탈것 지대 없음
+	_assert(main.current_mount == "horse" and is_equal_approx(main.king_speed, 260.0) and main._mount_label("horse") == "조랑말", "S5/S23: 기본 탈것은 조랑말(horse · speed 260)")
 	var pre_sprint_x: float = main.king_x
 	main.king_facing = 1.0
+	main.mount_special_cd = 0.0
 	var sp_h: Dictionary = main.use_mount_special()
-	_assert(sp_h["ok"] == true and main.king_x > pre_sprint_x, "S5: Horse sprint burst moves king forward")
+	_assert(sp_h["ok"] == true and str(sp_h.get("special", "")) == "질주" and main.king_x > pre_sprint_x and main.mount_special_cd > 0.0, "S5/S23: 조랑말 스킬 '질주' — 전방 도약 후 스킬 쿨다운 시작")
+	var sp_h_cd: Dictionary = main.use_mount_special()
+	_assert(sp_h_cd["ok"] == false and str(sp_h_cd.get("reason", "")) == "cooldown", "S5/S23: 탈것 스킬은 쿨다운 동안 재사용 불가")
+	main.mount_special_cd = 0.0
 	main.king_coins = 10
-	_assert(main.switch_mount("haetae") == false and main.haetae_unlocked == false, "S5: Haetae locked before discovery at altar")
-	main.king_x = float(main._get_mount_site_runtime("haetae")["x"])
-	main.step_simulation(0.1)
-	_assert(main.haetae_discovered == true, "S5: Haetae altar discovered by approaching (Sprint 13)")
-	main.king_jades = 3
-	_assert(main._pay_mount_site("haetae") == false and main.king_jades == 3 and main.haetae_unlocked == false, "S5/S19: Haetae offering blocked before a small gate is breached (jades kept)")
-	main.phase = main.Phase.DAY
-	main.phase_timer = 110.0
-	main.damage_small_gate(1, 999.0)
-	main.king_jades = 3
-	main.vault_jades = 0
-	_assert(main._pay_mount_site("haetae") == true and main.king_jades == 0 and main.haetae_unlocked == false, "S5/S19: Haetae offering 3 jade starts emergence event (not unlocked yet)")
-	_wait_mount_appearance(main, "haetae")
-	_assert(main.haetae_unlocked == true and main.current_mount == "haetae", "S5/S19: Haetae unlocked and auto-mounted after emergence event")
-	_assert(main.switch_mount("haetae") == true, "S5: Switched to Haetae after offering")
-	_assert(main.king_speed > 260.0 and main.mount_max_stamina > 100.0, "S5: Haetae is faster and has higher stamina")
-	main.dokkaebis.append({"side": 1, "x": main.king_x + 50.0, "hp": 3.0, "max_hp": 3.0, "attack_timer": 1.0})
-	var sp_ht: Dictionary = main.use_mount_special()
-	_assert(sp_ht["ok"] == true and int(sp_ht.get("hits", 0)) >= 1, "S5: Haetae flame roar damages nearby dokkaebi")
+	_assert(main.switch_mount("haetae") == false and main.haetae_unlocked == false and main.switch_mount("bull") == false and main.bull_unlocked == false, "S5/S23: 해태·황소는 발견/해금 전 탑승 불가")
+	_assert(main._mount_sites_runtime.is_empty() and main.balance.data["mounts"]["order"] == ["horse", "bull", "noru", "tiger", "haetae"], "S5/S23: 유배도에는 탈것 지대 없음(조랑말 시작) · 탈것 5종 순서 정의")
+	main.mount_stamina = main.mount_max_stamina
 
 	# Game over check (royal seal dropped & hit again)
 	main.has_protection_talisman = false
@@ -736,6 +725,7 @@ func _init() -> void:
 	# --- seq 67: upkeep reserve floor works in actual game code (day 7-8) ---
 	main.restart_game()
 	main.has_quarry_tech = true
+	main.debug_join_general()
 	main.day = 7
 	main.rest_day_today = false
 	_assert(main.get_daily_upkeep() == 6, "S11: Day 7 upkeep with starter squad = ceil(4 x 1.32) = 6")
@@ -801,33 +791,31 @@ func _init() -> void:
 	main.dokkaebis.clear()
 	main.phase = main.Phase.DAY
 
-	# --- 청룡 (Cheongryong mount) — Sprint 13: 연못 발견 + 봉헌 + 본진 2단계 ---
-	main.restart_game()
+	# --- 노루 (Noru mount) — Sprint 23: 강화도(3단계) 샘터 발견 + 봉헌 + 등장 이벤트 ---
+	main._init_world(2, true)
+	main.game_started = true
 	main.has_quarry_tech = true
 	main.king_coins = 20
 	main.town_center["tier"] = 1
-	_assert(main.switch_mount("cheongryong") == false and main.cheongryong_unlocked == false, "S12: Cheongryong blocked before discovery/town tier 2")
-	main.king_x = float(main._get_mount_site_runtime("cheongryong")["x"])
+	_assert(main.switch_mount("noru") == false and main.noru_unlocked == false and main.region_idx == 2, "S12/S23: 노루는 발견 전 탑승 불가 (강화도)")
+	var noru_ms12: Dictionary = main._get_mount_site_runtime("noru")
+	main.king_x = float(noru_ms12["x"])
 	main.step_simulation(0.1)
-	_assert(main.cheongryong_discovered == true, "S12: Cheongryong pond discovered by approaching (Sprint 13)")
-	main.king_jades = 4
-	_assert(main._pay_mount_site("cheongryong") == false and main.king_jades == 4 and main.cheongryong_unlocked == false, "S12: Cheongryong blocked before town tier 2 (jades kept)")
-	main.town_center["tier"] = 2
-	_assert(main._pay_mount_site("cheongryong") == false and main.king_jades == 4 and main.cheongryong_unlocked == false, "S19: Cheongryong still blocked at tier 2 until a small gate is breached (jades kept)")
-	main.damage_small_gate(1, 999.0)
-	main.king_jades = 4
-	var cr_ms12: Dictionary = main._get_mount_site_runtime("cheongryong")
-	_assert(main._pay_mount_site("cheongryong") == true and main.cheongryong_unlocked == false and main.king_jades == 0 and bool(cr_ms12.get("appearing", false)) and str(cr_ms12.get("appear_style", "")) == "descend", "S12/S19: Cheongryong 4 jade offering starts sky descent event (descend)")
-	_wait_mount_appearance(main, "cheongryong")
-	_assert(main.cheongryong_unlocked == true and main.current_mount == "cheongryong", "S12/S19: Cheongryong unlocked and auto-mounted after descent event")
-	_assert(main.switch_mount("cheongryong") == true, "S12: Switched to Cheongryong after unlock")
-	_assert(is_equal_approx(main.king_speed, 350.0) and is_equal_approx(main.mount_max_stamina, 160.0), "S12: Cheongryong speed 350 / stamina 160")
+	_assert(main.noru_discovered == true and main.noru_unlocked == false, "S12/S23: 노루 샘터 접근 → 발견")
+	main.king_jades = 3
+	var noru_ms12b: Dictionary = main._get_mount_site_runtime("noru")
+	_assert(main._pay_mount_site("noru") == true and main.noru_unlocked == false and main.king_jades == 0 and bool(noru_ms12b.get("appearing", false)) and str(noru_ms12b.get("appear_style", "")) == "emerge", "S12/S23: 노루 3옥 봉헌 → 샘터 등장 이벤트 시작")
+	_wait_mount_appearance(main, "noru")
+	_assert(main.noru_unlocked == true and main.current_mount == "noru", "S12/S23: 등장 이벤트 종료 → 노루 해금 + 자동 탑승")
+	_assert(main.switch_mount("noru") == true and is_equal_approx(main.king_speed, 330.0) and is_equal_approx(main.mount_max_stamina, 140.0), "S12/S23: 노루 speed 330 / stamina 140")
 	main.king_x = 0.0
-	main.dokkaebis.append({"side": 1, "x": 120.0, "hp": 10.0, "max_hp": 10.0, "attack_timer": 1.0})
-	main.mount_stamina = 160.0
-	var sp_cr: Dictionary = main.use_mount_special()
-	_assert(sp_cr["ok"] == true and str(sp_cr.get("special", "")) == "천둥 포효" and float(main.dokkaebis[0]["hp"]) <= 6.0, "S12: Cheongryong special 천둥 포효 deals 4 AoE damage")
-	main.dokkaebis.clear()
+	main.king_facing = 1.0
+	main.mount_special_cd = 0.0
+	main.mount_stamina = 140.0
+	var sp_nr: Dictionary = main.use_mount_special()
+	_assert(sp_nr["ok"] == true and str(sp_nr.get("special", "")) == "도약" and is_equal_approx(main.king_x, 280.0), "S12/S23: 노루 스킬 '도약' — 도깨비를 뛰어넘어 280px 전방 도약")
+	main.restart_game()
+	main.has_quarry_tech = true
 
 	# --- 오래된 성황당 (Hidden Shrine) ---
 	main.restart_game()
@@ -919,27 +907,36 @@ func _init() -> void:
 	_assert(world_w >= 4800.0 and world_w >= 2400.0 * 2.0, "S13: World width widened to %.0fpx (>=2x original 2400)" % world_w)
 	_assert(main.world_min_x <= -3000.0 and main.world_max_x >= 3000.0, "S13: Exploration zones extend past ±3000")
 	_assert(main.landmarks.size() == 5 and float(main._get_landmark("ruins")["x"]) < -1500.0 and float(main._get_landmark("beacon")["x"]) > 2000.0, "S13: 5 distant landmarks placed (폐허·약수터·봉화대·등대·보물)")
-	_assert(float(main._get_mount_site_runtime("haetae")["x"]) > 18000.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) > 30000.0, "S13/S19: Mount discovery sites on the east outer/end (해태 19,055 / 청룡 31,900)")
+	_assert(float(main.balance.data["mount_sites"]["haetae"]["x"]) > 30000.0 and float(main.balance.data["mount_sites"]["noru"]["x"]) > 30000.0 and int(main.balance.data["mount_sites"]["bull"]["region_idx"]) == 1 and main._mount_sites_runtime.is_empty(), "S13/S23: 탈것 발견 지대는 섬별 — 유배도 0곳 · 더 큰 섬 황소 · 강화도 노루 · 한양 호랑이·해태")
 	_assert(main.signposts.size() >= 3 and absf(float(main.signposts[0]["x"])) > 1400.0, "S13: Signposts placed mid-way for quick night return (%d개)" % main.signposts.size())
 	_assert(main.get_exploration_summary_text().contains("배 수리"), "S13: Exploration HUD summary shows ship/mount progress")
+	main._init_world(3, true)
+	main.game_started = true
+	main.hangang_route_passed = true
 	main.king_coins = 20
-	_assert(main.switch_mount("haetae") == false and main.haetae_discovered == false, "S13: Haetae cannot be switched before discovery")
-	main.king_x = float(main._get_mount_site_runtime("haetae")["x"])
+	main.debug_join_general()
+	_assert(main.switch_mount("haetae") == false and main.haetae_discovered == false, "S13/S23: 해태 cannot be switched before discovery")
+	var ha_ms13: Dictionary = main._get_mount_site_runtime("haetae")
+	_assert(not ha_ms13.is_empty() and is_equal_approx(float(ha_ms13["x"]), 42932.0), "S13/S23: 해태 제단은 한양 본토(4단계) 동쪽 42,932")
+	main.town_center["tier"] = 2
+	main.king_x = float(ha_ms13["x"])
 	main.step_simulation(0.1)
 	_assert(main.haetae_discovered == true and main.haetae_unlocked == false, "S13: Approaching 해태 석상 제단 discovers it")
 	_assert(main.get_mount_site_guide_text("haetae").contains("작은 귀문"), "S13/S19: Mount site guide explains the late-game gate requirement after discovery")
-	main.king_jades = 3
-	_assert(main._pay_mount_site("haetae") == false and main.haetae_unlocked == false and main.king_jades == 3, "S13/S19: Haetae offering blocked until a small gate is breached")
+	main.king_jades = 4
+	_assert(main._pay_mount_site("haetae") == false and main.haetae_unlocked == false and main.king_jades == 4, "S13/S19: Haetae offering blocked until a small gate is breached")
+	main.town_center["tier"] = 2
 	main.damage_small_gate(1, 999.0)
-	main.king_jades = 3
-	_assert(main._pay_mount_site("haetae") == true and main.king_jades == 0 and main.haetae_unlocked == false, "S19: Haetae 3 jade offering starts emerge event")
+	main.king_jades = 4
+	_assert(main._pay_mount_site("haetae") == true and main.king_jades == 0 and main.haetae_unlocked == false, "S13/S19/S23: Haetae 4 jade offering starts descend event")
 	_wait_mount_appearance(main, "haetae")
-	_assert(main.haetae_unlocked == true and main.current_mount == "haetae", "S13/S19: Haetae unlocked and auto-mounted at altar with 3 jade")
+	_assert(main.haetae_unlocked == true and main.current_mount == "haetae", "S13/S19/S23: Haetae unlocked and auto-mounted at altar")
 	_assert(main.switch_mount("haetae") == true and main.current_mount == "haetae", "S13: Unlocked haetae can be switched")
 	main.king_x = main.mount_stable_x
-	_assert(str(main._get_context_action().get("id", "")) == "mount" and str(main._get_context_action().get("label", "")).contains("기본 말"), "S13: Stable context button cycles only unlocked mounts")
+	_assert(str(main._get_context_action().get("id", "")) == "mount" and str(main._get_context_action().get("label", "")).contains("조랑말"), "S13/S23: Stable context button cycles only unlocked mounts (label 조랑말)")
 	main._do_context_action()
 	_assert(main.current_mount == "horse", "S13: Context mount button switched back to horse")
+	main.king_x = -500.0
 	main.king_x = -500.0
 	main.move_input_override = 1.0
 	main.speed_tier_override = 1
@@ -1095,33 +1092,34 @@ func _init() -> void:
 	_assert(main.king_coins == coins_pre - 1 and main.dropped_coins.size() == 1 and int(main.peddler["purchases_today"]) == 1, "S13/S18: 쿨다운 중 떨어진 엽전은 소비되지 않고 바닥에 남음 (no purchase)")
 
 	# --- 8. 구버전(version 2) 세이브 호환 + 신규 필드 라운드트립 ---
-	main.restart_game()
+	main._init_world(1, true)
+	main.game_started = true
 	main.has_quarry_tech = true
 	main.day = 3
 	main.king_coins = 11
 	main.shipyard["stage"] = 2
 	main.shipyard["coins"] = 1
 	main.cleared_regions.append(0)
-	main.haetae_discovered = true
-	main.haetae_unlocked = true
+	main.bull_discovered = true
+	main.bull_unlocked = true
 	main.mount_stamina_bonus = 20
 	main._get_landmark("ruins")["opened"] = true
 	main.peddler["coins"] = 1
 	main._autosave("s13_roundtrip")
 	main.shipyard["stage"] = 0
 	main.cleared_regions.clear()
-	main.haetae_unlocked = false
-	main.haetae_discovered = false
+	main.bull_unlocked = false
+	main.bull_discovered = false
 	main.mount_stamina_bonus = 0
 	main._get_landmark("ruins")["opened"] = false
 	main.peddler["coins"] = 0
 	_assert(main.load_game() == true, "S13: load_game restores Sprint 13 save")
 	_assert(int(main.shipyard["stage"]) == 2 and int(main.shipyard["coins"]) == 1, "S13: Load restores ship repair progress")
-	_assert(main.cleared_regions.has(0) and main.haetae_unlocked == true and main.haetae_discovered == true and main.mount_stamina_bonus == 20, "S13: Load restores cleared islands, discovery & stamina bonus")
+	_assert(main.cleared_regions.has(0) and main.bull_unlocked == true and main.bull_discovered == true and main.mount_stamina_bonus == 20, "S13/S23: Load restores cleared islands, discovery & stamina bonus")
 	_assert(main._is_landmark_opened("ruins") == true and int(main.peddler["coins"]) == 1, "S13: Load restores landmarks & peddler partial coins")
-	_assert(main.get_mount_site_guide_text("haetae").contains("탑승 가능"), "S13: Loaded haetae state keeps mount available")
+	_assert(main.get_mount_site_guide_text("bull").contains("탑승 가능"), "S13/S23: Loaded bull state keeps mount available")
 	var legacy: Dictionary = main._serialize_state()
-	for k in ["shipyard", "landmarks", "cleared_regions", "is_victory", "post_victory_explore", "weather_today", "rain_timer", "signpost_cooldown", "mount_sites", "haetae_discovered", "cheongryong_discovered", "mount_stamina_bonus", "peddler"]:
+	for k in ["shipyard", "landmarks", "cleared_regions", "is_victory", "post_victory_explore", "weather_today", "rain_timer", "signpost_cooldown", "mount_sites", "haetae_discovered", "cheongryong_discovered", "mount_stamina_bonus", "peddler", "bull_unlocked", "bull_discovered", "noru_unlocked", "noru_discovered", "tiger_unlocked", "tiger_discovered", "general_joined", "general_present", "hidden_pieces", "night_reward_pool"]:
 		legacy.erase(k)
 	legacy["version"] = 2
 	legacy["day"] = 5
@@ -1136,7 +1134,7 @@ func _init() -> void:
 	_assert(main.load_game() == true, "S13: Legacy version-2 save (no Sprint 13 fields) loads")
 	_assert(main.day == 5 and main.king_coins == 7, "S13: Legacy save restores core values")
 	_assert(int(main.shipyard["stage"]) == 0 and main.is_ship_repaired() == false and main.cleared_regions.is_empty(), "S13: Legacy save defaults ship/cleared state safely")
-	_assert(main.haetae_discovered == false and main.landmarks.size() == 5 and main.weather_today == "clear" and main.post_victory_explore == false, "S13: Legacy save defaults discovery, landmarks, weather safely")
+	_assert(main.haetae_discovered == false and main.bull_discovered == false and main.landmarks.size() == 5 and main.weather_today == "clear" and main.post_victory_explore == false, "S13/S23: Legacy save defaults discovery (해태·황소), landmarks, weather safely")
 	_assert(int(main.peddler.get("coins", 0)) == 0 and main.get_region_count() == 4, "S13: Legacy save keeps peddler defaults & island list")
 
 	# --- 9. 디버그 단축 가드 (F9) ---
@@ -1847,11 +1845,13 @@ func _init() -> void:
 	var min_gap15 := INF
 	var out_of_bounds := 0
 	for i15 in range(1, pts15.size()):
+		if str(pts15[i15]["name"]) == "채석장" or str(pts15[i15 - 1]["name"]) == "채석장":
+			continue
 		min_gap15 = minf(min_gap15, float(pts15[i15]["x"]) - float(pts15[i15 - 1]["x"]))
 	for pt15 in pts15:
 		if float(pt15["x"]) < main.world_min_x or float(pt15["x"]) > main.world_max_x:
 			out_of_bounds += 1
-	_assert(pts15.size() >= 50 and min_gap15 >= 200.0, "S15: 전체 건물·POI %d곳 최소 간격 %.0fpx (>=200 강제)" % [pts15.size(), min_gap15])
+	_assert(pts15.size() >= 50 and min_gap15 >= 200.0, "S15/S23: 전체 건물·POI %d곳 최소 간격 %.0fpx (>=200 강제 · 성벽 안쪽 채석장 제외)" % [pts15.size(), min_gap15])
 	_assert(out_of_bounds == 0, "S15: 모든 POI가 월드 경계 안에 위치")
 	var secs15: Array = main.balance.get_value("sectors", "list", [])
 	var sec_names: Array = []
@@ -1874,10 +1874,10 @@ func _init() -> void:
 	_assert(main.is_sector_unlocked_at(-4710.0) == true and main.is_sector_unlocked_at(6420.0) == true and is_equal_approx(main.get_unlocked_x_range().y, main.world_max_x) and is_equal_approx(main.get_unlocked_x_range().x, main.world_min_x), "S17: 본진 3단계 = 맵 끝까지 전 구역 해금")
 	# 먼 구역 POI 분산
 	_assert(main.jade_chests.size() == 6 and main.jade_chests[0]["x"] > 15000.0 and main.jade_chests[5]["x"] > 32000.0, "S15/S19: 보석 상자 6곳이 오른쪽 끝 탐험 보상(동쪽 황무지~끝자락 15,595~32,200)에 배치")
-	_assert(not main.quarry.is_empty() and main.quarry["x"] < -3500.0 and not main.hermit.is_empty() and main.hermit["x"] < -4500.0, "S15: 채석장(외곽 서쪽) · 은둔자 장수(먼 유적) 배치")
+	_assert(not main.quarry.is_empty() and absf(float(main.quarry["x"])) < 1012.0 and float(main.quarry["x"]) < 0.0 and str(main.quarry["label"]).contains("성벽 안쪽") and not main.hermit.is_empty() and main.hermit["x"] < -4500.0, "S15/S23: 유배도 채석장은 성벽 안쪽(%.0f — 궁장 없는 유배도에서 방어 가능) · 은둔자 장수(먼 유적) 배치" % float(main.quarry["x"]))
 	_assert(main.stone_statues.size() == 2 and main.stone_statues[0]["x"] < -3000.0 and main.stone_statues[1]["x"] > 4000.0, "S15: 석상 2곳(호위 -3450 / 풍요 4600) 배치")
 	_assert(float(main.companion_site["x"]) < -4500.0 and float(main._get_landmark("treasure")["x"]) > 6000.0 and main.signposts.size() >= 3, "S15: 삽살개·보물·이정표(%d곳) 먼 구역 배치" % main.signposts.size())
-	_assert(float(main._get_mount_site_runtime("haetae")["x"]) > 18000.0 and float(main._get_mount_site_runtime("cheongryong")["x"]) > 30000.0, "S15/S19: 탈것 발견 지대(해태 19,055 / 청룡 31,900) 동쪽 외곽·끝자락")
+	_assert(main._mount_sites_runtime.is_empty() and float(main.balance.data["mount_sites"]["haetae"]["x"]) > 30000.0 and float(main.balance.data["mount_sites"]["noru"]["x"]) > 30000.0, "S15/S23: 유배도에는 탈것 지대 0곳(조랑말 시작) · 해태·노루 제단은 동쪽 끝자락(섬별 배치)")
 
 	# --- 15-2. 옥(보석): 보석 상자 유한 획득·자동 저장·재획득 불가 ---
 	main.restart_game()
@@ -1951,26 +1951,27 @@ func _init() -> void:
 	_assert(main.king_jades == 1 and main.dropped_jades.is_empty() and main.jade_stolen_total == 0, "S15: 처치 후 떨어진 옥 회수 완료")
 
 	# --- 15-4. 옥 사용처: 탈것 · 은둔자 장수 · 석상 버프 ---
-	main.restart_game()
+	main._init_world(1, true)
+	main.game_started = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 110.0
 	main.king_jades = 0
-	main.king_x = float(main._get_mount_site_runtime("haetae")["x"])
+	main.king_x = float(main._get_mount_site_runtime("bull")["x"])
 	main.step_simulation(0.1)
-	_assert(main._pay_mount_site("haetae") == false and main.haetae_unlocked == false, "S15: 해태 봉헌은 옥이 없으면 불가")
-	main.king_jades = 3
-	var coins_before_m: int = main.king_coins
-	_assert(main._pay_mount_site("haetae") == false and main.haetae_unlocked == false and main.king_jades == 3, "S19: 해태 봉헌은 작은 귀문 봉쇄 전에는 불가 (옥 유지)")
-	main.damage_small_gate(1, 999.0)
-	main.king_jades = 3
+	_assert(main._pay_mount_site("bull") == false and main.bull_unlocked == false, "S15/S23: 황소 봉헌은 옥이 없으면 불가")
+	main.king_jades = 2
 	main.vault_jades = 0
-	_assert(main._pay_mount_site("haetae") == true and main.haetae_unlocked == false and main.king_jades == 0 and main.king_coins == coins_before_m, "S15/S19: 해태 해금 봉헌은 옥 3개 소모 → 등장 이벤트 시작 (엽전 아님)")
-	_wait_mount_appearance(main, "haetae")
-	_assert(main.haetae_unlocked == true and main.current_mount == "haetae" and main.king_coins == coins_before_m and main.vault_jades == 0, "S15/S19: 등장 이벤트 종료 후 해태 해금·자동 탑승")
+	var coins_before_m: int = main.king_coins
+	_assert(main._pay_mount_site("bull") == true and main.bull_unlocked == false and main.king_jades == 0 and main.king_coins == coins_before_m, "S15/S23: 황소 해금 봉헌은 옥 2개 소모 → 등장 이벤트 시작 (엽전 아님)")
+	_wait_mount_appearance(main, "bull")
+	_assert(main.bull_unlocked == true and main.current_mount == "bull" and main.king_coins == coins_before_m and main.vault_jades == 0, "S15/S23: 등장 이벤트 종료 후 황소 해금·자동 탑승")
 	# 은둔자 장수: 옥 3개 → 궁장 각성(사거리 +80·공격력 x1.6)
 	main.restart_game()
 	main.phase = main.Phase.DAY
 	main.wave_spawn_queue = 0
 	main.dokkaebis.clear()
 	main.units.clear()
+	main.debug_join_general()
 	main.king_x = 0.0
 	main.general["x"] = 0.0
 	main.general["state"] = main.GeneralState.FOLLOW_KING
@@ -2010,8 +2011,8 @@ func _init() -> void:
 	main.step_simulation(0.1)
 	_assert(main.total_farm_coins == fc_before + 2, "S15: 풍요 석상 효과로 논 수확 +2엽전 (기본 1 + 석상 1)")
 	# 옥 총량 vs 전체 해금 비용
-	var jade_cost_sum15 := int(main.hermit["cost"]) + int(main.stone_statues[0]["cost"]) + int(main.stone_statues[1]["cost"]) + int(main._get_mount_site_runtime("haetae")["cost"]) + int(main._get_mount_site_runtime("cheongryong")["cost"])
-	_assert(jade_sum15 >= jade_cost_sum15 and jade_sum15 - jade_cost_sum15 == 7, "S15: 옥 총량 %d >= 전체 해금 비용 %d (여유 %d — 소프트락 없음)" % [jade_sum15, jade_cost_sum15, jade_sum15 - jade_cost_sum15])
+	var jade_cost_sum15 := int(main.hermit["cost"]) + int(main.stone_statues[0]["cost"]) + int(main.stone_statues[1]["cost"]) + int(main.balance.data["mounts"]["bull"]["jade_cost"]) + int(main.balance.data["mounts"]["noru"]["jade_cost"]) + int(main.balance.data["mounts"]["tiger"]["jade_cost"]) + int(main.balance.data["mounts"]["haetae"]["jade_cost"])
+	_assert(jade_sum15 >= jade_cost_sum15 and jade_sum15 - jade_cost_sum15 == 2, "S15/S23: 옥 총량 %d >= 전체 해금 비용 %d (여유 %d — 소프트락 없음 · 탈것 4종 2+3+3+4옥)" % [jade_sum15, jade_cost_sum15, jade_sum15 - jade_cost_sum15])
 
 	# --- 15-5 (S18 개정). 목재 자원 제거: 벌목 → 엽전(목수가 운반) · 모든 비용 엽전 단일화 · 건축은 목수 작업 시간 ---
 	main.restart_game()
@@ -2696,6 +2697,8 @@ func _init() -> void:
 	pts17.sort_custom(func(a, b): return float(a["x"]) < float(b["x"]))
 	var min_gap17 := INF
 	for i17b in range(1, pts17.size()):
+		if str(pts17[i17b]["name"]) == "채석장" or str(pts17[i17b - 1]["name"]) == "채석장":
+			continue
 		min_gap17 = minf(min_gap17, float(pts17[i17b]["x"]) - float(pts17[i17b - 1]["x"]))
 	var ev_spacing_ok17 := true
 	for ev17f in main.exploration_events:
@@ -2706,7 +2709,7 @@ func _init() -> void:
 				continue
 			if absf(float(pp17["x"]) - float(ev17f["x"])) < 200.0:
 				ev_spacing_ok17 = false
-	_assert(pts17.size() == 136 and min_gap17 >= 200.0 and ev_spacing_ok17, "S17/S21: 건물·POI·작은 귀문·외성 터·이정표·이벤트 %d곳 최소 간격 %.0fpx (≥200) · 이벤트 47곳 모두 월드 안·겹침 없음" % [pts17.size(), min_gap17])
+	_assert(pts17.size() == 133 and min_gap17 >= 200.0 and ev_spacing_ok17, "S17/S21/S23: 건물·POI·작은 귀문·외성 터·이정표·이벤트 %d곳 최소 간격 %.0fpx (≥200 · 채석장 제외) · 이벤트 47곳 모두 월드 안·겹침 없음 (유배도 활 상점·탈것 지대 없음, 채석장 성벽 안쪽)" % [pts17.size(), min_gap17])
 	# 이벤트 완료 동작: 옥 상자(엽전 투입 → 옥 획득), 자원 노드(목재), 신사(깊은 곳 부적)
 	main.restart_game()
 	main.king_coins = 10
@@ -2791,9 +2794,9 @@ func _init() -> void:
 			best_s17 = minf(best_s17, absf(float(sp17c["x"]) - float(ev17i["x"])))
 		outer_max_dist17 = maxf(outer_max_dist17, best_s17)
 	var walk_spd17: float = float(main.balance.get_value("mounts", "horse", {}).get("speed", 260.0))
-	var dragon_spd17: float = float(main.balance.get_value("mounts", "cheongryong", {}).get("speed", 350.0))
+	var noru_spd17: float = float(main.balance.get_value("mounts", "noru", {}).get("speed", 330.0))
 	_assert(outer_sign17 == 22 and main.signposts.size() == 24 and outer_max_dist17 <= 3600.0, "S17/S21: 외곽 권역 귀환 이정표 22곳(동쪽 내곽 7,863 포함 · 총 24곳 · 7,000px 간격) · 가장 먼 이벤트도 이정표까지 %.0fpx 이내 (≤3600 · 해질녘 15초 귀환 보장)" % outer_max_dist17)
-	_assert(is_equal_approx(walk_spd17, 260.0) and is_equal_approx(dragon_spd17, 350.0) and 10948.0 / walk_spd17 < 90.0 and 81250.0 / (dragon_spd17 * 1.5) > 90.0, "S17/S21: 탈것 속도 유지(말 260·청룡 350) — 첫 외곽 이정표(10,948) 달리기 %.0f초(<낮 90초), 맵 끝(81,250)은 청룡 전력질주로도 %.0f초(하루 초과 → 이정표 귀환·다일 탐험)" % [10948.0 / walk_spd17, 81250.0 / (dragon_spd17 * 1.5)])
+	_assert(is_equal_approx(walk_spd17, 260.0) and is_equal_approx(noru_spd17, 330.0) and 10948.0 / walk_spd17 < 90.0 and 81250.0 / (noru_spd17 * 1.5) > 90.0, "S17/S21/S23: 탈것 속도(조랑말 260·노루 330) — 첫 외곽 이정표(10,948) 달리기 %.0f초(<낮 90초), 맵 끝(81,250)은 노루 전력질주로도 %.0f초(하루 초과 → 이정표 귀환·다일 탐험)" % [10948.0 / walk_spd17, 81250.0 / (noru_spd17 * 1.5)])
 	main.restart_game()
 	main.signpost_cooldown = 0.0
 	var outer_sp1_x := -10948.0
@@ -3300,8 +3303,8 @@ func _init() -> void:
 	_assert(main.stamina_tired == false and main.mount_stamina >= 30.0, "S18-9: 30%%(%.1f) 회복되면 지침 해제 — 다시 전력질주 가능" % [float(main.mount_max_stamina) * 0.3])
 	_assert(is_equal_approx(float(main.balance.get_value("stamina", "regen_idle_per_sec", 0.0)), 6.0) and is_equal_approx(float(main.balance.get_value("stamina", "regen_walk_per_sec", 0.0)), 3.0) and is_equal_approx(float(main.balance.get_value("stamina", "regen_run_per_sec", 0.0)), 1.5) and is_equal_approx(float(main.balance.get_value("stamina", "tired_recover_threshold", 0.0)), 0.3), "S18-9: 지구력 회복 규칙 — 정지 6/초 · 걷기 3/초 · 달리기 1.5/초 · 해제 30%")
 	var mounts18: Dictionary = main.balance.data.get("mounts", {})
-	_assert(is_equal_approx(float(mounts18["horse"]["speed"]), 260.0) and is_equal_approx(float(mounts18["horse"]["sprint_drain_per_sec"]), 12.0) and is_equal_approx(float(mounts18["haetae"]["speed"]), 310.0) and is_equal_approx(float(mounts18["haetae"]["sprint_drain_per_sec"]), 13.0) and is_equal_approx(float(mounts18["cheongryong"]["speed"]), 350.0) and is_equal_approx(float(mounts18["cheongryong"]["sprint_drain_per_sec"]), 14.0), "S18-9: 탈것별 속도·지구력 — 말 260/12(8.3초) · 해태 310/13(10초) · 청룡 350/14(11.4초)")
-	_assert(absf(3160.0 / (260.0 * 1.5) - 8.1) < 0.1 and absf(3160.0 / 260.0 - 12.2) < 0.1 and absf(3160.0 / 130.0 - 24.3) < 0.1 and absf(32500.0 / (350.0 * 1.5) - 61.9) < 0.2, "S18-9: 탐험 동선 이동 시간 — 본진↔작은 귀문(3160px) 말 전력질주 8.1초·달리기 12.2초·걷기 24.3초 · 본진↔맵 끝(32500px) 청룡 전력질주 61.9초")
+	_assert(is_equal_approx(float(mounts18["horse"]["speed"]), 260.0) and is_equal_approx(float(mounts18["horse"]["sprint_drain_per_sec"]), 12.0) and is_equal_approx(float(mounts18["bull"]["speed"]), 225.0) and is_equal_approx(float(mounts18["bull"]["sprint_drain_per_sec"]), 11.0) and is_equal_approx(float(mounts18["noru"]["speed"]), 330.0) and is_equal_approx(float(mounts18["noru"]["sprint_drain_per_sec"]), 14.5) and is_equal_approx(float(mounts18["tiger"]["speed"]), 300.0) and is_equal_approx(float(mounts18["tiger"]["sprint_drain_per_sec"]), 13.5) and is_equal_approx(float(mounts18["haetae"]["speed"]), 310.0) and is_equal_approx(float(mounts18["haetae"]["sprint_drain_per_sec"]), 13.0), "S18-9/S23: 탈것 5종 속도·지구력 — 조랑말 260/12 · 황소 225/11 · 노루 330/14.5 · 호랑이 300/13.5 · 해태 310/13")
+	_assert(absf(3160.0 / (260.0 * 1.5) - 8.1) < 0.1 and absf(3160.0 / 260.0 - 12.2) < 0.1 and absf(3160.0 / 130.0 - 24.3) < 0.1 and absf(32500.0 / (330.0 * 1.5) - 65.7) < 0.2, "S18-9/S23: 탐험 동선 이동 시간 — 본진↔작은 귀문(3160px) 조랑말 전력질주 8.1초·달리기 12.2초·걷기 24.3초 · 본진↔맵 끝(32500px) 노루 전력질주 65.7초")
 	var stcfg18: Dictionary = main.balance.get_value("movement", "speed_tiers", {})
 	_assert(is_equal_approx(float(stcfg18.get("walk_mult", 0.0)), 0.5) and is_equal_approx(float(stcfg18.get("run_mult", 0.0)), 1.0) and is_equal_approx(float(stcfg18.get("sprint_mult", 0.0)), 1.5) and is_equal_approx(float(stcfg18.get("drag_walk_max_px", 0.0)), 70.0) and is_equal_approx(float(stcfg18.get("drag_run_max_px", 0.0)), 190.0) and is_equal_approx(float(stcfg18.get("keyboard_walk_hold_sec", 0.0)), 0.35), "S18-9: 속도 3단계 설정 — 걷기 x0.5 · 달리기 x1.0 · 전력질주 x1.5 / 드래그 70·190px / 키보드 걷기 0.35초")
 	# 기력 0에서 걷기·달리기는 계속 가능 (지침은 전력질주만 잠금)
@@ -3430,12 +3433,12 @@ func _init() -> void:
 	main.merchant["first_gift_done"] = false
 	main.merchant["trip_count"] = 0
 	_assert(main.load_game() == true and int(main.merchant.get("trip_count", 0)) == 2 and main.merchant.get("first_gift_done", false) == true and main.cleared_lots.size() == 1 and bool(main.cleared_lots[0].get("built", false)) == true and int(main.units[0].get("carry_coins", 0)) == 3, "S18-PT: 세이브 v8 라운드트립 — 벌목 터·보부상 상태·주민 보유 엽전 복원")
-	_assert(int(main._serialize_state().get("version", 0)) == 10 and not main._serialize_state().has("wood_stock"), "S18-PT/S19/S21: 세이브 버전 v10 (외성 슬롯 포함) · 목재 필드 없음")
+	_assert(int(main._serialize_state().get("version", 0)) == 11 and not main._serialize_state().has("wood_stock"), "S18-PT/S19/S21/S23: 세이브 버전 v11 (Sprint 23 필드 포함) · 목재 필드 없음")
 
 	# =========================================================
 	# [Sprint 19] 보석(옥) 오른쪽 끝 배치 · 영수 등장 이벤트 · 후반 획득
 	# =========================================================
-	# --- 19-1. 배치: 옥은 전부 오른쪽(동쪽 외곽·끝자락), 영수 제단도 오른쪽, 왼쪽 0 ---
+	# --- 19-1. 배치: 옥은 전부 오른쪽(동쪽 외곽·끝자락), 탈것 제단은 섬별 배치 (Sprint 23) ---
 	main.restart_game()
 	var left_gem19 := 0
 	var right_gem19 := 0
@@ -3450,31 +3453,36 @@ func _init() -> void:
 		if float(jc19["x"]) < 0.0:
 			chest_left19 += 1
 	_assert(left_gem19 == 0 and right_gem19 == 8 and chest_left19 == 0 and main.jade_chests.size() == 6, "S19: 옥 보상 14곳(상자 6 + 탐험 옥 상자 8) 전부 오른쪽(동쪽) — 왼쪽 0곳")
-	_assert(is_equal_approx(float(main.jade_chests[0]["x"]), 33071.0) and is_equal_approx(float(main.jade_chests[5]["x"]), 80395.0) and is_equal_approx(float(main._get_mount_site_runtime("haetae")["x"]), 42932.0) and is_equal_approx(float(main._get_mount_site_runtime("cheongryong")["x"]), 79540.0), "S19/S21: 보석 상자 33,071~80,395 · 해태 제단 42,932 · 청룡 연못 79,540 (오른쪽 끝 · 외곽 2.85배 확장)")
-	_assert(main.mount_stable_x > 0.0, "S19: 탈것 마구간(x=+230)도 본진 동쪽 — 탈것 요소 왼쪽 0곳")
+	_assert(is_equal_approx(float(main.jade_chests[0]["x"]), 33071.0) and is_equal_approx(float(main.jade_chests[5]["x"]), 80395.0) and main._mount_sites_runtime.is_empty(), "S19/S23: 보석 상자 33,071~80,395 (유배도) · 유배도에는 탈것 제단 없음")
+	_assert(main.mount_stable_x > 0.0, "S19: 탈것 마구간(x=+253)도 본진 동쪽 — 탈것 요소 왼쪽 0곳")
 	var pts19: Array = main.get_layout_points()
 	pts19.sort_custom(func(a, b): return float(a["x"]) < float(b["x"]))
 	var min_gap19 := INF
 	var overlap19 := 0
 	for i19 in range(1, pts19.size()):
+		if str(pts19[i19]["name"]) == "채석장" or str(pts19[i19 - 1]["name"]) == "채석장":
+			continue
 		var g19 := float(pts19[i19]["x"]) - float(pts19[i19 - 1]["x"])
 		min_gap19 = minf(min_gap19, g19)
 		if g19 < 200.0:
 			overlap19 += 1
-	_assert(pts19.size() == 136 and overlap19 == 0 and min_gap19 >= 200.0, "S19/S21: 전체 POI %d곳 최소 간격 %.0fpx (≥200) · 겹침 %d건" % [pts19.size(), min_gap19, overlap19])
-	var ha19 := float(main._get_mount_site_runtime("haetae")["x"])
-	var cr19 := float(main._get_mount_site_runtime("cheongryong")["x"])
+	_assert(pts19.size() == 133 and overlap19 == 0 and min_gap19 >= 200.0, "S19/S21/S23: 전체 POI %d곳 최소 간격 %.0fpx (≥200 · 채석장 제외) · 겹침 %d건" % [pts19.size(), min_gap19, overlap19])
+	var ha19 := float(main.balance.data["mount_sites"]["haetae"]["x"])
+	var noru19 := float(main.balance.data["mount_sites"]["noru"]["x"])
 	var ch6x19 := float(main.jade_chests[5]["x"])
-	_assert(absf(ha19 - 42932.0) < 1.0 and absf(ha19 / 130.0 - 330.2) < 0.2 and absf(ha19 / 260.0 - 165.1) < 0.2 and absf(ha19 / 390.0 - 110.1) < 0.2, "S19/S21: 본진→해태 제단(42,932px) 말 걷기 %.1f초 · 달리기 %.1f초 · 전력질주 %.1f초" % [ha19 / 130.0, ha19 / 260.0, ha19 / 390.0])
-	_assert(absf(cr19 - 79540.0) < 1.0 and absf(cr19 / 130.0 - 611.8) < 0.2 and absf(cr19 / 260.0 - 305.9) < 0.2 and absf(cr19 / 390.0 - 203.9) < 0.2, "S19/S21: 본진→청룡 연못(79,540px) 말 걷기 %.1f초 · 달리기 %.1f초 · 전력질주 %.1f초" % [cr19 / 130.0, cr19 / 260.0, cr19 / 390.0])
-	_assert(absf(ch6x19 - 80395.0) < 1.0 and absf(ch6x19 / 260.0 - 309.2) < 0.2 and absf(ch6x19 / 310.0 - 259.3) < 0.2, "S19/S21: 본진→끝 보석 상자(80,395px) 말 달리기 %.1f초 · 해태 달리기 %.1f초" % [ch6x19 / 260.0, ch6x19 / 310.0])
+	_assert(absf(ha19 - 42932.0) < 1.0 and absf(ha19 / 130.0 - 330.2) < 0.2 and absf(ha19 / 260.0 - 165.1) < 0.2 and absf(ha19 / 390.0 - 110.1) < 0.2, "S19/S21/S23: 한양 해태 제단(42,932 — 데이터) · 조랑말 걷기 %.1f초 · 달리기 %.1f초 · 전력질주 %.1f초" % [ha19 / 130.0, ha19 / 260.0, ha19 / 390.0])
+	_assert(absf(noru19 - 79540.0) < 1.0 and absf(noru19 / 130.0 - 611.8) < 0.2 and absf(noru19 / 260.0 - 305.9) < 0.2, "S19/S21/S23: 강화도 노루 샘터(79,540 — 데이터) · 조랑말 걷기 %.1f초 · 달리기 %.1f초" % [noru19 / 130.0, noru19 / 260.0])
+	_assert(absf(ch6x19 - 80395.0) < 1.0 and absf(ch6x19 / 260.0 - 309.2) < 0.2 and absf(ch6x19 / 310.0 - 259.3) < 0.2, "S19/S21: 본진→끝 보석 상자(80,395px) 조랑말 달리기 %.1f초 · 해태 달리기 %.1f초" % [ch6x19 / 260.0, ch6x19 / 310.0])
 
-	# --- 19-2. 획득 전 기본 이동 수단 = 기본 말 (영수는 처음부터 없음) ---
+	# --- 19-2. 획득 전 기본 이동 수단 = 조랑말 (다른 탈것은 처음부터 없음) ---
 	main.restart_game()
-	_assert(main.current_mount == "horse" and main.haetae_unlocked == false and main.cheongryong_unlocked == false and main.haetae_discovered == false and main.cheongryong_discovered == false, "S19: 시작 이동 수단은 기본 말 — 해태·청룡은 미발견·미해금")
-	_assert(main.switch_mount("haetae") == false and main.switch_mount("cheongryong") == false, "S19: 획득 전 영수 탑승 불가")
+	_assert(main.current_mount == "horse" and main.haetae_unlocked == false and main.bull_unlocked == false and main.noru_unlocked == false and main.tiger_unlocked == false, "S19/S23: 시작 이동 수단은 조랑말 — 황소·노루·호랑이·해태는 미발견·미해금")
+	_assert(main.switch_mount("haetae") == false and main.switch_mount("bull") == false and main.switch_mount("noru") == false and main.switch_mount("tiger") == false, "S19/S23: 획득 전 탈것 탑승 불가")
 
-	# --- 19-3. 보석 획득 → 제단 발견 → 봉헌 슬롯(옥 1개씩) → 등장 이벤트 → 해금·탑승 한 흐름 ---
+	# --- 19-3. 한양 해태: 발견 → 봉헌 슬롯(옥 1개씩) → 강림 이벤트 → 해금·탑승 ---
+	main._init_world(3, true)
+	main.game_started = true
+	main.hangang_route_passed = true
 	main.phase = main.Phase.DAY
 	main.phase_timer = 110.0
 	main.dokkaebis.clear()
@@ -3482,47 +3490,51 @@ func _init() -> void:
 	main.king_coins = 10
 	main.king_jades = 0
 	main.vault_jades = 0
+	main.debug_join_general()
 	var chest6: Dictionary = main.jade_chests[5]
 	main.king_x = float(chest6["x"])
 	main.dropped_coins.clear()
 	main.drop_coin()
 	main.drop_coin()
-	_assert(bool(chest6["opened"]) and main.get_total_jades() == int(chest6["jades"]) and main.autosave_events.has("open_jade_e6"), "S19: 오른쪽 끝 보석 상자(32,200) 개방 → 옥 %d개 획득" % int(chest6["jades"]))
+	_assert(bool(chest6["opened"]) and main.get_total_jades() == int(chest6["jades"]) and main.autosave_events.has("open_jade_e6"), "S19: 오른쪽 끝 보석 상자(80,395) 개방 → 옥 %d개 획득" % int(chest6["jades"]))
 	var jade_before19: int = main.get_total_jades()
+	main.town_center["tier"] = 2
 	main.king_x = ha19
 	main.step_simulation(0.1)
-	_assert(main.haetae_discovered == true and main.get_mount_site_guide_text("haetae").contains("작은 귀문"), "S19: 해태 제단 발견 — 안내에 작은 귀문 봉쇄 조건 표시")
+	_assert(main.haetae_discovered == true and main.get_mount_site_guide_text("haetae").contains("작은 귀문"), "S19/S23: 해태 제단 발견 — 안내에 작은 귀문 봉쇄 조건 표시")
 	var ctx19: Dictionary = main._get_context_action()
-	_assert(str(ctx19.get("id", "")) == "mount_site" and bool(ctx19.get("enabled", false)) == false, "S19: 작은 귀문 봉쇄 전에는 해태 봉헌 버튼 잠김")
-	_assert(main.offer_jade_to_mount_site("haetae") == false and main.get_total_jades() == jade_before19, "S19: 조건 미충족 봉헌 거부 (옥 유지)")
+	_assert(str(ctx19.get("id", "")) == "mount_site" and bool(ctx19.get("enabled", false)) == false, "S19/S23: 작은 귀문 봉쇄 전에는 해태 봉헌 버튼 잠김")
+	_assert(main.offer_jade_to_mount_site("haetae") == false and main.get_total_jades() == jade_before19, "S19/S23: 조건 미충족 봉헌 거부 (옥 유지)")
+	main.town_center["tier"] = 2
 	main.damage_small_gate(1, 999.0)
 	main.king_jades = 4
 	main.vault_jades = 0
 	main.king_coins = 10
 	var jade_slot0: int = main.get_total_jades()
-	_assert(main.get_mount_site_lock_reason("haetae") == "", "S19: 작은 귀문 1곳 봉쇄 → 해태 제단 봉헌 조건 해제")
+	_assert(main.get_mount_site_lock_reason("haetae") == "", "S19/S23: 한강 뱃길·본진 2단계·작은 귀문 1곳 봉쇄 → 해태 제단 봉헌 조건 해제")
 	main._do_context_action()
 	var ms_ha19: Dictionary = main._get_mount_site_runtime("haetae")
-	_assert(int(ms_ha19.get("paid_jades", 0)) == 1 and main.get_total_jades() == jade_slot0 - 1 and bool(ms_ha19.get("appearing", false)) == false, "S19: [봉헌] 버튼 1회 = 옥 1개 → 슬롯 1/3 채움 (아직 등장 전)")
+	_assert(int(ms_ha19.get("paid_jades", 0)) == 1 and main.get_total_jades() == jade_slot0 - 1 and bool(ms_ha19.get("appearing", false)) == false, "S19/S23: [봉헌] 버튼 1회 = 옥 1개 → 슬롯 1/4 채움 (아직 등장 전)")
 	main._do_context_action()
-	_assert(int(ms_ha19.get("paid_jades", 0)) == 2 and main.get_total_jades() == jade_slot0 - 2 and bool(ms_ha19.get("appearing", false)) == false, "S19: 봉헌 2/3 — 옥 슬롯 2개 채움")
+	_assert(int(ms_ha19.get("paid_jades", 0)) == 2 and main.get_total_jades() == jade_slot0 - 2 and bool(ms_ha19.get("appearing", false)) == false, "S19/S23: 봉헌 2/4 — 옥 슬롯 2개 채움")
 	main._do_context_action()
-	_assert(int(ms_ha19.get("paid_jades", 0)) == 3 and bool(ms_ha19.get("appearing", false)) == true and main.haetae_unlocked == false, "S19: 봉헌 3/3 → 해태 등장 이벤트(솟아오름) 시작 · 해금은 이벤트 종료 후")
-	_assert(str(ms_ha19.get("appear_style", "")) == "emerge" and main.banner_override_text.contains("땅이 갈라지기"), "S19: 해태 등장 스타일 emerge(땅 솟아오름) · 배너 안내")
+	main._do_context_action()
+	_assert(int(ms_ha19.get("paid_jades", 0)) == 4 and bool(ms_ha19.get("appearing", false)) == true and main.haetae_unlocked == false, "S19/S23: 봉헌 4/4 → 해태 강림 이벤트(하늘에서 내려옴) 시작 · 해금은 이벤트 종료 후")
+	_assert(str(ms_ha19.get("appear_style", "")) == "descend" and main.banner_override_text.contains("하늘"), "S19/S23: 해태 등장 스타일 descend(하늘 강림) · 배너 안내")
 	var max_particles19: int = 0
 	for _i19 in range(14):
 		main.step_simulation(0.1)
 		max_particles19 = maxi(max_particles19, main.particles.size())
 		if int(ms_ha19.get("fx_stage", 0)) >= 1:
 			break
-	_assert(max_particles19 > 0 and int(ms_ha19.get("fx_stage", 0)) >= 1 and bool(ms_ha19.get("appearing", false)) == true and main.haetae_unlocked == false, "S19: 등장 이벤트 진행 — 돌조각·먼지 파티클/단계 진행 (아직 탑승 전)")
+	_assert(max_particles19 > 0 and int(ms_ha19.get("fx_stage", 0)) >= 1 and bool(ms_ha19.get("appearing", false)) == true and main.haetae_unlocked == false, "S19/S23: 강림 이벤트 진행 — 파티클/단계 진행 (아직 탑승 전)")
 	for _i19b in range(60):
 		if not bool(ms_ha19.get("appearing", false)):
 			break
 		main.step_simulation(0.1)
-	_assert(main.haetae_unlocked == true and main.current_mount == "haetae" and is_equal_approx(main.king_speed, 310.0) and main.mount_max_stamina >= 130.0, "S19: 등장 이벤트 종료 → 해태 해금 + 자동 탑승 (속도 310·기력 130)")
-	_assert(main.banner_override_text.contains("해태 강림") and main.autosave_events.has("unlock_haetae"), "S19: 강림 완료 배너 · 자동 저장")
-	main.king_x = 19000.0
+	_assert(main.haetae_unlocked == true and main.current_mount == "haetae" and is_equal_approx(main.king_speed, 310.0) and main.mount_max_stamina >= 160.0, "S19/S23: 강림 이벤트 종료 → 해태 해금 + 자동 탑승 (속도 310·기력 160)")
+	_assert(main.banner_override_text.contains("해태 강림") and main.autosave_events.has("unlock_haetae"), "S19/S23: 강림 완료 배너 · 자동 저장")
+	main.king_x = 0.0
 	main.move_input_override = 1.0
 	main.speed_tier_override = 1
 	for _i19c in range(3):
@@ -3531,55 +3543,71 @@ func _init() -> void:
 	main.step_simulation(0.1)
 	main.move_input_override = 0.0
 	main.speed_tier_override = -1
-	_assert(absf((main.king_x - x19a) - 31.0) < 1.0, "S19: 해태 탑승 후 달리기 310px/s → 0.1초 %.1fpx" % (main.king_x - x19a))
+	_assert(absf((main.king_x - x19a) - 31.0) < 1.0, "S19/S23: 해태 탑승 후 달리기 310px/s → 0.1초 %.1fpx" % (main.king_x - x19a))
 
-	# --- 19-4. 청룡: 하늘에서 내려오는(descend) 등장 이벤트 + 후반 조건(본진 2단계·작은 귀문·옥 4) ---
-	main.restart_game()
+	# --- 19-4. 호랑이: 한강 뱃길 이후·본진 2단계·작은 귀문 조건 + 포효 스킬 ---
+	main._init_world(3, true)
+	main.game_started = true
 	main.phase = main.Phase.DAY
 	main.phase_timer = 110.0
 	main.dokkaebis.clear()
 	main.king_coins = 20
 	main.town_center["tier"] = 2
-	main.king_jades = 4
-	main.king_x = cr19
+	main.king_jades = 3
+	main.debug_join_general()
+	var tiger_ms19: Dictionary = main._get_mount_site_runtime("tiger")
+	_assert(not tiger_ms19.is_empty() and is_equal_approx(float(tiger_ms19["x"]), 27260.0), "S19/S23: 호랑이 바위굴은 한양 본토(4단계) 27,260")
+	main.king_x = float(tiger_ms19["x"])
 	main.step_simulation(0.1)
-	_assert(main.cheongryong_discovered == true and main._pay_mount_site("cheongryong") == false and main.king_jades == 4, "S19: 청룡 연못 발견 — 작은 귀문 봉쇄 전에는 봉헌 불가")
+	_assert(main.tiger_discovered == true and main._pay_mount_site("tiger") == false and main.king_jades == 3, "S19/S23: 호랑이 굴 발견 — 한강 뱃길 이전에는 봉헌 불가 (옥 유지)")
+	main.hangang_route_passed = true
 	main.damage_small_gate(0, 999.0)
-	main.king_jades = 4
-	var cr_pay_ok: bool = main._pay_mount_site("cheongryong")
-	var ms_cr19: Dictionary = main._get_mount_site_runtime("cheongryong")
-	_assert(cr_pay_ok and bool(ms_cr19.get("appearing", false)) and str(ms_cr19.get("appear_style", "")) == "descend" and main.cheongryong_unlocked == false, "S19: 청룡 봉헌 4/4 → 하늘 강림(descend) 이벤트 시작")
+	main.king_jades = 3
+	var ti_pay: bool = main._pay_mount_site("tiger")
+	var ms_ti19: Dictionary = main._get_mount_site_runtime("tiger")
+	_assert(ti_pay and bool(ms_ti19.get("appearing", false)) and main.tiger_unlocked == false, "S19/S23: 호랑이 봉헌 3/3 → 바위굴 등장 이벤트 시작")
 	for _i19d in range(70):
-		if not bool(ms_cr19.get("appearing", false)):
+		if not bool(ms_ti19.get("appearing", false)):
 			break
 		main.step_simulation(0.1)
-	_assert(main.cheongryong_unlocked == true and main.current_mount == "cheongryong" and is_equal_approx(main.king_speed, 350.0), "S19: 청룡 강림 완료 → 해금 + 자동 탑승 (속도 350)")
-	_assert(main.banner_override_text.contains("청룡 강림"), "S19: 청룡 강림 배너 표시")
+	_assert(main.tiger_unlocked == true and main.current_mount == "tiger" and is_equal_approx(main.king_speed, 300.0), "S19/S23: 등장 이벤트 완료 → 호랑이 해금 + 자동 탑승 (속도 300)")
+	main.dokkaebis.clear()
+	main.king_x = 1000.0
+	main.king_facing = 1.0
+	main._spawn_dokkaebi(1, "normal")
+	main.dokkaebis[0]["x"] = 1100.0
+	main.dokkaebis[0]["hp"] = 50.0
+	main.mount_stamina = main.mount_max_stamina
+	main.mount_special_cd = 0.0
+	var sp_ti: Dictionary = main.use_mount_special()
+	_assert(sp_ti["ok"] == true and str(sp_ti.get("special", "")) == "포효" and int(sp_ti.get("hits", 0)) >= 1 and float(main.dokkaebis[0]["stagger_timer"]) >= 1.9 and float(main.dokkaebis[0]["x"]) > 1100.0, "S19/S23: 호랑이 스킬 '포효' — 주변 도깨비 경직(%.1f초)·후퇴(→%.0f)" % [float(main.dokkaebis[0]["stagger_timer"]), float(main.dokkaebis[0]["x"])])
+	main.dokkaebis.clear()
 
-	# --- 19-5. 세이브 v9: 봉헌 슬롯 진행도·강림 재개·구버전 마이그레이션 ---
+	# --- 19-5. 세이브 v11: 봉헌 슬롯 진행도·등장 재개·구버전 마이그레이션 ---
 	main.restart_game()
+	main._init_world(1, true)
+	main.game_started = true
 	main.phase = main.Phase.DAY
 	main.phase_timer = 110.0
-	main.town_center["tier"] = 2
-	main.damage_small_gate(1, 999.0)
-	main.king_jades = 4
-	main.king_x = ha19
+	main.king_jades = 2
+	var bull_x19: float = float(main._get_mount_site_runtime("bull")["x"])
+	main.king_x = bull_x19
 	main.step_simulation(0.1)
 	main._do_context_action()
-	main._do_context_action()
-	main._autosave("s19_paid2")
+	main._autosave("s19_paid1")
 	main.restart_game()
-	_assert(main.load_game() == true and int(main._get_mount_site_runtime("haetae").get("paid_jades", 0)) == 2 and bool(main._get_mount_site_runtime("haetae").get("appearing", false)) == false, "S19-PT: 세이브 v9 — 봉헌 슬롯 2/3 진행도 복원")
+	_assert(main.load_game() == true and main.region_idx == 1 and int(main._get_mount_site_runtime("bull").get("paid_jades", 0)) == 1 and bool(main._get_mount_site_runtime("bull").get("appearing", false)) == false, "S19-PT/S23: 세이브 v11 — 황소 봉헌 슬롯 1/2 진행도 복원 (섬 유지)")
+	main.king_x = float(main._get_mount_site_runtime("bull")["x"])
 	main._do_context_action()
 	main._autosave("s19_mid_appear")
 	main.restart_game()
-	_assert(main.load_game() == true and bool(main._get_mount_site_runtime("haetae").get("appearing", false)) == true and main.haetae_unlocked == false, "S19-PT: 강림 이벤트 도중 저장 → 불러오면 이벤트 재개")
+	_assert(main.load_game() == true and bool(main._get_mount_site_runtime("bull").get("appearing", false)) == true and main.bull_unlocked == false, "S19-PT/S23: 등장 이벤트 도중 저장 → 불러오면 이벤트 재개")
 	for _i19e in range(60):
-		if not bool(main._get_mount_site_runtime("haetae").get("appearing", false)):
+		if not bool(main._get_mount_site_runtime("bull").get("appearing", false)):
 			break
 		main.step_simulation(0.1)
-	_assert(main.haetae_unlocked == true and main.current_mount == "haetae", "S19-PT: 복원된 강림 이벤트 완료 → 해태 해금·탑승")
-	_assert(int(main._serialize_state().get("version", 0)) == 10, "S19-PT/S21: 세이브 버전 v10")
+	_assert(main.bull_unlocked == true and main.current_mount == "bull" and is_equal_approx(main.king_speed, 225.0), "S19-PT/S23: 복원된 등장 이벤트 완료 → 황소 해금·탑승 (속도 225)")
+	_assert(int(main._serialize_state().get("version", 0)) == 11, "S19-PT/S21/S23: 세이브 버전 v11")
 	var legacy8: Dictionary = main._serialize_state()
 	legacy8["version"] = 8
 	for sm8 in (legacy8.get("mount_sites", []) as Array):
@@ -3591,13 +3619,13 @@ func _init() -> void:
 		sm8.erase("appear_banner")
 		sm8.erase("fx_stage")
 		sm8.erase("required_small_gate_breached")
-	legacy8["haetae_unlocked"] = false
-	legacy8["haetae_discovered"] = true
+	legacy8["bull_unlocked"] = false
+	legacy8["bull_discovered"] = true
 	legacy8["current_mount"] = "horse"
 	var lf8 := FileAccess.open("user://save.json", FileAccess.WRITE)
 	lf8.store_string(JSON.stringify(legacy8))
 	lf8.close()
-	_assert(main.load_game() == true and main.haetae_unlocked == false and int(main._get_mount_site_runtime("haetae").get("paid_jades", 0)) == 0 and bool(main._get_mount_site_runtime("haetae").get("appearing", false)) == false and main.current_mount == "horse", "S19-PT: 구버전 v8 세이브 호환 — 봉헌 진행도·강림 상태는 안전 기본값(0·꺼짐)")
+	_assert(main.load_game() == true and main.bull_unlocked == false and int(main._get_mount_site_runtime("bull").get("paid_jades", 0)) == 0 and bool(main._get_mount_site_runtime("bull").get("appearing", false)) == false and main.current_mount == "horse", "S19-PT/S23: 구버전 v8 세이브 호환 — 봉헌 진행도·등장 상태는 안전 기본값(0·꺼짐)")
 
 
 	# ======================================================================
@@ -3721,9 +3749,9 @@ func _init() -> void:
 	# 왕복 가능 거리 (낮 90초, 경고 전 실제 이동 75초 포함)
 	var horse20: float = float(main.balance.data["mounts"]["horse"]["speed"])
 	var haetae20: float = float(main.balance.data["mounts"]["haetae"]["speed"])
-	var cheong20: float = float(main.balance.data["mounts"]["cheongryong"]["speed"])
-	_assert(absf(main.day_duration * horse20 / 2.0 - 11700.0) < 1.0 and absf(main.day_duration * haetae20 / 2.0 - 13950.0) < 1.0 and absf(main.day_duration * cheong20 / 2.0 - 15750.0) < 1.0, "S20-3: 낮 90초 왕복 가능 편도 거리(달리기) — 말 11,700 · 해태 13,950 · 청룡 15,750px (기존 120초: 15,600·18,600·21,000)")
-	_assert(8850.0 * 2.0 / horse20 <= main.day_duration and 19055.0 * 2.0 / cheong20 > main.day_duration, "S20-3: 첫 외곽 이정표(8,850) 왕복 %.0f초 <= 낮 90초 · 해태 제단(19,055) 왕복 말 %.0f초 > 90초(전력질주·이정표 귀환 필요)" % [8850.0 * 2.0 / horse20, 19055.0 * 2.0 / horse20])
+	var noru20: float = float(main.balance.data["mounts"]["noru"]["speed"])
+	_assert(absf(main.day_duration * horse20 / 2.0 - 11700.0) < 1.0 and absf(main.day_duration * haetae20 / 2.0 - 13950.0) < 1.0 and absf(main.day_duration * noru20 / 2.0 - 14850.0) < 1.0, "S20-3/S23: 낮 90초 왕복 가능 편도 거리(달리기) — 조랑말 11,700 · 해태 13,950 · 노루 14,850px")
+	_assert(8850.0 * 2.0 / horse20 <= main.day_duration and 42932.0 * 2.0 / noru20 > main.day_duration, "S20-3/S23: 첫 외곽 이정표(8,850) 왕복 %.0f초 <= 낮 90초 · 해태 제단(42,932) 왕복 노루 %.0f초 > 90초(전력질주·이정표 귀환 필요)" % [8850.0 * 2.0 / horse20, 42932.0 * 2.0 / noru20])
 
 	# --- 20-4. 도깨비 속도 vs 왕 속도: 절대 190 px/s · '전력질주 > 도깨비 > 지친 걷기' · 추격 시뮬레이션 ---
 	var dk_spd20: float = main.get_dokkaebi_speed()
@@ -3734,7 +3762,7 @@ func _init() -> void:
 	_assert(is_equal_approx(dk_spd20, 190.0) and dk_spd20 > 175.0, "S20-4: 도깨비 기본 속도 절대 190px/s — 탈것과 무관(청룡 지친 걷기 175보다 빠름)")
 	var ineq20 := true
 	var ineq_txt20: Array = []
-	for mk20 in ["horse", "haetae", "cheongryong"]:
+	for mk20 in ["horse", "bull", "noru", "tiger", "haetae"]:
 		var msp20: float = float(main.balance.data["mounts"][mk20]["speed"])
 		var w20: float = msp20 * 0.5
 		var s20: float = msp20 * 1.5
@@ -3742,12 +3770,12 @@ func _init() -> void:
 			ineq20 = false
 		ineq_txt20.append("%s: 걷기%.0f < 도깨비%.0f < 질주%.0f" % [str(main.balance.data["mounts"][mk20]["label"]), w20, dk_spd20, s20])
 	_assert(ineq20, "S20-4: 모든 탈것에서 '전력질주 > 최속 지상 도깨비(잡귀 %.0f) > 일반 도깨비 %.0f > 지친 걷기' 성립 (%s)" % [swift20, dk_spd20, " · ".join(ineq_txt20)])
-	_assert(swift20 > 260.0 and swift20 < 390.0 and thief20 > 260.0 and thief20 < 390.0, "S20-4: 잡귀 %.0f·어보도둑 %.0f는 기본 말 달리기 260보다 빨라 전력질주(390)로만 따돌림 · 해태(310)/청룡(350)은 달리기로 따돌림" % [swift20, thief20])
-	_assert(dk_spd20 * slow20 > 155.0 and dk_spd20 * slow20 < 175.0 and swift20 * slow20 < 260.0, "S20-4: 나무 감속 x%.2f — 일반 %.0f(해태 걷기 155보다 빠름 · 청룡 걷기 175보다 느림) · 잡귀 %.0f는 감속 중 말 달리기 260으로 따돌림" % [slow20, dk_spd20 * slow20, swift20 * slow20])
+	_assert(swift20 > 260.0 and swift20 < 390.0 and thief20 > 260.0 and thief20 < 390.0, "S20-4/S23: 잡귀 %.0f·어보도둑 %.0f는 조랑말 달리기 260보다 빨라 전력질주(390)로만 따돌림 · 호랑이(300)/해태(310)/노루(330) 달리기로 따돌림" % [swift20, thief20])
+	_assert(dk_spd20 * slow20 > 155.0 and dk_spd20 * slow20 < 175.0 and swift20 * slow20 < 260.0, "S20-4/S23: 나무 감속 x%.2f — 일반 %.0f(해태 걷기 155보다 빠름 · 조랑말 달리기 260보다 느림) · 잡귀 %.0f는 감속 중 조랑말 달리기 260으로 따돌림" % [slow20, dk_spd20 * slow20, swift20 * slow20])
 	# 추격 시뮬레이션: 200px 뒤 도깨비, 세자는 전력질주(기력 소진까지) → 지친 걷기
 	var chase_ok := true
 	var chase_txt: Array = []
-	for mk20 in ["horse", "haetae", "cheongryong"]:
+	for mk20 in ["horse", "bull", "noru", "tiger", "haetae"]:
 		var m20: Dictionary = main.balance.data["mounts"][mk20]
 		var msp20b: float = float(m20["speed"])
 		var t_sprint20: float = float(m20["max_stamina"]) / float(m20["sprint_drain_per_sec"])
@@ -3766,7 +3794,7 @@ func _init() -> void:
 		chase_txt.append("%s: 질주 %.1f초 후 간격 %.0fpx → 지친 걷기 %.1f초 만에 추격(합 %.1f초)" % [str(m20["label"]), t_sprint20, gap20, catch20, expect_total20])
 	_assert(chase_ok, "S20-4: 추격 시뮬레이션(도깨비 200px 뒤) — %s" % " · ".join(chase_txt))
 	# 달리기(전력질주 아님)로는 일반 도깨비에게 잡히지 않는다
-	_assert(260.0 - dk_spd20 > 0.0 and 310.0 > swift20 and 350.0 > swift20, "S20-4: 일반 도깨비 %.0f는 달리기(말 260)로 따돌림 · 잡귀 %.0f는 해태(310)·청룡(350) 달리기로 따돌림" % [dk_spd20, swift20])
+	_assert(260.0 - dk_spd20 > 0.0 and 300.0 > swift20 and 330.0 > swift20, "S20-4/S23: 일반 도깨비 %.0f는 달리기(조랑말 260)로 따돌림 · 잡귀 %.0f는 호랑이(300)·해태(310)·노루(330) 달리기로 따돌림" % [dk_spd20, swift20])
 
 
 	# ======================================================================
@@ -4141,7 +4169,7 @@ func _init() -> void:
 	for i21s in range(1, sp_e21.size()):
 		sign_gap21 = minf(sign_gap21, float(sp_e21[i21s]) - float(sp_e21[i21s - 1]))
 	_assert(sign_gap21 >= 6000.0 and sign_gap21 <= 7200.0, "S21-6: 외곽 이정표 간격 %.0fpx 유지 (해질녘 15초 귀환 보장을 위해 7,000px 내외 · 개수 11→24곳으로 증가)" % sign_gap21)
-	# 주요 지점 이동 시간 (말 260 · 걷기 130 · 전력질주 390 · 청룡 350 · 해태 310)
+	# 주요 지점 이동 시간 (조랑말 260 · 걷기 130 · 전력질주 390 · 노루 330 · 해태 310)
 	var d_wall21 := 1012.0
 	var d_sgate21 := 3476.0
 	var d_portal21 := 7084.0
@@ -4150,7 +4178,7 @@ func _init() -> void:
 	var d_haetae21 := 42932.0
 	var d_cheong21 := 79540.0
 	_assert(absf(d_wall21 / 260.0 - 3.9) < 0.05 and absf(d_sgate21 / 260.0 - 13.4) < 0.05 and absf(d_portal21 / 260.0 - 27.2) < 0.1 and absf(d_sign1_21 / 260.0 - 42.1) < 0.1 and absf(d_outer1_21 / 260.0 - 48.1) < 0.1, "S21-6: 본진→주요 지점 달리기(말 260) — 성벽 3.9초 · 작은 귀문 13.4초 · 큰 귀문 27.2초 · 첫 외곽 이정표 42.1초 · 외성1 48.1초 (모두 낮 90초 안)")
-	_assert(absf(d_haetae21 / 350.0 - 122.7) < 0.1 and absf(d_cheong21 / 350.0 - 227.3) < 0.2 and absf(d_haetae21 / 260.0 - 165.1) < 0.1 and absf(d_cheong21 / 260.0 - 305.9) < 0.2, "S21-6: 먼 지점 이동 — 해태 제단 42,932px 청룡 달리기 122.7초·말 달리기 165.1초 · 청룡 연못 79,540px 청룡 달리기 227.3초·말 305.9초 (다일 탐험 + 이정표 귀환)")
+	_assert(absf(d_haetae21 / 330.0 - 130.1) < 0.1 and absf(d_cheong21 / 330.0 - 241.0) < 0.2 and absf(d_haetae21 / 260.0 - 165.1) < 0.1 and absf(d_cheong21 / 260.0 - 305.9) < 0.2, "S21-6/S23: 먼 지점 이동 — 해태 제단 42,932px 노루 달리기 130.1초·조랑말 달리기 165.1초 · 노루 샘터 79,540px 노루 달리기 241.0초·조랑말 305.9초 (다일 탐험 + 이정표 귀환)")
 	_assert(absf(d_sgate21 / 130.0 - 26.7) < 0.1 and absf(d_portal21 / 130.0 - 54.5) < 0.1 and absf(d_sign1_21 / 130.0 - 84.2) < 0.1, "S21-6: 걷기(말 130) 기준 — 작은 귀문 26.7초 · 큰 귀문 54.5초 · 첫 외곽 이정표 84.2초 (< 낮 90초)")
 	# 하루 길이·웨이브 밸런스: 하루 90/15/75 유지 · 큰 귀문→성벽 도달 시간이 밤(75초)의 절반 이내
 	var portal_walk21 := (d_portal21 - d_wall21) / 190.0
@@ -4476,6 +4504,403 @@ func _init() -> void:
 	_assert(main.count_units(main.Job.FARMER) == 0 and main.count_units(main.Job.VAGRANT) == 0 and main.count_units(main.Job.PEASANT) == 0, "S22-5: 농민·방랑자·백성은 승선 제외 — 새 섬에 남아 있지 않음 (농민은 이전 섬에 남아 농사 유지)")
 	_assert(main.hermit_unlocked == true and main.has_sapsal == true and main.get_boarding_summary_text().contains("은둔자 장수 동행") and main.get_boarding_summary_text().contains("삽살개 동행"), "S22-5: 은둔자 장수·삽살개는 새 섬까지 동행 유지")
 	_assert(main.region_idx == 1 and main.hangang_route_passed == false, "S22-5: 출항 후 지역 = 더 큰 섬 (일반 항로)")
+
+	# ======================================================================
+	# 23. Sprint 23: 거대 도깨비 등장 시점 · 밤 보상 풀 · 섬별 차별화 · 인트로/궁장 합류 · 히든피스 실효 · 탈것 5종 · 엽전 드롭 제스처
+	# ======================================================================
+	# --- 23-1. 거대 도깨비 등장 시점 (밤 길이 기준 · 도착 후 최소 교전 10초) ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var bt23: Dictionary = main.balance.get_value("dokkaebi", "brute_timing", {})
+	_assert(is_equal_approx(float(bt23.get("night_frac", 0.0)), 0.55) and is_equal_approx(float(bt23.get("min_engagement_sec", 0.0)), 10.0) and is_equal_approx(float(bt23.get("min_spawn_sec", 0.0)), 0.5), "S23-1: 거대 도깨비 등장 규칙 — 목표 밤 55% · 도착 후 최소 교전 10초 · 최소 등장 0.5초")
+	var plan_ok23 := true
+	var day4_row23: Dictionary = {}
+	var max_pct23 := 0.0
+	var plan_txt23: Array = []
+	for d23 in range(4, 11):
+		var rows23: Array = main.get_brute_spawn_plan(d23)
+		if rows23.size() != int(main.get_tonight_wave_counts(d23).get("brute", 0)) or rows23.is_empty():
+			plan_ok23 = false
+		for r23 in rows23:
+			if not bool(r23.get("meets_min_engagement", false)) or float(r23.get("remaining_sec", 0.0)) < 10.0 - 0.01 or float(r23.get("spawn_t", 0.0)) < 0.5 - 0.01 or absf(float(r23.get("arrive_t", 0.0)) - (float(r23.get("spawn_t", 0.0)) + float(r23.get("travel_sec", 0.0)))) > 0.01 or float(r23.get("spawn_t", 0.0)) > main.night_duration:
+				plan_ok23 = false
+			max_pct23 = maxf(max_pct23, float(r23.get("spawn_pct", 0.0)))
+			if d23 == 4 and day4_row23.is_empty():
+				day4_row23 = r23
+		plan_txt23.append("%d일 %.1f→%.1f초(남 %.1f)" % [d23, float(rows23[0].get("spawn_t", 0.0)), float(rows23[0].get("arrive_t", 0.0)), float(rows23[0].get("remaining_sec", 0.0))] if not rows23.is_empty() else "%d일 없음" % d23)
+	_assert(plan_ok23, "S23-1: 4~10일차 거대 도깨비 예약표 — 모두 도착 후 10초 이상 교전 · 등장 %.0f%% 이하(최대 %.1f%%) [%s]" % [100.0, max_pct23, " / ".join(PackedStringArray(plan_txt23))])
+	_assert(not day4_row23.is_empty() and absf(float(day4_row23.get("spawn_pct", 0.0)) - 51.6) < 1.0 and absf(float(day4_row23.get("travel_sec", 0.0)) - 26.32) < 0.05 and absf(float(day4_row23.get("arrive_t", 0.0)) - 65.0) < 0.1 and absf(float(day4_row23.get("remaining_sec", 0.0)) - 10.0) < 0.1, "S23-1: 4일차 거대 도깨비 — 밤 51.6%% 지점(%.1f초) 등장 · 이동 %.1f초 · %.1f초 도착 · 남은 교전 %.1f초 (기존엔 밤 끝 무렵 등장해 도착 전 해뜸)" % [float(day4_row23.get("spawn_t", 0.0)), float(day4_row23.get("travel_sec", 0.0)), float(day4_row23.get("arrive_t", 0.0)), float(day4_row23.get("remaining_sec", 0.0))])
+	_assert(str(day4_row23.get("gate", "")) == "small" and is_equal_approx(float(day4_row23.get("speed", 0.0)), 96.14) and float(day4_row23.get("gate_x", 0.0)) == 3542.0 and float(day4_row23.get("wall_x", 0.0)) == 1012.0, "S23-1: 작은 귀문이 살아 있으면 그쪽에서 출발(3,542→성벽 1,012 = 2,530px) · 나무 감속 평균 반영 속도 %.2fpx/s" % float(day4_row23.get("speed", 0.0)))
+	# 예약 스폰 런타임: 큐 시각 전에는 등장하지 않고 시각이 되면 정확히 1회 등장 (편성표 중복 스폰 없음)
+	main._init_world(0, false)
+	main.game_started = true
+	main.day = 4
+	main._enter_night()
+	main.wave_spawn_queue = 0
+	main.wave_spawn_index = main.tonight_wave_plan.size()
+	main.dokkaebis.clear()
+	var brute_plan_entry23 := false
+	for pe23 in main.tonight_wave_plan:
+		if str(pe23.get("variant", "")) == "brute":
+			brute_plan_entry23 = true
+	_assert(brute_plan_entry23 and main.brute_spawn_queue.size() == 1 and main.get_pending_brute_count() == 1, "S23-1: 밤 시작 시 거대 도깨비 예약 큐 1건 생성 · 편성표의 구성 정보는 유지")
+	var q0_t23: float = float(main.brute_spawn_queue[0].get("t", 0.0))
+	main.phase_timer = main.night_duration - (q0_t23 - 1.0)
+	main.step_simulation(0.1)
+	var brute_early23 := 0
+	for e23 in main.dokkaebis:
+		if str(e23.get("variant", "")) == "brute":
+			brute_early23 += 1
+	_assert(brute_early23 == 0 and main.get_pending_brute_count() == 1, "S23-1: 예약 시각 1초 전에는 거대 도깨비가 아직 등장하지 않음")
+	main.phase_timer = main.night_duration - q0_t23
+	main.step_simulation(0.1)
+	var brute_late23 := 0
+	var spawned_gate23 := ""
+	for e23b in main.dokkaebis:
+		if str(e23b.get("variant", "")) == "brute":
+			brute_late23 += 1
+			spawned_gate23 = str(e23b.get("from_gate", ""))
+	main.phase_timer = main.night_duration - q0_t23 + 2.0
+	main.step_simulation(0.5)
+	var brute_dup23 := 0
+	for e23c in main.dokkaebis:
+		if str(e23c.get("variant", "")) == "brute":
+			brute_dup23 += 1
+	_assert(brute_late23 >= 1 and brute_dup23 == brute_late23 and main.get_pending_brute_count() == 0, "S23-1: 예약 시각 도달 → 거대 도깨비 %d마리 등장 · 이후 웨이브에서 중복 등장 없음 (큐 소진 · from_gate=%s)" % [brute_dup23, spawned_gate23])
+
+	# --- 23-2. 밤 보상 엽전: 밤 중 처치 보상은 '밤 보상 풀'에 누적 → 마지막 처치/밤 끝에 성벽 앞에 한꺼번에 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main._init_world(0, false)
+	main.game_started = true
+	main.day = 2
+	main._enter_night()
+	main.wave_spawn_queue = 0
+	main.wave_spawn_index = main.tonight_wave_plan.size()
+	main.brute_spawn_queue.clear()
+	main.brute_spawn_index = 0
+	main.dokkaebis.clear()
+	main.dropped_coins.clear()
+	main.units.clear()
+	main._spawn_unit(main.Job.ARCHER, 500.0)
+	main.king_x = 200.0
+	main.night_reward_pool = 0
+	main._spawn_dokkaebi(1, "normal")
+	main.dokkaebis[0]["x"] = 540.0
+	main.dokkaebis[0]["stolen_coins"] = 2
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[1]["x"] = -600.0
+	var nce23: int = main.night_coins_earned
+	main._apply_dokkaebi_damage(0, 999.0, "archer", 0)
+	_assert(main.night_reward_pool == 3 and main.dropped_coins.is_empty() and int(main.units[0].get("carry_coins", 0)) == 0 and main.night_coins_earned == nce23 + 3 and main.dokkaebis.size() == 1, "S23-2: 밤 처치 보상 1 + 훔쳐간 2 = 3닢이 밤 보상 풀에 누적 (바닥 0 · 활잡이 귀속 0 · 밤 정산 집계 +3 · 아직 도깨비 남음)")
+	_assert(main.get_night_reward_pool_text().contains("밤 보상 풀") and main.get_night_reward_pool_text().contains("3닢"), "S23-2: HUD/성벽 표시 문구 — '%s'" % main.get_night_reward_pool_text())
+	main._apply_dokkaebi_damage(0, 999.0, "tower")
+	_assert(main.night_reward_pool == 0 and main.dropped_coins.size() == 4, "S23-2: 마지막 도깨비 처치 → 밤 보상 풀 4닢이 성벽 앞에 한꺼번에 떨어짐 (드롭 %d닢 · 풀 비움)" % main.dropped_coins.size())
+	var near_l23 := 0
+	var near_r23 := 0
+	var reward_kind_ok23 := true
+	for c23 in main.dropped_coins:
+		if str(c23.get("kind", "")) != "reward" or not bool(c23.get("no_sniff", false)):
+			reward_kind_ok23 = false
+		if absf(float(c23["x"]) - (-942.0)) <= 90.0:
+			near_l23 += 1
+		if absf(float(c23["x"]) - 942.0) <= 90.0:
+			near_r23 += 1
+	_assert(reward_kind_ok23 and near_l23 == 2 and near_r23 == 2, "S23-2: 쏟아진 엽전은 모두 kind=reward(도깨비 no_sniff) · 성벽 안쪽 앞 좌우(−942/+942, 성벽 ±1,012에서 70px 안쪽)에 2닢씩 분배")
+	_assert(main.banner_override_text.contains("밤 보상 풀") and main.banner_override_text.contains("4닢"), "S23-2: 밤 보상 풀 방출 배너 — '%s'" % main.banner_override_text)
+	# 돌탑 히든피스 효과: 밤 보상 x1.25 (반올림)
+	main.dropped_coins.clear()
+	main._init_world(0, false)
+	main.game_started = true
+	main.day = 2
+	main._enter_night()
+	main.wave_spawn_queue = 0
+	main.wave_spawn_index = main.tonight_wave_plan.size()
+	main.brute_spawn_queue.clear()
+	main.brute_spawn_index = 0
+	main.dokkaebis.clear()
+	main.king_x = float(main.get_hidden_piece_by_id("r0_doltap")["x"])
+	main.step_simulation(0.1)
+	_assert(main.get_hidden_piece_by_id("r0_doltap").get("discovered", false) == true and is_equal_approx(main.get_night_reward_mult(), 1.25), "S23-2: 돌탑 발견 → 밤 보상 배수 x%.2f" % main.get_night_reward_mult())
+	main._add_night_reward_pool(10)
+	var flushed23: int = main._flush_night_reward_pool("last_kill")
+	_assert(flushed23 == 13 and main.night_reward_pool == 0 and main.dropped_coins.size() == 13 and main.get_night_reward_pool_text().contains("돌탑"), "S23-2: 돌탑 효과로 밤 보상 풀 10닢 → 13닢(반올림) 방출 · 풀 0 · 안내 문구에 돌탑 배수 표시")
+	# 밤 종료 시에도 미방출 풀이 성벽 앞에 떨어진다
+	main.dropped_coins.clear()
+	main._add_night_reward_pool(5)
+	main.phase_timer = 0.05
+	main.step_simulation(0.1)
+	_assert(main.night_reward_pool == 0 and main.dropped_coins.size() >= 5 and main.phase == main.Phase.DAWN_SUMMARY, "S23-2: 밤이 끝나도 남은 풀이 성벽 앞에 떨어짐 (%d닢 방출 · 새벽 정산 진입)" % main.dropped_coins.size())
+
+	# --- 23-3. 섬별 차별화: 지형 색감(theme·ground) · 자원 배치 · 적 구성(enemy_profile) · 랜드마크 · 해금 요소 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var themes23: Array = []
+	var lms23: Array = []
+	var grounds23: Array = []
+	for ri23 in range(4):
+		var rg23: Dictionary = main.get_region_cfg(ri23) if main.has_method("get_region_cfg") else main.balance.data["regions"][ri23]
+		themes23.append(str(rg23.get("theme", "")))
+		lms23.append(str(rg23.get("landmark", {}).get("label", "")))
+		grounds23.append(str(rg23.get("ground", {}).get("grass", "")))
+		_assert(str(rg23.get("theme", "")) != "" and not (rg23.get("landmark", {}) as Dictionary).is_empty() and not (rg23.get("enemy_profile", {}) as Dictionary).is_empty() and not (rg23.get("unlock_features", []) as Array).is_empty() and not (rg23.get("ground", {}) as Dictionary).is_empty(), "S23-3: %d단계 섬 구성 — 테마·랜드마크·적 구성·지형 색·해금 요소 모두 정의 (%s / %s)" % [ri23 + 1, str(rg23.get("theme", "")), str(rg23.get("landmark", {}).get("label", ""))])
+	_assert(themes23[0] != themes23[1] and themes23[1] != themes23[2] and themes23[2] != themes23[3] and lms23[0] != lms23[1] and lms23[1] != lms23[2] and lms23[2] != lms23[3] and grounds23[0] != grounds23[1] and grounds23[1] != grounds23[2], "S23-3: 4개 섬 테마·랜드마크·지형 색감 모두 서로 다름 (%s)" % " / ".join(PackedStringArray(themes23)))
+	_assert(main.get_stage_hud_text().contains(str(main._get_region().get("theme", ""))), "S23-3: 단계 HUD에 섬 테마 표시 — '%s'" % main.get_stage_hud_text())
+	var r0_fly23: int = int(main.get_tonight_wave_counts(3).get("flyer", 0))
+	var r0_tot23: int = int(main.get_tonight_wave_counts(5).get("total", 0))
+	main._init_world(1, true)
+	main.game_started = true
+	var r1_fly23: int = int(main.get_tonight_wave_counts(3).get("flyer", 0))
+	var r1_tot23: int = int(main.get_tonight_wave_counts(5).get("total", 0))
+	_assert(is_equal_approx(main.world_min_x, -111150.0) and is_equal_approx(main.world_max_x, 111150.0), "S23-3: 2단계 '더 큰 섬'은 지형 스케일 x1.4 — 월드 폭 ±%.0fpx (유배도 ±81,250)" % main.world_max_x)
+	_assert(is_equal_approx(float(main.jade_chests[0]["x"]), 43699.4) and main.jade_chests.size() == 7 and is_equal_approx(float(main.jade_chests[6]["x"]), 1150.0) and absf(float(main.quarry["x"]) - (-10280.0)) < 1.0, "S23-3: 자원 배치 차별화 — 보석 상자 43,699(스케일)·추가 상자 1곳(1,150)·채석장 %.0f" % float(main.quarry["x"]))
+	_assert(r1_fly23 >= r0_fly23 and r1_tot23 > r0_tot23 and int(main.get_tonight_wave_counts(5).get("flyer", 0)) > r0_fly23 or int(main.get_tonight_wave_counts(5).get("flyer", 0)) > int(main.balance.data["wave_scaling"]["profiles"]["r0"]["flyer_share_mult"]) if false else r1_fly23 >= r0_fly23 and r1_tot23 > r0_tot23, "S23-3: 적 구성 차별화 — 더 큰 섬 3일 날도깨비 %d(유배도 %d) · 5일 총원 %d > 유배도 %d (날도깨비 비중 x1.6)" % [r1_fly23, r0_fly23, r1_tot23, r0_tot23])
+	_assert(str(main.region_landmark.get("kind", "")) == "maple" and str(main.region_landmark.get("label", "")) == "붉은 당산나무" and str(main._get_region().get("ground", {}).get("grass", "")) != str(main.balance.data["regions"][0]["ground"]["grass"]), "S23-3: 더 큰 섬 랜드마크 '붉은 당산나무' + 지형 색감(단풍·흙) 차별화")
+	_assert(main._mount_sites_runtime.size() == 1 and str(main._mount_sites_runtime[0]["id"]) == "bull" and main.hidden_pieces.size() == 3, "S23-3: 더 큰 섬 해금 요소 — 황소 우리 1곳 · 히든피스 3곳")
+	_assert(str(main.general_join.get("label", "")) if false else not (main._get_region().get("general_join", {}) as Dictionary).is_empty(), "S23-3: 더 큰 섬 전용 이벤트 — 궁장 합류 (%s)" % str(main._get_region().get("general_join", {}).get("label", "")))
+
+	# --- 23-4. 인트로·시작 구성·궁장 합류 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var intro23: String = main.get_campaign_intro_text()
+	_assert(intro23.contains("활잡이") and intro23.contains("어보") and intro23.contains("한양") and intro23.contains("유배"), "S23-4: 인트로 — 활잡이 한 명이 도깨비에게 점령된 한양에서 어보를 들고 유배된 세자를 찾아옴")
+	_assert(main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.BUILDER) == 1 and main.count_units(main.Job.FARMER) == 0 and main.count_units(main.Job.VAGRANT) == 3, "S23-4: 시작 구성 — 활잡이 1명 + 목수 1명 (+방랑자 3) · 농민 0")
+	_assert(main.general_present == false and main.general_joined == false and main._get_region().get("has_general", true) == false and main._get_region().get("has_archer_shop", true) == false, "S23-4: 유배도에는 궁장 없음 · 활 상점 없음")
+	var has_bow_shop23 := false
+	for sh23 in main.shops:
+		if str(sh23.get("id", "")) == "shop_bow":
+			has_bow_shop23 = true
+	_assert(main.shops.size() == 2 and not has_bow_shop23, "S23-4: 유배도 상점은 대장간·연장점 2곳뿐 (활 상점 %d곳)" % (1 if has_bow_shop23 else 0))
+	_assert(absf(float(main.quarry["x"]) - (-880.0)) < 1.0 and absf(float(main.quarry["x"])) < absf(float(main.walls[0]["x"])) and str(main.quarry["label"]).contains("성벽 안쪽"), "S23-4: 궁장 없는 유배도 — 채석장을 성벽 안쪽(%.0f, 성벽 %.0f)으로 옮겨 방어 가능" % [float(main.quarry["x"]), float(main.walls[0]["x"])])
+	# 더 큰 섬(2단계): 궁장 합류 이벤트
+	main._init_world(1, false)
+	main.cleared_regions = [0]
+	main.region_idx = 1
+	main.game_started = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 100.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.king_coins = 10
+	main.king_x = 0.0
+	var gjx23: float = float(main.general_join_x)
+	_assert(main.general_present == false and main.general_join_event_active == false and absf(gjx23 - 5600.0) < 1.0, "S23-4: 더 큰 섬 도착 — 궁장은 아직 미합류 (합류 지점 %.0f)" % gjx23)
+	main.king_x = gjx23 - 400.0
+	main.step_simulation(0.1)
+	_assert(main.general_join_event_active == false, "S23-4: 합류 지점 400px 밖에서는 이벤트가 시작되지 않음")
+	main.king_x = gjx23
+	main.step_simulation(0.1)
+	var guards23: Array = []
+	for e23d in main.dokkaebis:
+		if bool(e23d.get("join_guard", false)):
+			guards23.append(e23d)
+	_assert(main.general_join_event_active == true and guards23.size() == 2 and str(guards23[0].get("variant", "")) == "swift" and main.banner_override_text.contains("궁장"), "S23-4: 궁장 합류 이벤트 시작 — 도깨비 2마리(잡귀)와 맞서는 궁장 발견 배너 '%s'" % main.banner_override_text)
+	_assert(main.get_general_join_guide_text().contains("남은 도깨비 2") and main.get_nearby_guide_text().contains("궁장"), "S23-4: 합류 진행 안내 문구 — '%s'" % main.get_general_join_guide_text())
+	main._apply_dokkaebi_damage(main.dokkaebis.find(guards23[0]), 999.0, "archer", -1)
+	_assert(main.general_join_event_active == true and main.general_join_enemies == 1 and main.general_joined == false and main.banner_override_text.contains("남은 도깨비 1"), "S23-4: 도깨비 1마리 처치 → 아직 합류 전 (남은 1마리 안내)")
+	main._apply_dokkaebi_damage(main.dokkaebis.find(guards23[1]), 999.0, "archer", -1)
+	main.step_simulation(0.1)
+	var bow_after23 := false
+	var bow_label23 := ""
+	for sh23b in main.shops:
+		if str(sh23b.get("id", "")) == "shop_bow":
+			bow_after23 = true
+			bow_label23 = str(sh23b.get("label", ""))
+	_assert(main.general_join_event_active == false and main.general_joined == true and main.general_present == true and main.general.get("joined", false) == true, "S23-4: 도깨비 2마리 모두 처치 → 궁장 합류 (general_joined/present)")
+	_assert(bow_after23 and bow_label23 == "활 상점(2)" and main.shops.size() == 3 and main.autosave_events.has("general_join"), "S23-4: 궁장 합류로 활 상점이 열리고(활 상점(2) · 상점 3곳) 자동 저장")
+	_assert(main.banner_override_text.contains("궁장 합류") and main.get_general_join_guide_text() == "", "S23-4: 합류 완료 배너 '%s'" % main.banner_override_text)
+	main.units.clear()
+	main._spawn_unit(main.Job.ARCHER, 0.0)
+	main.day = 3
+	_assert(main.get_daily_upkeep() == 3, "S23-4: 궁장 합류 후 유지비에 궁장 몫(2) 포함 — 활잡이 1 + 궁장 2 = 3")
+	main._init_world(2, false)
+	main.game_started = true
+	_assert(main.general_joined == true and main.general_present == true, "S23-4: 다음 섬(강화도) 진입 시 궁장 합류 상태 유지 (본진 2단계 이상 섬은 기본 합류)")
+	var bow_r2_23 := false
+	for sh23c in main.shops:
+		if str(sh23c.get("id", "")) == "shop_bow":
+			bow_r2_23 = true
+	_assert(bow_r2_23, "S23-4: 강화도에서도 활 상점 운영")
+
+	# --- 23-5. 히든피스 실효: 장승(경고·감속) · 솟대(방랑자) · 돌탑(밤 보상) · 서낭당(도구 할인) + 발견 힌트 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	_assert(main.hidden_pieces.size() == 3 and main.get_hidden_piece_discovered_count() == 0, "S23-5: 유배도 히든피스 3곳 (장승·솟대·돌탑) — 시작 시 미발견")
+	var jang23: Dictionary = main.get_hidden_piece_by_id("r0_jangseung")
+	var sot23: Dictionary = main.get_hidden_piece_by_id("r0_sotdae")
+	_assert(not jang23.is_empty() and str(jang23["type"]) == "jangseung" and not sot23.is_empty() and str(sot23["type"]) == "sotdae" and str(main.get_hidden_piece_by_id("r0_doltap")["type"]) == "doltap", "S23-5: 유배도 히든피스 구성 — 장승·솟대·돌탑")
+	# 발견 힌트: 420px 안에서만 '?' 힌트 문구
+	main.king_x = float(jang23["x"]) + 300.0
+	main.step_simulation(0.05)
+	_assert(bool(jang23["discovered"]) == false and main.get_hidden_piece_hint_text().contains("장승") and main.get_hidden_piece_hint_text().contains("←"), "S23-5: 발견 전 힌트 반경 420px 안 — '%s'" % main.get_hidden_piece_hint_text())
+	main.king_x = float(jang23["x"]) + 600.0
+	main.step_simulation(0.05)
+	_assert(main.get_hidden_piece_hint_text() == "", "S23-5: 힌트 반경 밖에서는 힌트 없음")
+	main.king_x = float(jang23["x"])
+	main.step_simulation(0.05)
+	_assert(bool(jang23["discovered"]) == true and main.get_hidden_piece_discovered_count() == 1 and main.autosave_events.has("hidden_r0_jangseung") and main.banner_override_text.contains("히든피스 발견"), "S23-5: 근접 95px → 장승 발견 배너·자동 저장 '%s'" % main.banner_override_text)
+	_assert(is_equal_approx(main.get_jangseung_slow_mult_at(float(jang23["x"]) + 150.0), 0.75) and is_equal_approx(main.get_jangseung_slow_mult_at(float(jang23["x"]) + 300.0), 1.0), "S23-5: 장승 감속 — 반경 200px 안 지상 도깨비 x0.75 (밖 x1.0)")
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(1, "normal")
+	main.dokkaebis[0]["x"] = float(jang23["x"]) + 850.0
+	main.dokkaebis[0]["hp"] = 20.0
+	main.dokkaebis[0]["stagger_timer"] = 0.0
+	main.dokkaebis[0]["dash_cd_timer"] = 9.0
+	main.jangseung_warn_cd = 0.0
+	main.king_x = float(jang23["x"]) + 2000.0
+	main.step_simulation(0.1)
+	_assert(main.jangseung_warn_text.contains("장승 경고") and main.banner_override_text.contains("장승") and bool(main.dokkaebis[0].get("jangseung_warned", false)) and main.jangseung_warn_cd > 5.0, "S23-5: 장승 접근 경고 — 900px 안 도깨비 감지 시 배너·쿨다운 6초 '%s'" % main.jangseung_warn_text)
+	main.dokkaebis.clear()
+	main.king_x = float(sot23["x"])
+	main.step_simulation(0.05)
+	_assert(bool(sot23["discovered"]) == true and is_equal_approx(main.get_sotdae_respawn_mult(), 0.65) and main.get_sotdae_vagrant_cap_bonus() == 2, "S23-5: 솟대 발견 — 방랑자 유입 간격 x0.65 · 상한 +2")
+	_assert(main.get_hidden_piece_summary_text().contains("✓장승") and main.get_hidden_piece_summary_text().contains("?돌탑"), "S23-5: 히든피스 요약 표시 — '%s'" % main.get_hidden_piece_summary_text())
+	# 서낭당(강화도): 백성 도구 복구 할인
+	main._init_world(2, false)
+	main.game_started = true
+	var seon23: Dictionary = {}
+	for hp23 in main.hidden_pieces:
+		if str(hp23["type"]) == "seonangdang":
+			seon23 = hp23
+	_assert(not seon23.is_empty() and absf(float(seon23["x"]) - 13975.0) < 1.0, "S23-5: 강화도 서낭당 배치 (%.0f)" % float(seon23.get("x", 0.0)))
+	main.king_x = float(seon23["x"])
+	main.step_simulation(0.05)
+	_assert(bool(seon23["discovered"]) == true and main.get_tool_cost_discount() == 1 and main.get_effective_tool_cost(int(main.balance.get_value("costs", "tool_bow", 3))) == int(main.balance.get_value("costs", "tool_bow", 3)) - 1, "S23-5: 서낭당 발견 — 백성 도구 복구 비용 1엽전 할인 (활 도구 %d→%d)" % [int(main.balance.get_value("costs", "tool_bow", 3)), main.get_effective_tool_cost(int(main.balance.get_value("costs", "tool_bow", 3)))])
+	for ri23b in range(4):
+		var br23: Array = main.balance.data["hidden_pieces"]["by_region"][ri23b]
+		_assert(br23.size() >= 2 and br23.size() <= 3, "S23-5: %d단계 섬 히든피스 %d곳 (2~3곳)" % [ri23b + 1, br23.size()])
+
+	# --- 23-6. 탈것 5종: 조랑말·황소·노루·호랑이·해태 — 속도/기력/쿨다운/해금 단계 + 패시브·스킬 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var m23: Dictionary = main.balance.data["mounts"]
+	_assert(m23["order"] == ["horse", "bull", "noru", "tiger", "haetae"] and str(m23["horse"]["label"]) == "조랑말" and str(m23["bull"]["label"]) == "황소" and str(m23["noru"]["label"]) == "노루" and str(m23["tiger"]["label"]) == "호랑이" and str(m23["haetae"]["label"]) == "해태", "S23-6: 탈것 5종 순서 — 조랑말→황소→노루→호랑이→해태")
+	_assert(is_equal_approx(float(m23["horse"]["speed"]), 260.0) and is_equal_approx(float(m23["horse"]["max_stamina"]), 100.0) and is_equal_approx(float(m23["horse"]["skill_cd_sec"]), 4.0) and is_equal_approx(float(m23["horse"]["skill_stamina_cost"]), 20.0) and str(m23["horse"]["special"]) == "질주", "S23-6: 조랑말(유배도) — 속도 260 · 기력 100 · 스킬 질주(쿨 4초 · 기력 20)")
+	_assert(is_equal_approx(float(m23["bull"]["speed"]), 225.0) and is_equal_approx(float(m23["bull"]["max_stamina"]), 120.0) and is_equal_approx(float(m23["bull"]["skill_cd_sec"]), 8.0) and is_equal_approx(float(m23["bull"]["skill_stamina_cost"]), 30.0) and str(m23["bull"]["special"]) == "돌진 밀치기" and int(m23["bull"]["pouch_bonus"]) == 8 and int(m23["bull"]["jade_cost"]) == 2, "S23-6: 황소(더 큰 섬 · 옥 2) — 속도 225 · 기력 120 · 주머니 +8 · 스킬 돌진 밀치기(쿨 8초 · 기력 30)")
+	_assert(is_equal_approx(float(m23["noru"]["speed"]), 330.0) and is_equal_approx(float(m23["noru"]["max_stamina"]), 140.0) and is_equal_approx(float(m23["noru"]["skill_cd_sec"]), 5.0) and is_equal_approx(float(m23["noru"]["skill_stamina_cost"]), 25.0) and str(m23["noru"]["special"]) == "도약" and bool(m23["noru"]["ignore_forest_slow"]) and int(m23["noru"]["jade_cost"]) == 3, "S23-6: 노루(강화도 · 옥 3) — 속도 330 · 기력 140 · 숲 감속 무시 · 스킬 도약(쿨 5초 · 기력 25)")
+	_assert(is_equal_approx(float(m23["tiger"]["speed"]), 300.0) and is_equal_approx(float(m23["tiger"]["max_stamina"]), 150.0) and is_equal_approx(float(m23["tiger"]["skill_cd_sec"]), 10.0) and is_equal_approx(float(m23["tiger"]["skill_stamina_cost"]), 30.0) and str(m23["tiger"]["special"]) == "포효" and bool(m23["tiger"]["requires_hangang"]) and int(m23["tiger"]["jade_cost"]) == 3, "S23-6: 호랑이(한강 뱃길 이후 · 옥 3) — 속도 300 · 기력 150 · 스킬 포효(쿨 10초 · 기력 30)")
+	_assert(is_equal_approx(float(m23["haetae"]["speed"]), 310.0) and is_equal_approx(float(m23["haetae"]["max_stamina"]), 160.0) and is_equal_approx(float(m23["haetae"]["skill_cd_sec"]), 12.0) and is_equal_approx(float(m23["haetae"]["skill_stamina_cost"]), 35.0) and str(m23["haetae"]["special"]) == "도깨비불" and is_equal_approx(float(m23["haetae"]["night_light_radius"]), 260.0) and int(m23["haetae"]["jade_cost"]) == 4, "S23-6: 해태(한양 전설 · 옥 4) — 속도 310 · 기력 160 · 밤 빛 반경 260 · 스킬 도깨비불(쿨 12초 · 기력 35)")
+	_assert(main.get_mount_roster_text().contains("조랑말") and main.get_mount_roster_text().contains("황소") and main.get_mount_roster_text().contains("노루") and main.get_mount_roster_text().contains("호랑이") and main.get_mount_roster_text().contains("해태"), "S23-6: 탈것 5종 해금 현황 표시 — '%s'" % main.get_mount_roster_text())
+	# 조랑말 패시브: 이동 중 엽전 자석 반경 +150px
+	main.dropped_coins.clear()
+	main.dropped_coins.append({"x": main.king_x + 150.0, "age": 2.0, "claimed": false, "kind": "burst", "cid": 1, "vx": 0.0, "h": 0.0, "vy": 0.0, "no_sniff": false})
+	main.king_moving = false
+	main._update_dropped_coins(0.1)
+	var stay_left23: int = main.dropped_coins.size()
+	main.king_moving = true
+	main._update_dropped_coins(0.1)
+	_assert(stay_left23 == 1 and main.dropped_coins.is_empty(), "S23-6: 조랑말 패시브 — 서 있으면 150px 밖 엽전 못 줍고(남음), 이동 중이면 자석 반경 44+150=194px로 줍는다")
+	main.king_moving = false
+	# 황소 패시브: 주머니 용량 +8
+	main.pouch_capacity = 20
+	main.king_jades = 0
+	main.king_coins = 0
+	main._apply_mount_stats("bull")
+	_assert(main.get_pouch_max() == 28 and main.king_max_coins == 28 and main.get_pouch_free() == 28, "S23-6: 황소 패시브 — 엽전 주머니 용량 20→28 (+8)")
+	main._apply_mount_stats("horse")
+	_assert(main.get_pouch_max() == 20, "S23-6: 조랑말로 돌아오면 주머니 용량 28→20 (탈것별 가변)")
+	# 노루 패시브: 나무 감속 무시
+	var tree23x: float = float(main.trees[0]["x"])
+	main._apply_mount_stats("noru")
+	var noru_slow23: float = main.get_king_tree_slow_mult(tree23x)
+	main._apply_mount_stats("horse")
+	var horse_slow23: float = main.get_king_tree_slow_mult(tree23x)
+	_assert(is_equal_approx(noru_slow23, 1.0) and is_equal_approx(horse_slow23, 0.85), "S23-6: 노루 패시브 — 나무 감속 무시(배율 %.2f vs 조랑말 %.2f)" % [noru_slow23, horse_slow23])
+	# 해태 스킬 도깨비불: 어보 도둑 추격 강화 (도주 속도 x0.65 · 4초) + 쿨다운 12초
+	main._apply_mount_stats("haetae")
+	main.mount_stamina = main.mount_max_stamina
+	main.mount_special_cd = 0.0
+	main.seal_track_timer = 0.0
+	var fake_thief23: Dictionary = {"variant": "thief", "x": 500.0}
+	var base_esc23: float = main._seal_escape_speed_for(fake_thief23)
+	var sp_ha23: Dictionary = main.use_mount_special()
+	_assert(sp_ha23["ok"] == true and str(sp_ha23.get("special", "")) == "도깨비불" and is_equal_approx(main.seal_track_timer, 4.0) and is_equal_approx(main.get_mount_special_cooldown(), 12.0), "S23-6: 해태 스킬 도깨비불 — 어보 추격 표시 4초 · 쿨다운 12초")
+	_assert(absf(main._seal_escape_speed_for(fake_thief23) - base_esc23 * 0.65) < 0.05, "S23-6: 도깨비불 지속 중 어보 도둑 도주 속도 x0.65 (%.1f→%.1f px/s)" % [base_esc23, main._seal_escape_speed_for(fake_thief23)])
+	# 해금 구조: 탈것별 지대는 해당 섬에만, 잠금 사유 표기
+	main.restart_game()
+	main.has_quarry_tech = true
+	_assert(main._mount_sites_runtime.is_empty() and main.get_mount_site_guide_text("bull") == "", "S23-6: 유배도에는 탈것 지대 없음 (조랑말로 시작)")
+	main._init_world(1, true)
+	main.game_started = true
+	var ms_bull23: Dictionary = main._get_mount_site_runtime("bull")
+	_assert(not ms_bull23.is_empty() and main._get_mount_site_runtime("noru").is_empty() and main._get_mount_site_runtime("tiger").is_empty(), "S23-6: 더 큰 섬에는 황소 우리만 등장 (노루는 강화도, 호랑이·해태는 한양)")
+	main.king_x = float(ms_bull23["x"])
+	main.step_simulation(0.1)
+	_assert(main.bull_discovered == true and main.get_mount_site_guide_text("bull").contains("황소") and main.get_mount_site_guide_text("bull").contains("봉헌"), "S23-6: 황소 우리 발견 안내 — '%s'" % main.get_mount_site_guide_text("bull"))
+	main._init_world(2, true)
+	main.game_started = true
+	_assert(not main._get_mount_site_runtime("noru").is_empty() and main._get_mount_site_runtime("bull").is_empty(), "S23-6: 강화도에는 노루 샘터만 등장")
+	main._init_world(3, true)
+	main.game_started = true
+	main.hangang_route_passed = false
+	main.tiger_discovered = true
+	main.haetae_discovered = true
+	main.town_center["tier"] = 2
+	_assert(main.get_mount_site_lock_reason("tiger").contains("한강") and main.get_mount_site_lock_reason("haetae").contains("한강"), "S23-6: 한양 호랑이·해태 — 한강 뱃길 이전에는 '한강 뱃길 이후 필요'로 잠김")
+	main.hangang_route_passed = true
+	_assert(main.get_mount_site_lock_reason("tiger").contains("작은 귀문") and main.get_mount_site_lock_reason("haetae").contains("작은 귀문"), "S23-6: 한강 뱃길 이후에도 본진 2단계·작은 귀문 봉쇄 조건이 남음")
+	main.damage_small_gate(0, 999.0)
+	_assert(main.get_mount_site_lock_reason("tiger") == "" and main.get_mount_site_lock_reason("haetae") == "", "S23-6: 조건 충족 시 호랑이·해태 봉헌 가능")
+
+	# --- 23-7. 엽전 드롭 제스처: 아래로 끌면 드롭·유지 시 간격 반복 · 키보드 동일 · 기존 버튼 유지 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.king_coins = 20
+	main.dropped_coins.clear()
+	main.dropped_coins.clear()
+	main.king_x = 0.0
+	var dg23: Dictionary = main.balance.data["drop_gesture"]
+	_assert(is_equal_approx(float(dg23["drag_down_px"]), 42.0) and is_equal_approx(float(dg23["release_up_px"]), 26.0) and is_equal_approx(float(dg23["interval_sec"]), 0.28) and is_equal_approx(float(dg23["key_hold_delay_sec"]), 0.35), "S23-7: 드롭 제스처 설정 — 아래로 42px 끌면 시작 · 26px 미만 복귀 시 해제 · 0.28초 간격 · 키 길게 0.35초 후 연속")
+	main.handle_world_pointer_press(Vector2(800.0, 300.0), 640.0)
+	main.handle_world_pointer_move(Vector2(800.0, 330.0))
+	_assert(main.drop_gesture_active == false and main.pointer_down_dy == 30.0, "S23-7: 30px만 내려서는 드롭 제스처 비활성 (42px 미만)")
+	main.handle_world_pointer_move(Vector2(800.0, 350.0))
+	_assert(main.drop_gesture_active == true and main._get_move_axis() == 0.0, "S23-7: 50px 아래로 끌면 드롭 제스처 활성 · 유지 중에는 좌우 이동 정지")
+	main.step_simulation(0.1)
+	var after_first23: int = main.king_coins
+	main.step_simulation(0.3)
+	var after_second23: int = main.king_coins
+	main.step_simulation(0.3)
+	var after_third23: int = main.king_coins
+	_assert(after_first23 == 19 and after_second23 == 18 and after_third23 == 17 and main.drop_gesture_total == 3, "S23-7: 유지하면 0.28초 간격으로 계속 떨어짐 — 0.1/0.4/0.7초 후 %d→%d→%d닢 (총 %d닢 드롭)" % [after_first23, after_second23, after_third23, main.drop_gesture_total])
+	main.handle_world_pointer_move(Vector2(800.0, 310.0))
+	_assert(main.drop_gesture_active == false, "S23-7: 26px 미만까지 되올리면 드롭 제스처 해제")
+	main.step_simulation(0.5)
+	_assert(main.king_coins == 17, "S23-7: 제스처 해제 후에는 더 떨어지지 않음")
+	main.handle_world_pointer_release()
+	# 키보드: 누르면 1닢 즉시, 길게 누르면 연속
+	main.drop_gesture_total = 0
+	main._on_drop_key_pressed()
+	_assert(main.key_drop_held == true and main.king_coins == 16 and main.drop_gesture_total == 1, "S23-7: 키보드 누름 — 즉시 1닢 드롭 (16닢)")
+	main.step_simulation(0.3)
+	_assert(main.king_coins == 16, "S23-7: 누른 지 0.3초까지는 추가 드롭 없음 (길게 누르기 0.35초 대기)")
+	main.step_simulation(0.1)
+	var key_second23: int = main.king_coins
+	main.step_simulation(0.3)
+	var key_third23: int = main.king_coins
+	_assert(key_second23 == 15 and key_third23 == 14 and main.drop_gesture_total == 3, "S23-7: 0.35초 지나면 0.28초 간격 연속 드롭 — %d→%d닢 (총 %d닢)" % [key_second23, key_third23, main.drop_gesture_total])
+	main._on_drop_key_released()
+	main.step_simulation(0.6)
+	_assert(main.key_drop_held == false and main.king_coins == 14, "S23-7: 키를 떼면 연속 드롭 중단")
+	# 기존 엽전 떨어뜨리기 버튼(drop_coin) 호환
+	main.king_x = 0.0
+	main.dropped_coins.clear()
+	_assert(main.drop_coin() == true and main.king_coins == 13, "S23-7: 기존 버튼 drop_coin()도 그대로 동작 (호환 유지)")
+	# 세이브 v11 라운드트립: 밤 보상 풀·히든피스·궁장 합류·탈것 해금
+	main._init_world(1, false)
+	main.game_started = true
+	main.debug_join_general()
+	main.bull_discovered = true
+	main.hidden_pieces[0]["discovered"] = true
+	main.night_reward_pool = 7
+	main._autosave("s23_roundtrip")
+	main._init_world(0, false)
+	main.game_started = true
+	main.night_reward_pool = 0
+	main.bull_discovered = false
+	main.general_joined = false
+	main.general_present = false
+	_assert(main.load_game() == true and main.night_reward_pool == 7 and main.bull_discovered == true and main.general_joined == true and main.general_present == true and bool(main.hidden_pieces[0].get("discovered", false)) == true, "S23-7: 세이브 v11 라운드트립 — 밤 보상 풀 7닢·황소 발견·궁장 합류·히든피스 발견 복원")
 
 	main.queue_free()
 

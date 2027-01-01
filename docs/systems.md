@@ -496,3 +496,15 @@
 | S18-1 어보 탈취 패배 | 닿으면 즉시 `is_game_over` | 집어 들고 귀문 도달 시 `is_game_over`(kind=seal) |
 
 추가: Sprint 22 신규 회귀 테스트 47개(22-1 어보 탈취 10 · 22-2 도둑 밸런스/미끼 9 · 22-3 백성 손실/HUD/붕괴 12 · 22-4 캠페인 10 · 22-5 승선 6). 누적 759 → **806 checks**.
+
+## 6. Sprint 23 — 거대 도깨비 등장 시점 · 밤 보상 풀 · 섬별 차별화 · 궁장 합류 · 히든피스 실효 · 탈것 5종 · 엽전 드롭 제스처
+
+- **거대 도깨비 등장 시점**(`dokkaebi.brute_timing`, `get_brute_spawn_plan(day)`): 목표 밤 55% 지점 · 도착 후 최소 교전 10초 · 최소 등장 0.5초 · 같은 편 0.8초 시차. 속도 = 190 × 0.55 × 나무 감속 평균 0.92 = 96.14px/s. 작은 귀문이 살아 있으면 그쪽(±3,476/3,542)에서 출발. `_enter_night()`에서 `_build_brute_spawn_queue()`로 예약하고 NIGHT step의 `_advance_brute_spawns()`가 시각에 맞춰 스폰(편성표 구성은 유지, 웨이브 큐에서는 brute 건너뜀). 결과: 4일차 38.68초 등장(51.6%) → 65.0초 도착 → 남은 교전 10초.
+- **밤 보상 풀**(`night_reward_pool`): NIGHT 중 처치 보상(1 + 훔쳐간 엽전)을 활잡이에게 주지 않고 `night_reward_pool`에 누적. 마지막 도깨비 처치(`_is_last_night_dokkaebi_defeated()`) 또는 밤 종료 시 `_flush_night_reward_pool()`이 돌탑 배수(×1.25)를 곱해 성벽 안쪽 앞(±1,012 ∓ 70px) 좌우에 `kind=reward`·`no_sniff` 엽전으로 반반 방출. HUD `pool_label`·성벽 위 `_draw_night_pool_indicator()`에 "밤 보상 풀 N닢" 표시. 낮 처치·매복은 기존 활잡이 귀속 유지.
+- **섬별 차별화**(`regions[i]`): `theme` · `ground`(grass/soil/deep/tree_leaf) · `landmark`(표석/당산나무/돛배/궁궐 문) · `enemy_profile`(날도깨비·잡귀 비중, 거대 도깨비 +1) · `unlock_features` · `poi_scale`(유배도 1.0 / 더 큰 섬 1.4 = 월드 ±111,150 / 강화도 1.15 / 한양 1.0) · `quarry_x` · `extra_jade_chests` · `has_general`·`has_archer_shop`(유배도 false) · `mount_unlock`. `_apply_region_map_scale()`가 POI·나무·이벤트·랜드마크·히든피스 좌표를 스케일.
+- **인트로·시작 구성·궁장 합류**: `start_units` = 활잡이 1 · 목수 1 (+방랑자 3). 유배도에는 궁장 없음·활 상점 없음, 채석장을 성벽 안쪽 x=-880으로 이동(`quarry_x`). 더 큰 섬 x=5,600(반경 230→180)에서 `_update_general_join()`: 접근 시 잡귀 2마리(`join_guard`) 스폰 → 모두 처치하면 `_complete_general_join()`(궁장 합류·활 상점(2) 개방·자동 저장·배너). 강화도 이상 진입 시 기본 합류. 유지비에 궁장 몫(2) 포함.
+- **히든피스 실효**(`hidden_pieces.by_region`, 섬마다 3곳): 발견 95px 근접 자동(배너·자동 저장·HUD), 힌트 420px 안 `?` 문구. 효과 — 장승: 반경 200px 지상 도깨비 ×0.75 감속 + 900px 접근 경고(쿨 6초) / 솟대: 방랑자 리젠 간격 ×0.65·상한 +2 / 돌탑: 밤 보상 ×1.25 / 서낭당: 백성 도구 복구 비용 −1엽전. `_draw_hidden_pieces()` 픽셀 4종 형상.
+- **탈것 5종**(`mounts.order`): 조랑말(260/100, 질주 cd4·20, 이동 중 자석 +150px) · 황소(225/120, 돌진 밀치기 cd8·30, 주머니 +8, 옥2, 더 큰 섬) · 노루(330/140, 도약 cd5·25, 나무 감속 무시, 옥3, 강화도) · 호랑이(300/150, 포효 cd10·30, 경직 2초·후퇴 90, 옥3, 한양·한강 뱃길 이후) · 해태(310/160, 도깨비불 cd12·35, 밤 빛 반경 260·어보 도둑 도주 ×0.65 4초, 옥4, 한양). 탈것별 스킬 쿨다운 `mount_special_cd`, `get_mount_special_cooldown()`, 해금 지대는 해당 섬에만 배치.
+- **엽전 드롭 제스처**(`drop_gesture`): 포인터를 아래로 42px 끌면 `drop_gesture_active`(0.28초 간격 연속 드롭, 유지 중 이동 정지), 26px 미만으로 되올리면 해제. 키보드 Space/↓/S는 누르면 1닢 즉시 + 0.35초 후 0.28초 간격 연속. `_draw_drop_gesture()`·`drop_gesture_label`에 "떨어뜨림 N닢 · 남은 주머니 free/max". 기존 `drop_coin()` 버튼 유지. 세이브 버전 v11(밤 보상 풀·궁장·히든피스·탈것 확장 필드).
+
+추가: Sprint 23 신규/갱신 회귀 테스트로 누적 806 → **889 checks** (기존 갱신: 탈것 5종·유배도 궁장/활 상점 부재·POI 136→133·채석장 성벽 안쪽·해태/호랑이 조건·세이브 v11 등).
