@@ -7940,6 +7940,174 @@ func _init() -> void:
 	var sp6_33: float = minf(slotsp33, (off_range33 - stand33) / 5.0)
 	_assert(is_equal_approx(float(off33cfg.get("gate_engage_radius", 0.0)), 150.0) and is_equal_approx(float(off33cfg.get("gate_chase_limit", 0.0)), 120.0) and is_equal_approx(float(off33cfg.get("gate_rally_distance", 0.0)), 150.0) and is_equal_approx(stand33, 36.0) and is_equal_approx(slotsp33, 28.0) and is_equal_approx(float(off33cfg.get("gate_column_spacing", 0.0)), 28.0) and is_equal_approx(float(off33cfg.get("gate_form_tolerance", 0.0)), 6.0) and is_equal_approx(float(off33cfg.get("gate_min_gate_dist", 0.0)), 12.0) and absf(sp6_33 - 12.0) < 0.001 and stand33 + 5.0 * sp6_33 <= off_range33 + 0.001 and is_equal_approx(float(sq33cfg.get("archer_rear_offset", 0.0)), 44.0) and is_equal_approx(float(sq33cfg.get("archer_rear_spacing", 0.0)), 22.0), "S33-9: 귀문 공략 AI 상수 — 교전 반경 150 · 이탈 한계 120 · 집결 거리 150 · 공격 자리 36 + 간격 min(28, (96-36)/(인원-1)) → 2~3명 28 · 6명 12(전원 사거리 96 이내) · 행군 간격 28 · 정렬 오차 6 · 최소 접근 12 · 궁병 후열 오프셋 44·간격 22")
 
+	# ======================================================================
+	# [Sprint 33-R] 디자인 v2 캐릭터·오브제 가독성 패스 + 배경 톤 미세 보완 (seq 206 + seq 205)
+	# ======================================================================
+	main.is_headless_test = true
+	var rcfg: Dictionary = main.get_readability_config()
+	# --- 33-R1. 캐릭터 표시 배율 115~125% (좌표·충돌 박스 불변, 시각 스케일만) ---
+	var sc_char: float = float(rcfg["char_scale"])
+	var sc_dok: float = float(rcfg["dokkaebi_scale"])
+	var sc_pr: float = float(rcfg["prince_scale"])
+	var sc_gen: float = float(rcfg["general_scale"])
+	_assert(sc_char >= 1.15 and sc_char <= 1.25 and sc_dok >= 1.15 and sc_dok <= 1.25 and sc_pr >= 1.15 and sc_pr <= 1.25 and sc_gen >= 1.15 and sc_gen <= 1.25 and is_equal_approx(sc_char, main.READ_CHAR_SCALE), "S33-R1: 캐릭터 표시 배율 115~125%% — 일반 유닛 %.0f%% · 도깨비 %.0f%% · 세자 %.0f%% · 장군 %.0f%% (좌표·충돌 박스 불변)" % [sc_char * 100.0, sc_dok * 100.0, sc_pr * 100.0, sc_gen * 100.0])
+
+	# --- 33-R2. 중경 소나무숲 대비·채도 완화 + 앞 옅은 안개 띠 ---
+	var pine_img: Image = main.bg_v2_tex["pine_mid"].get_image()
+	if pine_img.is_compressed():
+		pine_img.decompress()
+	var pl_sum := 0.0
+	var pl_sq := 0.0
+	var ps_sum := 0.0
+	var pn := 0
+	for py in range(0, pine_img.get_height(), 2):
+		for px in range(0, pine_img.get_width(), 4):
+			var pc := pine_img.get_pixel(px, py)
+			if pc.a <= 0.15:
+				continue
+			var pl := 0.299 * pc.r + 0.587 * pc.g + 0.114 * pc.b
+			var pmx := maxf(pc.r, maxf(pc.g, pc.b))
+			var pmn := minf(pc.r, minf(pc.g, pc.b))
+			pl_sum += pl
+			pl_sq += pl * pl
+			ps_sum += (pmx - pmn) / maxf(pmx, 0.001)
+			pn += 1
+	var pl_mean := pl_sum / float(maxi(1, pn))
+	var pl_std := sqrt(maxf(0.0, pl_sq / float(maxi(1, pn)) - pl_mean * pl_mean))
+	var ps_mean := ps_sum / float(maxi(1, pn))
+	_assert(pl_std <= 0.168 and ps_mean <= 0.30, "S33-R2: 중경 소나무숲 대비·채도 완화 — 휘도 표준편차 %.3f(완화 전 0.199) · 평균 채도 %.3f(완화 전 0.406)" % [pl_std, ps_mean])
+	var fogd: Color = rcfg["pine_fog_day"]
+	var fogn: Color = rcfg["pine_fog_night"]
+	_assert(fogd.a >= 0.12 and fogd.a <= 0.30 and fogn.a >= 0.12 and fogn.a <= 0.30 and fogn.b > fogn.r + 0.15 and float(rcfg["pine_fog_top"]) >= float(main.BG_V2_LAYOUT["pine_mid_top"]) and float(rcfg["pine_fog_bottom"]) <= main.ground_y, "S33-R2: 중경 앞 옅은 안개 띠 — 낮 alpha %.2f · 밤 alpha %.2f(달빛 푸른 안개 b-r %.2f) · 띠 y %.0f~%.0f (지면 %.0f 앞)" % [fogd.a, fogn.a, fogn.b - fogn.r, float(rcfg["pine_fog_top"]), float(rcfg["pine_fog_bottom"]), main.ground_y])
+
+	# --- 33-R3. 밤 하늘 보라·분홍 → 깊은 남색 / 낮 물 보라빛 보정 / 밤 물 반사 줄기 ---
+	var sky_img: Image = main.bg_v2_tex["sky"].get_image()
+	if sky_img.is_compressed():
+		sky_img.decompress()
+	var sk_n := 0
+	var sk_sat := 0.0
+	var sk_lum := 0.0
+	var sk_purple := 0
+	var sk_navy := 0
+	for sy2 in range(0, sky_img.get_height(), 6):
+		for sx2 in range(0, sky_img.get_width(), 6):
+			var sc2 := sky_img.get_pixel(sx2, sy2)
+			var hdeg := sc2.h * 360.0
+			sk_n += 1
+			sk_sat += sc2.s
+			sk_lum += 0.299 * sc2.r + 0.587 * sc2.g + 0.114 * sc2.b
+			if sc2.s > 0.12:
+				if hdeg >= 245.0 and hdeg <= 355.0:
+					sk_purple += 1
+				elif hdeg >= 190.0 and hdeg < 245.0:
+					sk_navy += 1
+	var sk_pf := float(sk_purple) / float(maxi(1, sk_n))
+	var sk_nf := float(sk_navy) / float(maxi(1, sk_n))
+	var sk_satm := sk_sat / float(maxi(1, sk_n))
+	var sk_lumm := sk_lum / float(maxi(1, sk_n))
+	_assert(sk_pf <= 0.02 and sk_nf >= 0.60 and sk_satm <= 0.50 and sk_lumm <= 0.38, "S33-R3: 밤 하늘 깊은 남색 보정 — 보라·분홍 비율 %.3f(≤0.02) · 남색 비율 %.3f · 평균 채도 %.3f · 평균 휘도 %.3f" % [sk_pf, sk_nf, sk_satm, sk_lumm])
+	main.phase = main.Phase.DAY
+	var gw_day: Dictionary = main._bg_v2_grade("water")
+	var dm: Color = gw_day["mod"]
+	var day_srcs: Array = main.get_water_night_streak_sources(0.0, -780.0, 780.0)
+	var day_lamps := 0
+	for ds in day_srcs:
+		if str(ds["kind"]) == "lamp":
+			day_lamps += 1
+	main.phase = main.Phase.NIGHT
+	var gw_night: Dictionary = main._bg_v2_grade("water")
+	var night_srcs: Array = main.get_water_night_streak_sources(0.0, -780.0, 780.0)
+	var n_moon := 0
+	var n_lamp := 0
+	var moon_col_ok := false
+	var lamp_col_ok := false
+	for ns in night_srcs:
+		if str(ns["kind"]) == "moon":
+			n_moon += 1
+			var mc: Color = ns["color"]
+			moon_col_ok = mc.b > mc.r and mc.a >= 0.3
+		elif str(ns["kind"]) == "lamp":
+			n_lamp += 1
+			var lc2: Color = ns["color"]
+			lamp_col_ok = lc2.r > lc2.b and lc2.a >= 0.3
+	_assert(dm.g > dm.b and dm.b > dm.r and dm.g / maxf(0.01, dm.r) >= 1.35 and dm.r < 1.55 and gw_day["ov"].a > 0.0, "S33-R3: 낮 물 보라빛 보정 — 낮 물 modulate (%.2f, %.2f, %.2f)로 청록·물빛 중립화(초록>파랑>빨강, 이전 1.55/1.70/1.78) + 청록 오버레이 %.2f" % [dm.r, dm.g, dm.b, gw_day["ov"].a])
+	_assert(n_moon >= 1 and n_lamp >= 1 and day_lamps == 0 and moon_col_ok and lamp_col_ok and gw_night["mod"].r > 0.8 and float(rcfg["water_streak_reach"]) >= 80.0, "S33-R3: 밤 물 반사 줄기 — 달빛 광원 %d(청백) · 등불 광원 %d(금빛, 낮 %d) · 밤 물 modulate (%.2f, %.2f, %.2f) · 줄기 길이 %.0fpx" % [n_moon, n_lamp, day_lamps, gw_night["mod"].r, gw_night["mod"].g, gw_night["mod"].b, float(rcfg["water_streak_reach"])])
+
+	# --- 33-R4. 외곽선 · 림라이트 · 접지 그림자 · 등불 풀 ---
+	var oc: Color = rcfg["outline_col"]
+	var rd: Color = rcfg["rim_day"]
+	var rn: Color = rcfg["rim_night"]
+	var sd: Color = rcfg["shadow_day"]
+	var sn: Color = rcfg["shadow_night"]
+	var npc: Color = rcfg["night_pool_col"]
+	_assert(oc.a >= 0.85 and (oc.r + oc.g + oc.b) / 3.0 < 0.10 and float(rcfg["outline_px"]) >= 1.0 and float(rcfg["outline_px"]) <= 2.0, "S33-R4: 1~2px 어두운 외곽선 — 두께 %.1fpx · 색 rgba(%.3f, %.3f, %.3f, %.2f)" % [float(rcfg["outline_px"]), oc.r, oc.g, oc.b, oc.a])
+	_assert(rd.r > rd.b and rn.b > rn.r and rn.b >= 0.95 and sn.a > sd.a and npc.r > npc.b and npc.a >= 0.08 and float(rcfg["night_pool_radius"]) >= 80.0, "S33-R4: 림라이트·그림자·밤 등불 풀 — 낮 림 따뜻함(r-b %.2f) · 밤 림 달빛 청백(b %.2f) · 접지 그림자 alpha 낮 %.2f→밤 %.2f · 등불 풀 rgb(%.2f,%.2f,%.2f) a%.2f r%.0f" % [rd.r - rd.b, rn.b, sd.a, sn.a, npc.r, npc.g, npc.b, npc.a, float(rcfg["night_pool_radius"])])
+	_assert(main._read_rim_col() == main.READ_RIM_NIGHT, "S33-R4: 밤 림라이트 색 = 달빛 청백 (밤 상태에서 _read_rim_col == READ_RIM_NIGHT)")
+
+	# --- 33-R5. 밤 캐릭터 최소 밝기 보장 ---
+	main.phase = main.Phase.NIGHT
+	var test_darks := [Color(0.56, 0.10, 0.16), Color(0.14, 0.42, 0.24), Color(0.20, 0.14, 0.12), Color(0.08, 0.16, 0.44), Color(0.30, 0.20, 0.14)]
+	var min_luma_res := 1.0
+	var lifted_any := false
+	for tc in test_darks:
+		var lcol: Color = main._read_char_col(tc)
+		var lcol_l := 0.299 * lcol.r + 0.587 * lcol.g + 0.114 * lcol.b
+		min_luma_res = minf(min_luma_res, lcol_l)
+		if lcol != tc:
+			lifted_any = true
+	main.phase = main.Phase.DAY
+	var day_unchanged := true
+	for tc in test_darks:
+		if main._read_char_col(tc) != tc:
+			day_unchanged = false
+	_assert(lifted_any and min_luma_res >= main.READ_NIGHT_MIN_LUMA - 0.003 and day_unchanged, "S33-R5: 밤 캐릭터 최소 밝기 보장 — 어두운 역할색 5종 밤 보정 후 최저 루마 %.3f ≥ 하한 %.2f · 낮에는 원색 유지 %s" % [min_luma_res, main.READ_NIGHT_MIN_LUMA, str(day_unchanged)])
+
+	# --- 33-R6. 역할 색상 블록(명도 차이 확대) ---
+	var rc: Dictionary = rcfg["role_colors"]
+	var prb: Color = rc["prince_robe"]
+	var crn: Color = rc["prince_crown_gold"]
+	var psw: Color = rc["peasant_white"]
+	var vsw: Color = rc["vagrant_white"]
+	var agr: Color = rc["archer_green"]
+	var agt: Color = rc["archer_gat"]
+	var ofr: Color = rc["officer_red"]
+	var ofh: Color = rc["officer_armor_hi"]
+	var gte: Color = rc["general_teal"]
+	var grd: Color = rc["general_red"]
+	var dke: Color = rc["dokkaebi_eye"]
+	var l_psw := 0.299 * psw.r + 0.587 * psw.g + 0.114 * psw.b
+	var l_vsw := 0.299 * vsw.r + 0.587 * vsw.g + 0.114 * vsw.b
+	var l_agt := 0.299 * agt.r + 0.587 * agt.g + 0.114 * agt.b
+	var role_ok: bool = prb.b > 0.6 and prb.r < 0.25 and crn.r > 0.9 and crn.g > 0.8 and crn.b < 0.5 and l_psw > 0.90 and l_vsw > 0.85 and agr.g > agr.r * 1.5 and l_agt < 0.20 and ofr.r > ofr.g * 2.0 and ofh.r > 0.8 and gte.g > gte.r and gte.b > gte.r and grd.r > grd.g * 2.0 and dke.b >= 0.95 and dke.r > dke.g and dke.b > dke.r
+	_assert(role_ok, "S33-R6: 역할 색상 블록 — 세자 청 도포 rgb(%.2f,%.2f,%.2f)+금관(%.2f,%.2f,%.2f) · 백성/방랑자 흰 한복 루마 %.2f/%.2f · 활잡이 갓 루마 %.2f+초록 · 무관 진홍+갑옷 하이라이트 · 장군 청록/붉은 깃발 · 도깨비 보랏빛 눈 rgb(%.2f,%.2f,%.2f)" % [prb.r, prb.g, prb.b, crn.r, crn.g, crn.b, l_psw, l_vsw, l_agt, dke.r, dke.g, dke.b])
+
+	# --- 33-R7. 상호작용 펄스(근접 시에만) ---
+	main.king_x = 0.0
+	var pk_near: float = main.get_interact_pulse_strength(80.0)
+	var pk_mid: float = main.get_interact_pulse_strength(150.0)
+	var pk_far: float = main.get_interact_pulse_strength(400.0)
+	_assert(pk_near > 0.5 and pk_mid > 0.0 and pk_mid < pk_near and pk_far <= 0.0 and is_equal_approx(main.READ_INTERACT_PULSE_RADIUS, 210.0), "S33-R7: 상호작용 펄스 근접 계수 — 80px %.2f · 150px %.2f · 400px %.2f (반경 %.0f 밖은 0 → 상시 마커 없음)" % [pk_near, pk_mid, pk_far, main.READ_INTERACT_PULSE_RADIUS])
+
+	# --- 33-R8. 실제 _draw 프레임: 라인업(전 역할+도깨비) 외곽선·림라이트·그림자·등불 풀·물 반사 줄기 ---
+	main.phase = main.Phase.NIGHT
+	main.debug_mode = true
+	main.game_started = true
+	main.intro_active = false
+	main.is_game_over = false
+	var ld_ok: bool = main.apply_debug_action("lineup_demo")
+	main.phase = main.Phase.NIGHT
+	if main.cam != null:
+		main.cam.position.x = main.king_x
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var rs: Dictionary = main.read_frame_stats
+	_assert(ld_ok and int(rs["outline"]) >= 10 and int(rs["rim"]) >= 12 and int(rs["shadow"]) >= 10 and int(rs["pool"]) >= 1 and int(rs["streak"]) >= 2 and int(rs["tf_leaked"]) == 0, "S33-R8: 실제 프레임 드로잉 — 라인업(세자·방랑자·백성·활잡이·목수·농민·무관2·도깨비4) 외곽선 %d · 림라이트 %d · 접지 그림자 %d · 밤 등불 풀 %d · 물 반사 줄기 %d · 배율 변환 누수 %d" % [int(rs["outline"]), int(rs["rim"]), int(rs["shadow"]), int(rs["pool"]), int(rs["streak"]), int(rs["tf_leaked"])])
+	main.debug_lineup_freeze = false
+	main.debug_mode = false
+	main.phase = main.Phase.DAY
+
 	main.queue_free()
 
 	if failures.is_empty():

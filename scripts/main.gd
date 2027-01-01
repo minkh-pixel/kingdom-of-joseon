@@ -554,9 +554,60 @@ const BG_V2_LAYOUT := {
 const BG_V2_CELESTIAL := {"moon": Vector2(230.0, 110.0), "sun": Vector2(210.0, 118.0)}
 const BG_V2_FRAME_OFFSET := Vector2(8.0, 12.0)
 const BG_V2_REEDS_INSET := 12.0
+
+# ---------------- Sprint 33 (디자인 v2 가독성 패스): 캐릭터·오브제 가독성 ----------------
+# 표시 크기(충돌·좌표는 그대로, 시각 스케일만 — 상단 이름표는 같은 배율로 위치 보정)
+const READ_CHAR_SCALE := 1.20          # 백성·방랑자·활잡이·목수·농민·무관 (기준 100% → 120%)
+const READ_DOKKAEBI_SCALE := 1.18      # 도깨비 (뿔·방망이 실루엣)
+const READ_PRINCE_SCALE := 1.15        # 세자·탈것
+const READ_GENERAL_SCALE := 1.15       # 장군
+# 1~2px 어두운 외곽선 · 림라이트(낮 따뜻한 빛 / 밤 달빛 청백) · 접지 그림자
+const READ_OUTLINE_COL := Color(0.045, 0.04, 0.065, 0.94)
+const READ_OUTLINE_PX := 1.6
+const READ_RIM_DAY := Color(1.0, 0.93, 0.74, 0.90)
+const READ_RIM_NIGHT := Color(0.70, 0.84, 1.0, 0.95)
+const READ_RIM_DUSK := Color(1.0, 0.80, 0.62, 0.90)
+const READ_RIM_DAWN := Color(1.0, 0.86, 0.80, 0.88)
+const READ_SHADOW_DAY := Color(0.05, 0.04, 0.05, 0.34)
+const READ_SHADOW_NIGHT := Color(0.02, 0.02, 0.04, 0.48)
+const READ_SHADOW_DUSK := Color(0.05, 0.03, 0.05, 0.40)
+# 밤 최소 밝기 보장 (캐릭터 루마 하한 + 쿨톤 달빛 보정)
+const READ_NIGHT_MIN_LUMA := 0.34
+# 중경 소나무숲 앞 옅은 안개 띠 (밤은 달빛에 맞춘 푸른 안개)
+const READ_PINE_FOG_DAY := Color(0.84, 0.91, 0.96, 0.20)
+const READ_PINE_FOG_NIGHT := Color(0.26, 0.35, 0.56, 0.22)
+const READ_PINE_FOG_DUSK := Color(0.80, 0.62, 0.68, 0.18)
+const READ_PINE_FOG_DAWN := Color(0.88, 0.82, 0.94, 0.18)
+const READ_PINE_FOG_TOP := 372.0        # 안개 띠 시작(y) — 소나무숲 아래쪽 허리~지면
+const READ_PINE_FOG_BOTTOM := 536.0
+# 밤 물 반사 줄기 (달빛 청백 · 등불 금빛)
+const READ_WATER_STREAK_MOON := Color(0.78, 0.87, 1.0, 0.44)
+const READ_WATER_STREAK_LAMP := Color(1.0, 0.78, 0.42, 0.46)
+const READ_WATER_STREAK_REACH := 118.0
+# 밤 등불 광원 풀 (지면에 떨어지는 따뜻한 빛 풀)
+const READ_NIGHT_POOL_COL := Color(1.0, 0.72, 0.36, 0.13)
+const READ_NIGHT_POOL_RADIUS := 120.0
+# 가까이 갔을 때의 가벼운 상호작용 펄스 반경
+const READ_INTERACT_PULSE_RADIUS := 210.0
+# 역할 색상 블록(명도 차이 확대 — 테스트·보고 대표색)
+const READ_ROLE_COLORS := {
+	"prince_robe": Color(0.14, 0.30, 0.66), "prince_crown_gold": Color(1.0, 0.86, 0.34),
+	"peasant_white": Color(0.98, 0.97, 0.92), "vagrant_white": Color(0.90, 0.88, 0.82),
+	"archer_green": Color(0.22, 0.64, 0.36), "archer_gat": Color(0.12, 0.13, 0.16),
+	"officer_red": Color(0.68, 0.16, 0.18), "officer_armor_hi": Color(0.88, 0.30, 0.26),
+	"general_teal": Color(0.14, 0.56, 0.66), "general_red": Color(0.86, 0.24, 0.20),
+	"dokkaebi_eye": Color(0.86, 0.56, 1.0),
+}
 var bg_v2_tex: Dictionary = {}
 var bg_v2_loaded := false
 var bg_v2_frame_draws := 0   # 이번 프레임에 v2 배경이 그린 텍스처 사각형 수(성능 가드·테스트용)
+# Sprint 33 (가독성 패스): 이번 프레임 가독성 드로잉 계측 + 캐릭터 배율 변환 상태
+var read_frame_stats: Dictionary = {"shadow": 0, "outline": 0, "rim": 0, "sparkle": 0, "pulse": 0, "pool": 0, "streak": 0, "tf_leaked": 0}
+var _char_tf_on := false
+var _char_tf_ox := 0.0
+var _char_tf_oy := 0.0
+var _char_tf_s := 1.0
+var debug_lineup_freeze := false   # 디버그 가독성 라인업: 유닛 이동 정지(개발자 모드 전용)
 
 var water_y := 628.0
 var water_time := 0.0
@@ -826,6 +877,7 @@ func _apply_balance() -> void:
 
 
 func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> void:
+	debug_lineup_freeze = false
 	var kept_ship_stage := 0
 	var kept_ship_coins := 0
 	var kept_cleared: Array = []
@@ -6643,6 +6695,7 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_F10: action = "officer_down_demo"
 		KEY_SLASH: action = "view_east_wall"
 		KEY_BACKSLASH: action = "view_west_wall"
+		KEY_HOME: action = "lineup_demo"
 	if action == "":
 		return false
 	return apply_debug_action(action)
@@ -6651,6 +6704,8 @@ func _handle_debug_key(keycode: int) -> bool:
 func apply_debug_action(action: String) -> bool:
 	if not debug_mode:
 		return false
+	if action != "lineup_demo":
+		debug_lineup_freeze = false
 	match action:
 		"night":
 			if phase != Phase.NIGHT:
@@ -7209,6 +7264,47 @@ func apply_debug_action(action: String) -> bool:
 				add_banner("디버그: 귀문 합동 공략 — 무관 2 · 궁수 지원 2 (본진 방어 궁수 서1·동1 유지)", 2.5)
 				return true
 			return false
+		"lineup_demo":
+			# Sprint 33 가독성 검수: 세자·방랑자·백성·활잡이·목수·농민·무관·도깨비를 한 줄로 세운다 (개발자 모드 전용)
+			king_x = -480.0
+			king_facing = 1.0
+			dokkaebis.clear()
+			wave_spawn_queue = 0
+			wave_spawn_index = 0
+			night_dokkaebi_spawned = 0
+			tonight_wave_plan.clear()
+			for ui_ld in range(units.size() - 1, -1, -1):
+				units.remove_at(ui_ld)
+			_spawn_unit(Job.VAGRANT, -900.0)
+			_spawn_unit(Job.PEASANT, -830.0)
+			_spawn_unit(Job.ARCHER, -760.0)
+			_spawn_unit(Job.BUILDER, -690.0)
+			_spawn_unit(Job.FARMER, -620.0)
+			_spawn_unit(Job.OFFICER, -360.0)
+			_spawn_unit(Job.OFFICER, -300.0)
+			var off_ld_i := 0
+			for u_ld in units:
+				var jb_ld := int(u_ld.get("job", -1))
+				if jb_ld == Job.ARCHER:
+					u_ld["attack_timer"] = 0.0
+					u_ld["x"] = -760.0
+				elif jb_ld == Job.OFFICER:
+					u_ld["attack_timer"] = 0.0
+					u_ld["x"] = -360.0 if off_ld_i == 0 else -300.0
+					off_ld_i += 1
+			var lineup_de := [["weak", -230.0], ["normal", -160.0], ["swift", -90.0], ["flyer", 70.0]]
+			for lv in lineup_de:
+				_spawn_dokkaebi(1, str(lv[0]))
+				if not dokkaebis.is_empty():
+					var de_ld: Dictionary = dokkaebis[dokkaebis.size() - 1]
+					de_ld["x"] = float(lv[1])
+					de_ld["hp"] = 999.0
+					de_ld["max_hp"] = 999.0
+					de_ld["stagger_timer"] = 999.0
+					de_ld["speed_mult"] = 0.0
+			debug_lineup_freeze = true
+			add_banner("디버그: 가독성 라인업 — 방랑자·백성·활잡이·목수·농민 | 세자 | 무관 | 도깨비", 2.5)
+			return true
 		"battle":
 			# 야간 전투 테스트: 밤으로 전환하고 세자 쪽 성벽 앞에 단단한 도깨비 3마리 배치
 			if phase != Phase.NIGHT:
@@ -10372,6 +10468,8 @@ func _restore_officers_after_night() -> void:
 
 
 func _update_units(delta: float) -> void:
+	if debug_lineup_freeze:
+		return
 	_unit_frame_tick += 1
 	_rebuild_officer_unit_indices()
 	_dok_pos_active = true
@@ -13690,9 +13788,184 @@ func _draw_jade_pips(x: float, y: float, paid: int, total: int) -> void:
 		_draw_nameplate(x, y - 10.0, "옥 %d/%d" % [paid, total], prog_col)
 
 
+# =========================================================
+# Sprint 33 (디자인 v2 가독성 패스): 외곽선·림라이트·접지 그림자·야간 밝기·반사 줄기
+# =========================================================
+func _read_rim_col() -> Color:
+	if phase == Phase.NIGHT:
+		return READ_RIM_NIGHT
+	if phase == Phase.DUSK_WARNING:
+		return READ_RIM_DUSK
+	if phase == Phase.DAWN_SUMMARY:
+		return READ_RIM_DAWN
+	return READ_RIM_DAY
+
+
+func _read_shadow_col() -> Color:
+	if phase == Phase.NIGHT:
+		return READ_SHADOW_NIGHT
+	if phase == Phase.DUSK_WARNING or phase == Phase.DAWN_SUMMARY:
+		return READ_SHADOW_DUSK
+	return READ_SHADOW_DAY
+
+
+func _read_char_col(c: Color) -> Color:
+	# 밤 최소 밝기 보장: 캐릭터 색 루마가 READ_NIGHT_MIN_LUMA 미만이면 끌어올리고 푸른 달빛 쪽으로 살짝 기울인다
+	if phase != Phase.NIGHT:
+		return c
+	var l := 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+	if l >= READ_NIGHT_MIN_LUMA - 0.001:
+		return c
+	var add := READ_NIGHT_MIN_LUMA - l
+	return Color(clampf(c.r + add * 0.88, 0.0, 1.0), clampf(c.g + add * 1.0, 0.0, 1.0), clampf(c.b + add * 1.18, 0.0, 1.0), c.a)
+
+
+func _read_pine_fog_col() -> Color:
+	if phase == Phase.NIGHT:
+		return READ_PINE_FOG_NIGHT
+	if phase == Phase.DUSK_WARNING:
+		return READ_PINE_FOG_DUSK
+	if phase == Phase.DAWN_SUMMARY:
+		return READ_PINE_FOG_DAWN
+	return READ_PINE_FOG_DAY
+
+
+func _read_stats_inc(key: String) -> void:
+	read_frame_stats[key] = int(read_frame_stats.get(key, 0)) + 1
+
+
+func _char_tf_begin(cx: float, base_y: float, s: float) -> void:
+	_char_tf_ox = cx * (1.0 - s)
+	_char_tf_oy = base_y * (1.0 - s)
+	_char_tf_s = s
+	_char_tf_on = true
+	draw_set_transform(Vector2(_char_tf_ox, _char_tf_oy), 0.0, Vector2(s, s))
+
+
+func _char_tf_end() -> void:
+	if _char_tf_on:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		_char_tf_on = false
+
+
+func _draw_scaled_nameplate(cx: float, base_y: float, y_local: float, label: String, col: Color = Color(1, 1, 1)) -> void:
+	# 캐릭터 배율 변환 중에도 이름표는 글자 크기를 유지하고 머리 위로만 올린다
+	var s := _char_tf_s
+	_char_tf_end()
+	_draw_nameplate(cx, base_y - (base_y - y_local) * s, label, col)
+	_char_tf_begin(cx, base_y, s)
+
+
+func _draw_char_shadow(cx: float, half_w: float, gy: float, h: float = 3.2) -> void:
+	_read_stats_inc("shadow")
+	var sc := _read_shadow_col()
+	draw_rect(Rect2(cx - half_w, gy - 2.4, half_w * 2.0, h), sc)
+	draw_rect(Rect2(cx - half_w * 0.62, gy - 0.8, half_w * 1.24, h * 0.75), Color(sc.r, sc.g, sc.b, sc.a * 0.78))
+
+
+func _draw_char_outline_span(cx: float, top_y: float, half_w: float, bottom_y: float) -> void:
+	_read_stats_inc("outline")
+	var o := READ_OUTLINE_PX
+	draw_rect(Rect2(cx - half_w - o, top_y - o, (half_w + o) * 2.0, (bottom_y - top_y) + o * 2.0), READ_OUTLINE_COL)
+
+
+func _draw_char_outline_box(cx: float, top_y: float, half_w: float, gy: float) -> void:
+	_read_stats_inc("outline")
+	var o := READ_OUTLINE_PX
+	draw_rect(Rect2(cx - half_w - o, top_y - o, (half_w + o) * 2.0, (gy - top_y) + o), READ_OUTLINE_COL)
+
+
+func _draw_char_rim(cx: float, top_y: float, half_w: float) -> void:
+	_read_stats_inc("rim")
+	draw_rect(Rect2(cx - half_w, top_y - 0.6, half_w * 2.0, 1.8), _read_rim_col())
+
+
+func _draw_char_shoulder_rim(cx: float, y_top: float, half_w: float, w: float = 4.0) -> void:
+	_read_stats_inc("rim")
+	draw_rect(Rect2(cx + half_w - w, y_top - 0.8, w, 1.6), _read_rim_col())
+
+
+func get_interact_pulse_strength(world_x: float) -> float:
+	# 가까이 갔을 때만 펄스를 보여주기 위한 근접 계수 (0 = 범위 밖, 1 = 바로 곁)
+	return clampf(1.0 - absf(king_x - world_x) / READ_INTERACT_PULSE_RADIUS, 0.0, 1.0)
+
+
+func _draw_interact_pulse(x: float, y_feet: float, radius: float, col: Color) -> bool:
+	# 가까이 갔을 때만 가볍게 퍼지는 펄스 링 (상시 마커 대신)
+	var k := get_interact_pulse_strength(x)
+	if k <= 0.001:
+		return false
+	var t := fmod(anim_time * 1.15, 1.0)
+	_read_stats_inc("pulse")
+	draw_arc(Vector2(x, y_feet), radius + t * 12.0, 0.0, TAU, 20, Color(col.r, col.g, col.b, 0.62 * k * (1.0 - t)), 2.0)
+	var t2 := fmod(t + 0.5, 1.0)
+	draw_arc(Vector2(x, y_feet), radius + t2 * 12.0, 0.0, TAU, 20, Color(col.r, col.g, col.b, 0.40 * k * (1.0 - t2)), 1.5)
+	return true
+
+
+func _draw_ellipse(center: Vector2, rx: float, ry: float, col: Color, segs: int = 22) -> void:
+	var pts := PackedVector2Array()
+	for i in range(segs):
+		var a := TAU * float(i) / float(segs)
+		pts.append(center + Vector2(cos(a) * rx, sin(a) * ry))
+	draw_colored_polygon(pts, col)
+
+
+func _draw_night_light_pools(cam_x: float) -> void:
+	# 밤: 횃불·모닥불이 지면에 떨어뜨리는 빛 풀 (플레이 레이어 뒤 → 캐릭터 위치가 즉시 읽힘)
+	if phase != Phase.NIGHT:
+		return
+	var view_l := cam_x - 780.0
+	var view_r := cam_x + 780.0
+	var torch_list := get_torches()
+	var drawn_pools := 0
+	for i in range(torch_list.size()):
+		if drawn_pools >= 5:
+			break
+		var tr: Dictionary = torch_list[i]
+		var tx := float(tr["x"])
+		if tx < view_l - 140.0 or tx > view_r + 140.0:
+			continue
+		var kind := str(tr.get("kind", "warm"))
+		var fk := get_torch_flicker(i)
+		var rad := READ_NIGHT_POOL_RADIUS * float(tr.get("size", 1.0)) * (0.86 + 0.14 * fk)
+		var base := READ_NIGHT_POOL_COL
+		if kind == "purple":
+			base = Color(0.55, 0.32, 0.86, 0.11)
+		elif kind == "jade":
+			base = Color(0.30, 0.80, 0.72, 0.12)
+		_read_stats_inc("pool")
+		drawn_pools += 1
+		_draw_ellipse(Vector2(tx, ground_y + 1.0), rad, 26.0, Color(base.r, base.g, base.b, base.a * (0.8 + 0.2 * fk)), 14)
+	var tcx := float(town_center.get("x", 0.0))
+	if tcx >= view_l - 160.0 and tcx <= view_r + 160.0:
+		_read_stats_inc("pool")
+		_draw_ellipse(Vector2(tcx, ground_y + 1.0), READ_NIGHT_POOL_RADIUS * 1.35, 28.0, Color(1.0, 0.72, 0.36, 0.14), 14)
+
+
+func get_readability_config() -> Dictionary:
+	return {
+		"char_scale": READ_CHAR_SCALE, "dokkaebi_scale": READ_DOKKAEBI_SCALE,
+		"prince_scale": READ_PRINCE_SCALE, "general_scale": READ_GENERAL_SCALE,
+		"outline_col": READ_OUTLINE_COL, "outline_px": READ_OUTLINE_PX,
+		"rim_day": READ_RIM_DAY, "rim_night": READ_RIM_NIGHT, "rim_dusk": READ_RIM_DUSK,
+		"shadow_day": READ_SHADOW_DAY, "shadow_night": READ_SHADOW_NIGHT,
+		"night_min_luma": READ_NIGHT_MIN_LUMA,
+		"pine_fog_day": READ_PINE_FOG_DAY, "pine_fog_night": READ_PINE_FOG_NIGHT,
+		"pine_fog_top": READ_PINE_FOG_TOP, "pine_fog_bottom": READ_PINE_FOG_BOTTOM,
+		"water_streak_moon": READ_WATER_STREAK_MOON, "water_streak_lamp": READ_WATER_STREAK_LAMP,
+		"water_streak_reach": READ_WATER_STREAK_REACH,
+		"night_pool_col": READ_NIGHT_POOL_COL, "night_pool_radius": READ_NIGHT_POOL_RADIUS,
+		"interact_pulse_radius": READ_INTERACT_PULSE_RADIUS,
+		"role_colors": READ_ROLE_COLORS,
+	}
+
+
 func _draw() -> void:
 	_play_nameplate_count = 0
 	bg_v2_frame_draws = 0
+	read_frame_stats = {"shadow": 0, "outline": 0, "rim": 0, "sparkle": 0, "pulse": 0, "pool": 0, "streak": 0, "tf_leaked": 0}
+	_char_tf_on = false
 	var cam_x: float = cam.position.x if cam != null else king_x
 	# Sprint 31 (37번): 화면 비율과 무관하게 좌우 빈틈이 없도록 실제 뷰포트 논리 폭 기준으로 덮는다 (헤드리스 = 기존 1560 기준선)
 	var _half_w := get_visible_world_half_width(60.0)
@@ -14017,12 +14290,22 @@ func _draw() -> void:
 			_draw_nameplate(px, ground_y - 26.0, "귀문(파괴)", Color(0.75, 0.75, 0.75))
 		else:
 			var pulse := 0.72 + 0.08 * sin(anim_time * 3.0 + px)
+			# Sprint 33: 큰 귀문 — 외곽선 + 기둥·상인방·문 3단 명암 분리 + 보랏빛 림라이트
+			_draw_char_shadow(px, 40.0, ground_y, 3.6)
 			draw_circle(Vector2(px, ground_y - 60.0), 52.0, Color(0.56, 0.18, 0.68, 0.10))
-			draw_rect(Rect2(px - 28.0, ground_y - 118.0, 12.0, 118.0), Color(0.30, 0.12, 0.34))
-			draw_rect(Rect2(px + 16.0, ground_y - 118.0, 12.0, 118.0), Color(0.30, 0.12, 0.34))
-			draw_rect(Rect2(px - 36.0, ground_y - 130.0, 72.0, 16.0), Color(0.20, 0.08, 0.24))
-			draw_rect(Rect2(px - 16.0, ground_y - 110.0, 32.0, 110.0), Color(0.56, 0.18, 0.68, pulse))
-			draw_rect(Rect2(px - 8.0, ground_y - 86.0, 16.0, 12.0), Color(0.80, 0.50, 0.94, 0.5))
+			_draw_char_outline_box(px, ground_y - 130.0, 36.0, ground_y)
+			draw_rect(Rect2(px - 28.0, ground_y - 118.0, 12.0, 118.0), Color(0.22, 0.08, 0.26))
+			draw_rect(Rect2(px - 28.0, ground_y - 118.0, 4.0, 118.0), Color(0.46, 0.20, 0.54))
+			draw_rect(Rect2(px + 16.0, ground_y - 118.0, 12.0, 118.0), Color(0.34, 0.13, 0.40))
+			draw_rect(Rect2(px + 22.0, ground_y - 118.0, 6.0, 118.0), Color(0.54, 0.24, 0.62))
+			draw_rect(Rect2(px - 36.0, ground_y - 130.0, 72.0, 16.0), Color(0.13, 0.05, 0.17))
+			draw_rect(Rect2(px - 36.0, ground_y - 130.0, 72.0, 4.0), Color(0.42, 0.18, 0.48))
+			draw_rect(Rect2(px - 30.0, ground_y - 123.0, 60.0, 2.0), Color(0.80, 0.48, 0.96, 0.75))
+			draw_rect(Rect2(px - 16.0, ground_y - 110.0, 32.0, 110.0), Color(0.18, 0.05, 0.24))
+			draw_rect(Rect2(px - 13.0, ground_y - 107.0, 26.0, 107.0), Color(0.58, 0.19, 0.72, pulse))
+			draw_rect(Rect2(px - 8.0, ground_y - 86.0, 16.0, 12.0), Color(0.86, 0.58, 0.98, 0.60))
+			draw_arc(Vector2(px, ground_y - 58.0), 18.0 + 2.0 * sin(anim_time * 2.2 + px), 0.0, TAU, 16, Color(0.92, 0.74, 1.0, 0.38), 2.0)
+			_draw_char_rim(px, ground_y - 130.3, 33.0)
 			_draw_nameplate(px, ground_y - 140.0, "귀문", Color(0.95, 0.65, 1.0))
 			# HP bar
 			var hp_ratio := clampf(float(p["hp"]) / maxf(1.0, float(p["max_hp"])), 0.0, 1.0)
@@ -14039,11 +14322,21 @@ func _draw() -> void:
 			_draw_nameplate(sgx, ground_y - 22.0, "작은 귀문 (봉쇄됨)", Color(0.76, 0.78, 0.72))
 		else:
 			var sg_pulse := 0.68 + 0.10 * sin(anim_time * 3.4 + sgx)
+			# Sprint 33: 작은 귀문 — 외곽선 + 기둥·상인방·문 명암 분리 + 림라이트
+			_draw_char_shadow(sgx, 28.0, ground_y, 3.2)
 			draw_circle(Vector2(sgx, ground_y - 42.0), 34.0, Color(0.56, 0.18, 0.68, 0.10))
-			draw_rect(Rect2(sgx - 20.0, ground_y - 78.0, 8.0, 78.0), Color(0.32, 0.14, 0.36))
-			draw_rect(Rect2(sgx + 12.0, ground_y - 78.0, 8.0, 78.0), Color(0.32, 0.14, 0.36))
-			draw_rect(Rect2(sgx - 26.0, ground_y - 88.0, 52.0, 12.0), Color(0.22, 0.10, 0.26))
-			draw_rect(Rect2(sgx - 11.0, ground_y - 74.0, 22.0, 74.0), Color(0.58, 0.20, 0.70, sg_pulse))
+			_draw_char_outline_box(sgx, ground_y - 88.0, 26.0, ground_y)
+			draw_rect(Rect2(sgx - 20.0, ground_y - 78.0, 8.0, 78.0), Color(0.24, 0.09, 0.28))
+			draw_rect(Rect2(sgx - 20.0, ground_y - 78.0, 3.0, 78.0), Color(0.46, 0.20, 0.54))
+			draw_rect(Rect2(sgx + 12.0, ground_y - 78.0, 8.0, 78.0), Color(0.34, 0.14, 0.40))
+			draw_rect(Rect2(sgx + 16.0, ground_y - 78.0, 4.0, 78.0), Color(0.54, 0.26, 0.64))
+			draw_rect(Rect2(sgx - 26.0, ground_y - 88.0, 52.0, 12.0), Color(0.14, 0.05, 0.18))
+			draw_rect(Rect2(sgx - 26.0, ground_y - 88.0, 52.0, 3.0), Color(0.44, 0.20, 0.50))
+			draw_rect(Rect2(sgx - 22.0, ground_y - 83.0, 44.0, 1.6), Color(0.82, 0.52, 0.98, 0.7))
+			draw_rect(Rect2(sgx - 11.0, ground_y - 74.0, 22.0, 74.0), Color(0.20, 0.06, 0.26))
+			draw_rect(Rect2(sgx - 9.0, ground_y - 73.0, 18.0, 73.0), Color(0.60, 0.22, 0.74, sg_pulse))
+			draw_rect(Rect2(sgx - 5.0, ground_y - 56.0, 10.0, 9.0), Color(0.88, 0.62, 0.99, 0.55))
+			_draw_char_rim(sgx, ground_y - 88.3, 24.0)
 			_draw_nameplate(sgx, ground_y - 96.0, "작은 귀문", Color(0.98, 0.74, 1.0))
 			var sg_ratio := clampf(float(g["hp"]) / maxf(1.0, float(g["max_hp"])), 0.0, 1.0)
 			draw_rect(Rect2(sgx - 24.0, ground_y - 108.0, 48.0, 4.0), Color(0.12, 0.06, 0.14))
@@ -14053,32 +14346,59 @@ func _draw() -> void:
 	# 3b. Town center (본진: 모닥불 -> 궁궐 문 -> 궁궐)
 	_draw_town_center()
 
-	# 3c. Hojo Treasury Vault Keeper (호조 금고지기)
-	draw_rect(Rect2(vault_x - 14.0, ground_y - 36.0, 28.0, 36.0), Color(0.28, 0.34, 0.46))
-	draw_rect(Rect2(vault_x - 18.0, ground_y - 44.0, 36.0, 10.0), Color(0.18, 0.22, 0.32))
-	draw_rect(Rect2(vault_x - 4.0, ground_y - 28.0, 8.0, 8.0), Color(0.92, 0.78, 0.32))
+	# 3c. Hojo Treasury Vault Keeper (호조 금고지기) — Sprint 33: 외곽선·그림자·금고 명암 분리
+	_draw_char_shadow(vault_x, 19.0, ground_y, 3.0)
+	_draw_char_outline_box(vault_x, ground_y - 45.0, 18.0, ground_y)
+	draw_rect(Rect2(vault_x - 14.0, ground_y - 36.0, 28.0, 36.0), Color(0.34, 0.40, 0.54))
+	draw_rect(Rect2(vault_x - 14.0, ground_y - 36.0, 7.0, 36.0), Color(0.20, 0.24, 0.36))
+	draw_rect(Rect2(vault_x + 8.0, ground_y - 34.0, 6.0, 32.0), Color(0.46, 0.54, 0.70))
+	draw_rect(Rect2(vault_x - 18.0, ground_y - 44.0, 36.0, 10.0), Color(0.13, 0.16, 0.25))
+	draw_rect(Rect2(vault_x - 18.0, ground_y - 44.0, 36.0, 2.4), Color(0.44, 0.52, 0.66))
+	draw_rect(Rect2(vault_x - 5.0, ground_y - 29.0, 10.0, 10.0), _read_char_col(Color(1.0, 0.86, 0.36)))
+	draw_rect(Rect2(vault_x - 2.5, ground_y - 26.5, 5.0, 5.0), _read_char_col(Color(0.34, 0.46, 0.70)))
+	_draw_char_rim(vault_x, ground_y - 44.4, 18.0)
+	_draw_interact_pulse(vault_x, ground_y - 2.0, 24.0, Color(1.0, 0.86, 0.44))
 	_draw_nameplate(vault_x, ground_y - 50.0, "호조 금고지기" if (vault_coins == 0 and vault_jades == 0) else "금고(엽%d·옥%d)" % [vault_coins, vault_jades], Color(0.84, 0.92, 1.0))
 
 	# 3d. Hidden Old Tree (고목)
 	var tree_x := float(hidden_tree["x"])
 	var tree_canopy := Color(0.18, 0.58, 0.42) if hidden_tree.get("opened", false) else (Color(0.42, 0.36, 0.20) if season_idx == 2 else (Color(0.72, 0.76, 0.80) if winter else Color(0.24, 0.38, 0.22)))
-	draw_rect(Rect2(tree_x - 16.0, ground_y - 96.0, 32.0, 96.0), Color(0.32, 0.22, 0.14))
+	_draw_char_shadow(tree_x, 34.0, ground_y, 3.4)
+	_draw_char_outline_box(tree_x, ground_y - 156.0, 44.0, ground_y)
+	draw_rect(Rect2(tree_x - 16.0, ground_y - 96.0, 32.0, 96.0), Color(0.38, 0.26, 0.15))
+	draw_rect(Rect2(tree_x - 16.0, ground_y - 96.0, 8.0, 96.0), Color(0.24, 0.16, 0.09))
+	draw_rect(Rect2(tree_x + 8.0, ground_y - 94.0, 6.0, 94.0), Color(0.48, 0.34, 0.20))
 	draw_rect(Rect2(tree_x - 44.0, ground_y - 134.0, 88.0, 44.0), tree_canopy)
-	draw_rect(Rect2(tree_x - 28.0, ground_y - 156.0, 56.0, 26.0), tree_canopy.lightened(0.12))
+	draw_rect(Rect2(tree_x - 44.0, ground_y - 134.0, 88.0, 8.0), tree_canopy.lightened(0.10))
+	draw_rect(Rect2(tree_x - 44.0, ground_y - 98.0, 88.0, 8.0), tree_canopy.darkened(0.24))
+	draw_rect(Rect2(tree_x - 28.0, ground_y - 156.0, 56.0, 26.0), tree_canopy.lightened(0.16))
+	_draw_char_rim(tree_x, ground_y - 156.4, 28.0)
 	if not hidden_tree.get("opened", false):
 		draw_circle(Vector2(tree_x - 24.0, ground_y - 120.0 + sin(anim_time * 3.0) * 6.0), 4.0, Color(0.65, 1.0, 0.65))
 		draw_circle(Vector2(tree_x + 26.0, ground_y - 106.0 + cos(anim_time * 2.7) * 6.0), 4.0, Color(0.65, 1.0, 0.65))
+		_draw_interact_pulse(tree_x, ground_y - 2.0, 30.0, Color(1.0, 0.86, 0.44))
 	_draw_nameplate(tree_x, ground_y - 164.0, "고목(완료)" if hidden_tree.get("opened", false) else "고목(%d)" % int(hidden_tree["cost"]), Color(0.72, 1.0, 0.78))
 	if not hidden_tree.get("opened", false):
 		_draw_cost_pips(tree_x, ground_y - 194.0, int(hidden_tree["coins"]), int(hidden_tree["cost"]))
 
-	# 3e. Shops (기와 가판대)
+	# 3e. Shops (기와 가판대) — Sprint 33 가독성: 벽·문·기둥·지붕 명암 분리 + 외곽선 + 림라이트
 	for s in shops:
 		var sx := float(s["x"])
+		_draw_char_shadow(sx, 28.0, ground_y, 3.2)
+		_draw_char_outline_box(sx, ground_y - 60.0, 26.0, ground_y)
+		# 벽(밝은 흙벽) · 기둥(어두운 목재) · 문(어두운 개구부 + 금빛 문틀)
 		draw_rect(Rect2(sx - 24.0, ground_y - 44.0, 48.0, 44.0), Color(0.62, 0.48, 0.32))
-		draw_rect(Rect2(sx - 24.0, ground_y - 44.0, 10.0, 44.0), Color(0.52, 0.40, 0.26))
-		draw_rect(Rect2(sx - 28.0, ground_y - 52.0, 56.0, 10.0), Color(0.24, 0.26, 0.30))
-		draw_rect(Rect2(sx - 20.0, ground_y - 60.0, 40.0, 10.0), Color(0.28, 0.30, 0.34))
+		draw_rect(Rect2(sx - 24.0, ground_y - 44.0, 9.0, 44.0), Color(0.38, 0.26, 0.14))
+		draw_rect(Rect2(sx + 15.0, ground_y - 44.0, 9.0, 44.0), Color(0.44, 0.32, 0.18))
+		draw_rect(Rect2(sx - 7.0, ground_y - 32.0, 16.0, 32.0), Color(0.13, 0.09, 0.07))
+		draw_rect(Rect2(sx - 7.0, ground_y - 32.0, 16.0, 2.0), Color(0.86, 0.70, 0.34))
+		draw_rect(Rect2(sx - 24.0, ground_y - 44.0, 48.0, 3.0), Color(0.16, 0.11, 0.08))
+		# 기와 지붕: 아래 그늘 → 위 밝음 + 처마 하이라이트
+		draw_rect(Rect2(sx - 28.0, ground_y - 52.0, 56.0, 10.0), Color(0.13, 0.16, 0.24))
+		draw_rect(Rect2(sx - 20.0, ground_y - 60.0, 40.0, 10.0), Color(0.24, 0.28, 0.39))
+		draw_rect(Rect2(sx - 20.0, ground_y - 60.0, 40.0, 2.0), Color(0.48, 0.54, 0.68))
+		_draw_char_rim(sx, ground_y - 60.3, 20.0)
+		_draw_interact_pulse(sx, ground_y - 2.0, 22.0, Color(1.0, 0.86, 0.44))
 		_draw_nameplate(sx, ground_y - 66.0, str(s["label"]), Color(1.0, 0.94, 0.76))
 		_draw_cost_pips(sx, ground_y - 96.0, int(s["stock"]), get_effective_tool_cost(int(s["cost"])))
 
@@ -14128,9 +14448,16 @@ func _draw() -> void:
 			_draw_cost_pips(wx, ground_y - 60.0 if w_outer else ground_y - 56.0, int(w["coins"]), t1_cost)
 			continue
 		if tier == 1:
+			# Sprint 33: 목책 — 접지 그림자 + 외곽선 + 기둥 밝은/어두운 면 + 가로대
+			_draw_char_shadow(wx, 21.0, ground_y, 3.0)
+			_draw_char_outline_box(wx, ground_y - 52.0, 15.0, ground_y)
 			for px in [-12, -4, 4, 12]:
-				draw_rect(Rect2(wx + float(px) - 3.0, ground_y - 52.0, 6.0, 52.0), Color(0.58, 0.40, 0.20))
-			draw_rect(Rect2(wx - 20.0, ground_y - 34.0, 40.0, 5.0), Color(0.46, 0.32, 0.16))
+				draw_rect(Rect2(wx + float(px) - 3.0, ground_y - 52.0, 6.0, 52.0), Color(0.56, 0.38, 0.18))
+				draw_rect(Rect2(wx + float(px) - 3.0, ground_y - 52.0, 2.0, 52.0), Color(0.82, 0.62, 0.32))
+				draw_colored_polygon(PackedVector2Array([Vector2(wx + float(px) - 3.0, ground_y - 52.0), Vector2(wx + float(px), ground_y - 57.0), Vector2(wx + float(px) + 3.0, ground_y - 52.0)]), Color(0.78, 0.58, 0.30))
+			draw_rect(Rect2(wx - 20.0, ground_y - 34.0, 40.0, 5.0), Color(0.38, 0.24, 0.11))
+			draw_rect(Rect2(wx - 20.0, ground_y - 34.0, 40.0, 1.8), Color(0.66, 0.46, 0.22))
+			_draw_char_rim(wx, ground_y - 52.3, 15.0)
 			_draw_nameplate(wx, ground_y - 58.0, ("%s 목책" % str(w.get("label", "외성"))) if w_outer else "목책", Color(1.0, 0.90, 0.70))
 			torch_y = ground_y - 60.0
 			var next_cost := _get_wall_upgrade_cost(2, w_outer)
@@ -14140,10 +14467,20 @@ func _draw() -> void:
 				_draw_nameplate(wx, ground_y - 80.0, "본진 2단계", Color(0.90, 0.62, 0.56))
 		else:
 			var h := 74.0 if tier == 2 else 98.0
-			draw_rect(Rect2(wx - 18.0, ground_y - h, 36.0, h), Color(0.58, 0.60, 0.64))
-			draw_rect(Rect2(wx - 18.0, ground_y - h, 10.0, h), Color(0.48, 0.50, 0.54))
+			# Sprint 33: 석벽 — 외곽선 + 밝은 면/왼쪽 그늘/오른쪽 하이라이트 + 줄눈 + 총안(밝은 상단·어두운 옆면)
+			_draw_char_shadow(wx, 22.0, ground_y, 3.4)
+			_draw_char_outline_box(wx, ground_y - h - 8.0, 18.0, ground_y)
+			draw_rect(Rect2(wx - 18.0, ground_y - h, 36.0, h), Color(0.60, 0.62, 0.67))
+			draw_rect(Rect2(wx - 18.0, ground_y - h, 10.0, h), Color(0.36, 0.38, 0.44))
+			draw_rect(Rect2(wx + 10.0, ground_y - h, 8.0, h), Color(0.76, 0.78, 0.82))
+			draw_rect(Rect2(wx - 18.0, ground_y - h, 36.0, 2.6), Color(0.88, 0.90, 0.94))
+			draw_rect(Rect2(wx - 18.0, ground_y - 9.0, 36.0, 9.0), Color(0.30, 0.32, 0.37))
+			for sy in range(1, 4):
+				draw_rect(Rect2(wx - 16.0 + float(sy % 2) * 8.0, ground_y - h + float(sy) * h / 4.0, 14.0, 1.4), Color(0.28, 0.30, 0.35, 0.65))
 			for cx in [-16, 0, 12]:
-				draw_rect(Rect2(wx + float(cx), ground_y - h - 8.0, 8.0, 8.0), Color(0.72, 0.74, 0.78))
+				draw_rect(Rect2(wx + float(cx), ground_y - h - 8.0, 8.0, 8.0), Color(0.80, 0.82, 0.86))
+				draw_rect(Rect2(wx + float(cx), ground_y - h - 8.0, 2.4, 8.0), Color(0.52, 0.54, 0.60))
+			_draw_char_rim(wx, ground_y - h - 8.3, 16.0)
 			# damage indicator cracks / hp bar
 			var w_ratio := clampf(float(w["hp"]) / maxf(1.0, float(w["max_hp"])), 0.0, 1.0)
 			if w_ratio < 0.999:
@@ -14168,11 +14505,19 @@ func _draw() -> void:
 			_draw_cost_pips(tx2, ground_y - 52.0, int(t["coins"]), int(balance.get_value("costs", "tower_tier_1", 3)))
 		else:
 			var th := 96.0 if ttier == 1 else 112.0
-			draw_rect(Rect2(tx2 - 14.0, ground_y - th, 8.0, th), Color(0.52, 0.36, 0.20))
-			draw_rect(Rect2(tx2 + 6.0, ground_y - th, 8.0, th), Color(0.52, 0.36, 0.20))
-			draw_rect(Rect2(tx2 - 22.0, ground_y - th - 8.0, 44.0, 12.0), Color(0.44, 0.30, 0.18))
-			draw_rect(Rect2(tx2 - 26.0, ground_y - th - 26.0, 52.0, 10.0), Color(0.22, 0.24, 0.30))
-			draw_rect(Rect2(tx2 - 16.0, ground_y - th - 16.0, 32.0, 8.0), Color(0.22, 0.24, 0.30))
+			# Sprint 33: 망루 — 접지 그림자 + 외곽선 + 기둥·가새·지붕 명암 분리 + 림라이트
+			_draw_char_shadow(tx2, 27.0, ground_y, 3.2)
+			_draw_char_outline_box(tx2, ground_y - th - 26.0, 26.0, ground_y)
+			draw_rect(Rect2(tx2 - 14.0, ground_y - th, 8.0, th), Color(0.40, 0.27, 0.14))
+			draw_rect(Rect2(tx2 + 6.0, ground_y - th, 8.0, th), Color(0.66, 0.47, 0.25))
+			draw_line(Vector2(tx2 - 10.0, ground_y - th + 16.0), Vector2(tx2 + 10.0, ground_y - 14.0), Color(0.44, 0.30, 0.16), 2.4)
+			draw_line(Vector2(tx2 + 10.0, ground_y - th + 16.0), Vector2(tx2 - 10.0, ground_y - 14.0), Color(0.38, 0.25, 0.13), 2.4)
+			draw_rect(Rect2(tx2 - 22.0, ground_y - th - 8.0, 44.0, 12.0), Color(0.28, 0.19, 0.11))
+			draw_rect(Rect2(tx2 - 22.0, ground_y - th - 8.0, 44.0, 3.0), Color(0.62, 0.44, 0.24))
+			draw_rect(Rect2(tx2 - 26.0, ground_y - th - 26.0, 52.0, 10.0), Color(0.12, 0.15, 0.23))
+			draw_rect(Rect2(tx2 - 16.0, ground_y - th - 16.0, 32.0, 8.0), Color(0.24, 0.27, 0.36))
+			draw_rect(Rect2(tx2 - 26.0, ground_y - th - 26.0, 52.0, 2.2), Color(0.44, 0.50, 0.62))
+			_draw_char_rim(tx2, ground_y - th - 26.3, 25.0)
 			if ttier >= 2:
 				draw_rect(Rect2(tx2 - 26.0, ground_y - th - 26.0, 52.0, 3.0), Color(0.72, 0.60, 0.36))
 				draw_rect(Rect2(tx2 + 20.0, ground_y - th - 50.0, 3.0, 26.0), Color(0.34, 0.26, 0.16))
@@ -14209,6 +14554,9 @@ func _draw() -> void:
 	# 3k. Peddler (보부상 + 황금 봇짐) — 숲이 사라지면 떠난다
 	var ped_x := float(peddler["x"])
 	if get_peddler_active():
+		_draw_char_shadow(ped_x, 20.0, ground_y, 3.0)
+		_draw_char_outline_box(ped_x, ground_y - 52.0, 19.0, ground_y)
+		_draw_interact_pulse(ped_x, ground_y - 2.0, 22.0, Color(1.0, 0.82, 1.0))
 		draw_rect(Rect2(ped_x - 10.0, ground_y - 36.0, 20.0, 28.0), Color(0.56, 0.32, 0.62))
 		draw_rect(Rect2(ped_x - 6.0, ground_y - 46.0, 12.0, 10.0), Color(0.96, 0.82, 0.68))
 		draw_rect(Rect2(ped_x - 12.0, ground_y - 52.0, 24.0, 6.0), Color(0.18, 0.18, 0.22))
@@ -14272,6 +14620,13 @@ func _draw() -> void:
 			draw_circle(Vector2(c_cx, c_cy), 12.0 + sin(anim_time * 5.0 + c_cx) * 1.5, Color(1.0, 0.86, 0.36, 0.18))
 			draw_arc(Vector2(c_cx, c_cy), 11.0, 0.0, TAU, 14, Color(1.0, 0.90, 0.48, 0.75), 1.6)
 		_draw_yeopjeon(Vector2(c_cx, c_cy), 8.0)
+		# Sprint 33: 엽전 반짝임 (상시 마커 대신 가끔 트윙클)
+		var c_tw := sin(anim_time * 4.2 + c_cx * 0.05 + float(c.get("age", 0.0)) * 2.0)
+		if c_tw > 0.55:
+			var spk := (c_tw - 0.55) / 0.45
+			_read_stats_inc("sparkle")
+			draw_line(Vector2(c_cx + 4.0, c_cy - 4.0), Vector2(c_cx + 4.0 + 6.0 * spk, c_cy - 4.0 - 6.0 * spk), Color(1.0, 0.97, 0.78, 0.9 * spk), 1.5)
+			draw_line(Vector2(c_cx + 7.0 * spk, c_cy - 7.0), Vector2(c_cx - 1.0 * spk, c_cy - 7.0), Color(1.0, 0.97, 0.78, 0.75 * spk), 1.2)
 		if bool(c.get("from_hit", false)) and float(c.get("age", 0.0)) < 0.9:
 			var hx_a := float(c.get("age", 0.0)) / 0.9
 			draw_arc(Vector2(c_cx, c_cy), 13.0 + hx_a * 22.0, 0.0, TAU, 14, Color(1.0, 0.88, 0.42, 0.85 * (1.0 - hx_a)), 2.2)
@@ -14322,21 +14677,47 @@ func _draw() -> void:
 		draw_rect(Rect2(royal_seal_x - 4.0, ground_y - 14.0, 8.0, 8.0), Color(0.80, 0.28, 0.22))
 		_draw_nameplate(royal_seal_x, ground_y - 26.0, "어보!", Color(1.0, 0.96, 0.45))
 
-	# 3r. General AI (장군: teal armor + feathered helmet + 깃발) — Sprint 23: 유배도에는 없다
+	# 3r. General AI (장군: teal armor + feathered helmet + 붉은/청록 깃발) — Sprint 23: 유배도에는 없다
 	if general_present:
 		var gx := float(general["x"])
-		draw_rect(Rect2(gx - 11.0, ground_y - 44.0, 22.0, 44.0), Color(0.16, 0.54, 0.62))
-		draw_rect(Rect2(gx - 11.0, ground_y - 44.0, 7.0, 44.0), Color(0.11, 0.40, 0.48))
-		draw_rect(Rect2(gx - 7.0, ground_y - 54.0, 14.0, 10.0), Color(0.96, 0.82, 0.68))
-		draw_rect(Rect2(gx - 10.0, ground_y - 62.0, 20.0, 8.0), Color(0.14, 0.28, 0.36))
-		draw_rect(Rect2(gx - 2.0, ground_y - 72.0, 4.0, 10.0), Color(0.95, 0.32, 0.26))
-		# Sprint 31 (36·39): 금빛 허리띠 + 청록 깃발(금빛 테두리) — 장군 포인트 컬러
-		draw_rect(Rect2(gx - 11.0, ground_y - 30.0, 22.0, 3.0), Color(0.94, 0.78, 0.34))
-		draw_rect(Rect2(gx + 11.0, ground_y - 100.0, 3.0, 90.0), Color(0.84, 0.76, 0.56))
+		# Sprint 33 가독성: 접지 그림자 · 외곽선 · 표시 배율 115% · 붉은/청록 두 자락 깃발
+		_draw_char_shadow(gx, 13.0 * READ_GENERAL_SCALE, ground_y, 3.4)
+		_char_tf_begin(gx, ground_y, READ_GENERAL_SCALE)
+		_draw_char_outline_box(gx, ground_y - 104.0, 12.0, ground_y)
+		var gen_teal := _read_char_col(Color(0.14, 0.56, 0.66))
+		var gen_teal_d := _read_char_col(Color(0.08, 0.36, 0.44))
+		var gen_teal_hi := _read_char_col(Color(0.32, 0.80, 0.86))
+		var gen_red := _read_char_col(Color(0.86, 0.24, 0.20))
+		var gen_gold := _read_char_col(Color(0.98, 0.84, 0.38))
+		draw_rect(Rect2(gx - 11.0, ground_y - 44.0, 22.0, 44.0), gen_teal)
+		draw_rect(Rect2(gx - 11.0, ground_y - 44.0, 7.0, 44.0), gen_teal_d)
+		draw_rect(Rect2(gx + 4.0, ground_y - 42.0, 6.0, 38.0), gen_teal_hi)
+		for li in range(3):
+			draw_rect(Rect2(gx - 10.0, ground_y - 38.0 + float(li) * 9.0, 20.0, 1.4), Color(0.05, 0.14, 0.18, 0.55))
+		draw_rect(Rect2(gx - 13.0, ground_y - 46.0, 6.0, 7.0), gen_teal_d)
+		draw_rect(Rect2(gx - 13.0, ground_y - 46.0, 6.0, 2.4), gen_teal_hi)
+		draw_rect(Rect2(gx + 7.0, ground_y - 46.0, 6.0, 7.0), gen_teal_d)
+		draw_rect(Rect2(gx + 7.0, ground_y - 46.0, 6.0, 2.4), gen_teal_hi)
+		draw_rect(Rect2(gx - 7.0, ground_y - 54.0, 14.0, 10.0), _read_char_col(Color(0.96, 0.82, 0.68)))
+		draw_rect(Rect2(gx - 10.0, ground_y - 62.0, 20.0, 8.0), _read_char_col(Color(0.14, 0.28, 0.36)))
+		draw_rect(Rect2(gx - 10.0, ground_y - 62.0, 20.0, 2.4), _read_char_col(Color(0.44, 0.52, 0.62)))
+		draw_rect(Rect2(gx - 2.0, ground_y - 74.0, 4.0, 12.0), gen_red)
+		# Sprint 31 (36·39): 금빛 허리띠 + 금빛 흉배
+		draw_rect(Rect2(gx - 11.0, ground_y - 30.0, 22.0, 3.0), gen_gold)
+		draw_rect(Rect2(gx - 4.0, ground_y - 24.0, 8.0, 7.0), gen_gold)
+		draw_rect(Rect2(gx - 2.0, ground_y - 22.0, 4.0, 3.0), _read_char_col(Color(0.24, 0.44, 0.62)))
+		# 깃발: 창대 + 어두운 밑선 + 청록 자락 + 붉은 상단 자락 (금빛 테)
+		draw_rect(Rect2(gx + 11.0, ground_y - 104.0, 3.0, 94.0), _read_char_col(Color(0.88, 0.80, 0.58)))
 		var gflag := sin(anim_time * 5.0) * 3.0
-		draw_colored_polygon(PackedVector2Array([Vector2(gx + 14.0, ground_y - 100.0), Vector2(gx + 36.0 + gflag, ground_y - 94.0), Vector2(gx + 30.0 + gflag * 0.5, ground_y - 86.0), Vector2(gx + 14.0, ground_y - 82.0)]), Color(0.16, 0.62, 0.66, 0.96))
-		draw_rect(Rect2(gx + 14.0, ground_y - 100.0, 22.0, 2.0), Color(0.96, 0.82, 0.38, 0.95))
-		_draw_nameplate(gx, ground_y - 78.0, str(general["name"]), Color(0.60, 0.96, 1.0))
+		draw_colored_polygon(PackedVector2Array([Vector2(gx + 13.0, ground_y - 106.0), Vector2(gx + 45.0 + gflag, ground_y - 98.0), Vector2(gx + 38.0 + gflag * 0.6, ground_y - 83.0), Vector2(gx + 13.0, ground_y - 78.0)]), READ_OUTLINE_COL)
+		draw_colored_polygon(PackedVector2Array([Vector2(gx + 14.0, ground_y - 103.0), Vector2(gx + 42.0 + gflag, ground_y - 96.0), Vector2(gx + 35.0 + gflag * 0.5, ground_y - 85.0), Vector2(gx + 14.0, ground_y - 80.0)]), gen_teal)
+		draw_colored_polygon(PackedVector2Array([Vector2(gx + 14.0, ground_y - 103.0), Vector2(gx + 42.0 + gflag, ground_y - 96.0), Vector2(gx + 38.0 + gflag * 0.75, ground_y - 90.0), Vector2(gx + 14.0, ground_y - 92.0)]), gen_red)
+		draw_rect(Rect2(gx + 14.0, ground_y - 103.0, 27.0, 2.2), gen_gold)
+		draw_rect(Rect2(gx + 14.0, ground_y - 81.0, 21.0, 2.0), gen_gold)
+		_draw_char_rim(gx, ground_y - 74.2, 3.2)
+		_draw_char_shoulder_rim(gx, ground_y - 46.0, 13.0, 5.0)
+		_draw_scaled_nameplate(gx, ground_y, ground_y - 88.0, str(general["name"]), Color(0.60, 0.96, 1.0))
+		_char_tf_end()
 		_draw_general_encounter_fx()
 	else:
 		_draw_general_join_site()
@@ -14446,6 +14827,9 @@ func _draw() -> void:
 	# Sprint 24: 인트로 연출 (게임 시작 시 활잡이→세자→보부상→본진)
 	if intro_active:
 		_draw_intro_scene()
+	if _char_tf_on:
+		read_frame_stats["tf_leaked"] = 1
+		_char_tf_end()
 
 
 func _intro_sprite_archer(ix: float, gy: float, facing: float, with_seal: bool) -> void:
@@ -15291,6 +15675,7 @@ func _draw_accent_glows(cam_x: float) -> void:
 			ga = 0.28 + 0.07 * sin(anim_time * 2.1 + gx * 0.01)
 		draw_circle(Vector2(gx, ground_y - 60.0), 62.0, Color(0.44, 0.24, 0.68, ga * 0.6))
 		draw_circle(Vector2(gx, ground_y - 60.0), 36.0, Color(0.52, 0.30, 0.76, ga))
+	_draw_night_light_pools(cam_x)
 
 
 func _draw_drifting_fog(cam_x: float) -> void:
@@ -15359,51 +15744,75 @@ func _draw_town_center() -> void:
 		glow_alpha = 0.16 + 0.03 * sin(anim_time * 7.0)
 	draw_circle(Vector2(tx, gy - 26.0), 100.0 + flicker, Color(1.0, 0.58, 0.20, glow_alpha * 0.45))
 	draw_circle(Vector2(tx, gy - 26.0), 60.0 + flicker * 0.5, Color(1.0, 0.64, 0.24, glow_alpha))
+	# Sprint 33 가독성: 접지 그림자 + 외곽선 + 지붕/벽/문 명암 분리 + 처마·용마루 림라이트
 	if tier >= 2:
-		# stone base
-		draw_rect(Rect2(tx - 60.0, gy - 14.0, 120.0, 14.0), Color(0.42, 0.42, 0.46))
-		draw_rect(Rect2(tx - 60.0, gy - 14.0, 120.0, 3.0), Color(0.56, 0.56, 0.60))
-		# pillars + wall panels
+		_draw_char_shadow(tx, 66.0, gy, 4.0)
+		_draw_char_outline_box(tx, gy - 115.0, 73.0, gy)
+		# stone base (위 밝은 단 + 아래 그늘)
+		draw_rect(Rect2(tx - 60.0, gy - 14.0, 120.0, 14.0), Color(0.34, 0.34, 0.40))
+		draw_rect(Rect2(tx - 60.0, gy - 14.0, 120.0, 3.0), Color(0.62, 0.62, 0.68))
+		draw_rect(Rect2(tx - 60.0, gy - 4.0, 120.0, 4.0), Color(0.20, 0.20, 0.26))
+		# pillars (짙은 붉은 기둥 + 밝은 모서리) + wall panels (밝은 회벽 + 아래 그늘)
 		for px in [-46.0, -18.0, 18.0, 46.0]:
-			draw_rect(Rect2(tx + px - 4.0, gy - 82.0, 8.0, 68.0), Color(0.50, 0.20, 0.18))
-		draw_rect(Rect2(tx - 44.0, gy - 78.0, 34.0, 64.0), Color(0.22, 0.24, 0.28))
-		draw_rect(Rect2(tx + 10.0, gy - 78.0, 34.0, 64.0), Color(0.22, 0.24, 0.28))
+			draw_rect(Rect2(tx + px - 4.0, gy - 82.0, 8.0, 68.0), Color(0.54, 0.16, 0.14))
+			draw_rect(Rect2(tx + px - 4.0, gy - 82.0, 2.0, 68.0), Color(0.74, 0.30, 0.22))
+		draw_rect(Rect2(tx - 44.0, gy - 78.0, 34.0, 64.0), Color(0.42, 0.36, 0.30))
+		draw_rect(Rect2(tx + 10.0, gy - 78.0, 34.0, 64.0), Color(0.42, 0.36, 0.30))
+		draw_rect(Rect2(tx - 44.0, gy - 56.0, 34.0, 42.0), Color(0.30, 0.25, 0.21))
+		draw_rect(Rect2(tx + 10.0, gy - 56.0, 34.0, 42.0), Color(0.30, 0.25, 0.21))
+		# 처마 그늘 (지붕 아래 띠)
+		draw_rect(Rect2(tx - 44.0, gy - 82.0, 88.0, 5.0), Color(0.05, 0.05, 0.09, 0.52))
 		# lit windows
-		var win_col := Color(1.0, 0.80, 0.42) if (phase == Phase.NIGHT or phase == Phase.DAWN_SUMMARY) else Color(0.80, 0.68, 0.48)
-		draw_rect(Rect2(tx - 35.0, gy - 66.0, 14.0, 16.0), win_col)
-		draw_rect(Rect2(tx + 21.0, gy - 66.0, 14.0, 16.0), win_col)
-		# gate door
-		draw_rect(Rect2(tx - 8.0, gy - 44.0, 16.0, 30.0), Color(0.34, 0.18, 0.14))
-		# tiled roof
-		draw_rect(Rect2(tx - 72.0, gy - 96.0, 144.0, 14.0), Color(0.20, 0.24, 0.34))
-		draw_rect(Rect2(tx - 60.0, gy - 106.0, 120.0, 12.0), Color(0.24, 0.28, 0.38))
-		draw_rect(Rect2(tx - 42.0, gy - 114.0, 84.0, 10.0), Color(0.28, 0.32, 0.42))
-		draw_rect(Rect2(tx - 78.0, gy - 100.0, 10.0, 6.0), Color(0.20, 0.24, 0.34))
-		draw_rect(Rect2(tx + 68.0, gy - 100.0, 10.0, 6.0), Color(0.20, 0.24, 0.34))
+		var win_col := Color(1.0, 0.82, 0.44) if (phase == Phase.NIGHT or phase == Phase.DAWN_SUMMARY) else Color(0.86, 0.72, 0.46)
+		draw_rect(Rect2(tx - 36.0, gy - 68.0, 16.0, 17.0), Color(0.14, 0.10, 0.08))
+		draw_rect(Rect2(tx - 35.0, gy - 67.0, 14.0, 15.0), win_col)
+		draw_rect(Rect2(tx + 20.0, gy - 68.0, 16.0, 17.0), Color(0.14, 0.10, 0.08))
+		draw_rect(Rect2(tx + 21.0, gy - 67.0, 14.0, 15.0), win_col)
+		# gate door: 어두운 문 + 금빛 문틀 (벽과 분리)
+		draw_rect(Rect2(tx - 10.0, gy - 46.0, 20.0, 32.0), Color(0.94, 0.80, 0.36))
+		draw_rect(Rect2(tx - 8.0, gy - 44.0, 16.0, 30.0), Color(0.12, 0.07, 0.07))
+		draw_rect(Rect2(tx - 8.0, gy - 44.0, 16.0, 2.4), Color(0.24, 0.14, 0.12))
+		draw_circle(Vector2(tx + 4.0, gy - 29.0), 1.8, Color(0.96, 0.82, 0.38))
+		# tiled roof: 아래(짙음) → 위(밝음) 3단 + 용마루 하이라이트
+		draw_rect(Rect2(tx - 72.0, gy - 96.0, 144.0, 14.0), Color(0.10, 0.13, 0.22))
+		draw_rect(Rect2(tx - 60.0, gy - 106.0, 120.0, 12.0), Color(0.16, 0.20, 0.31))
+		draw_rect(Rect2(tx - 42.0, gy - 114.0, 84.0, 10.0), Color(0.24, 0.29, 0.42))
+		draw_rect(Rect2(tx - 42.0, gy - 114.0, 84.0, 2.2), Color(0.50, 0.56, 0.70))
+		draw_rect(Rect2(tx - 72.0, gy - 84.0, 144.0, 2.2), Color(0.04, 0.05, 0.09, 0.65))
+		draw_rect(Rect2(tx - 78.0, gy - 100.0, 10.0, 6.0), Color(0.14, 0.17, 0.26))
+		draw_rect(Rect2(tx + 68.0, gy - 100.0, 10.0, 6.0), Color(0.14, 0.17, 0.26))
 		# Sprint 31 (39번): 처마 단청 띠 + 금빛 치미(용마루 끝 장식) — 한옥 본진의 포인트 컬러
 		var tc_dim := _s31_static_dim()
 		_draw_dancheong_eave(tx - 58.0, gy - 83.0, 116.0, tc_dim)
 		draw_rect(Rect2(tx - 82.0, gy - 105.0, 6.0, 5.0), Color(0.94 * tc_dim, 0.78 * tc_dim, 0.34 * tc_dim, 0.95))
 		draw_rect(Rect2(tx + 76.0, gy - 105.0, 6.0, 5.0), Color(0.94 * tc_dim, 0.78 * tc_dim, 0.34 * tc_dim, 0.95))
+		_draw_char_rim(tx, gy - 114.4, 42.0)
 		if tier >= 3:
-			# second storey
-			draw_rect(Rect2(tx - 46.0, gy - 140.0, 92.0, 28.0), Color(0.44, 0.20, 0.18))
-			draw_rect(Rect2(tx - 32.0, gy - 134.0, 16.0, 14.0), win_col)
-			draw_rect(Rect2(tx + 16.0, gy - 134.0, 16.0, 14.0), win_col)
-			draw_rect(Rect2(tx - 62.0, gy - 154.0, 124.0, 14.0), Color(0.20, 0.24, 0.34))
-			draw_rect(Rect2(tx - 46.0, gy - 166.0, 92.0, 13.0), Color(0.24, 0.28, 0.38))
-			draw_rect(Rect2(tx - 30.0, gy - 176.0, 60.0, 11.0), Color(0.28, 0.32, 0.42))
-			draw_rect(Rect2(tx - 68.0, gy - 158.0, 10.0, 6.0), Color(0.20, 0.24, 0.34))
-			draw_rect(Rect2(tx + 58.0, gy - 158.0, 10.0, 6.0), Color(0.20, 0.24, 0.34))
+			# second storey: 벽 밝음 + 기둥 붉음 + 지붕 3단
+			draw_rect(Rect2(tx - 46.0, gy - 140.0, 92.0, 28.0), Color(0.50, 0.22, 0.18))
+			draw_rect(Rect2(tx - 46.0, gy - 140.0, 8.0, 28.0), Color(0.64, 0.24, 0.18))
+			draw_rect(Rect2(tx + 38.0, gy - 140.0, 8.0, 28.0), Color(0.64, 0.24, 0.18))
+			draw_rect(Rect2(tx - 30.0, gy - 134.0, 16.0, 14.0), win_col)
+			draw_rect(Rect2(tx + 14.0, gy - 134.0, 16.0, 14.0), win_col)
+			draw_rect(Rect2(tx - 62.0, gy - 154.0, 124.0, 14.0), Color(0.10, 0.13, 0.22))
+			draw_rect(Rect2(tx - 46.0, gy - 166.0, 92.0, 13.0), Color(0.16, 0.20, 0.31))
+			draw_rect(Rect2(tx - 30.0, gy - 176.0, 60.0, 11.0), Color(0.24, 0.29, 0.42))
+			draw_rect(Rect2(tx - 30.0, gy - 176.0, 60.0, 2.2), Color(0.50, 0.56, 0.70))
+			draw_rect(Rect2(tx - 62.0, gy - 142.0, 124.0, 2.2), Color(0.04, 0.05, 0.09, 0.65))
+			draw_rect(Rect2(tx - 68.0, gy - 158.0, 10.0, 6.0), Color(0.14, 0.17, 0.26))
+			draw_rect(Rect2(tx + 58.0, gy - 158.0, 10.0, 6.0), Color(0.14, 0.17, 0.26))
 			# Sprint 31 (39번): 2층 처마 단청 + 금빛 치미
 			_draw_dancheong_eave(tx - 44.0, gy - 143.0, 88.0, tc_dim)
 			draw_rect(Rect2(tx - 66.0, gy - 165.0, 6.0, 5.0), Color(0.94 * tc_dim, 0.78 * tc_dim, 0.34 * tc_dim, 0.95))
 			draw_rect(Rect2(tx + 60.0, gy - 165.0, 6.0, 5.0), Color(0.94 * tc_dim, 0.78 * tc_dim, 0.34 * tc_dim, 0.95))
+			_draw_char_rim(tx, gy - 176.3, 30.0)
 		# banner flag
 		draw_rect(Rect2(tx + 60.0, gy - 96.0, 3.0, 60.0), Color(0.34, 0.26, 0.16))
-		draw_rect(Rect2(tx + 63.0, gy - 94.0 + sin(anim_time * 4.0) * 1.5, 16.0, 10.0), Color(0.58, 0.20, 0.20))
+		draw_colored_polygon(PackedVector2Array([Vector2(tx + 63.0, gy - 94.0 + sin(anim_time * 4.0) * 1.5), Vector2(tx + 82.0, gy - 90.0 + sin(anim_time * 4.0) * 1.5), Vector2(tx + 63.0, gy - 81.0 + sin(anim_time * 4.0) * 1.5)]), Color(0.66, 0.20, 0.18))
+		draw_rect(Rect2(tx + 60.0, gy - 96.0, 3.0, 2.0), Color(0.96, 0.82, 0.38))
 	else:
 		# campfire base
+		_draw_char_shadow(tx, 28.0, gy, 3.0)
 		draw_rect(Rect2(tx - 24.0, gy - 10.0, 48.0, 10.0), Color(0.42, 0.26, 0.14))
 		draw_colored_polygon(PackedVector2Array([
 			Vector2(tx - 14.0, gy - 10.0),
@@ -15482,102 +15891,144 @@ func _draw_unit(u: Dictionary, ui: int) -> void:
 	var atk_left := float(u.get("attack_timer", 0.0))
 	var working := job in [Job.ARCHER, Job.BUILDER, Job.FARMER, Job.OFFICER] and (atk_left > 0.0 or atk_left <= 0.0 and (phase == Phase.DAY or phase == Phase.NIGHT))
 	var atk_swing := sin(t * (11.0 if atk_left > 0.0 else 3.0)) * (8.0 if atk_left > 0.0 else 2.0)
-	var skin := Color(0.95, 0.82, 0.68)
-	var skin_d := Color(0.78, 0.64, 0.52)
+	var skin := _read_char_col(Color(0.95, 0.82, 0.68))
+	var skin_d := _read_char_col(Color(0.78, 0.64, 0.52))
 	var y0 := gy - bob
-	# 접지 그림자
-	draw_rect(Rect2(ux - 10.0, gy - 3.0, 20.0, 3.0), Color(0.06, 0.05, 0.05, 0.30))
+	var downed := job == Job.OFFICER and bool(u.get("downed", false))
+	var sc := 1.0 if downed else READ_CHAR_SCALE
+	# 접지 그림자 (가독성 패스: 발밑이 지면에 붙어 보이게)
+	_draw_char_shadow(ux, 11.0 * sc, gy, 3.2)
+	# 시각 스케일(기준 100% → 120%) — (ux, gy) 기준 확대, 좌표·충돌 박스는 그대로
+	_char_tf_begin(ux, gy, sc)
+	# 1~2px 어두운 외곽선: 몸통+머리 블록 뒤에 어두운 실루엣 (픽셀 블록 실루엣 유지, 같은 변환 안에서 그려 두께 일치)
+	if not downed:
+		var ol_top := y0 - 44.0
+		var ol_hw := 10.0
+		match job:
+			Job.VAGRANT:
+				ol_top = y0 - 45.0; ol_hw = 10.5
+			Job.PEASANT:
+				ol_top = y0 - 40.5; ol_hw = 9.0
+			Job.ARCHER:
+				ol_top = y0 - 48.5; ol_hw = 13.5
+			Job.BUILDER:
+				ol_top = y0 - 40.5; ol_hw = 11.0
+			Job.FARMER:
+				ol_top = y0 - 43.5; ol_hw = 14.0
+			Job.OFFICER:
+				ol_top = y0 - 52.5; ol_hw = 12.5
+		_draw_char_outline_box(ux, ol_top, ol_hw, gy)
 	match job:
 		Job.VAGRANT:
-			# 방랑자: 누더기 회색 도포, 삼태기 삿갓, 보따리 막대
-			draw_rect(Rect2(ux - 7.0, y0 - 24.0, 14.0, 24.0), Color(0.56, 0.56, 0.58))
-			draw_rect(Rect2(ux - 7.0, y0 - 24.0, 4.0, 24.0), Color(0.42, 0.42, 0.46))
-			draw_rect(Rect2(ux + 2.0, y0 - 18.0, 4.0, 4.0), Color(0.46, 0.42, 0.36))
-			draw_rect(Rect2(ux - 4.0, y0 - 8.0, 8.0, 3.0), Color(0.34, 0.24, 0.20))
-			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.30, 0.30, 0.34))
-			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.30, 0.30, 0.34))
+			# 방랑자: 흰 누더기 한복(때묻은 자국) + 삿갓 + 보따리 막대 — 멀리서도 흰 한복 실루엣
+			draw_rect(Rect2(ux - 7.0, y0 - 24.0, 14.0, 24.0), _read_char_col(Color(0.90, 0.88, 0.82)))
+			draw_rect(Rect2(ux - 7.0, y0 - 24.0, 4.0, 24.0), _read_char_col(Color(0.68, 0.66, 0.62)))
+			draw_rect(Rect2(ux + 2.0, y0 - 22.0, 4.0, 14.0), _read_char_col(Color(0.99, 0.97, 0.92)))
+			draw_rect(Rect2(ux - 2.0, y0 - 18.0, 4.0, 4.0), _read_char_col(Color(0.52, 0.44, 0.34)))
+			draw_rect(Rect2(ux - 7.0, y0 - 6.0, 3.0, 3.0), _read_char_col(Color(0.44, 0.42, 0.40)))
+			draw_rect(Rect2(ux - 4.0, y0 - 9.0, 8.0, 3.0), _read_char_col(Color(0.34, 0.26, 0.22)))
+			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.30, 0.30, 0.34)))
+			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.30, 0.30, 0.34)))
 			draw_rect(Rect2(ux - 5.0, y0 - 32.0, 10.0, 8.0), skin)
 			draw_rect(Rect2(ux - 5.0, y0 - 32.0, 3.0, 8.0), skin_d)
-			draw_rect(Rect2(ux - 9.0, y0 - 36.0, 18.0, 4.0), Color(0.72, 0.62, 0.40))
-			draw_colored_polygon(PackedVector2Array([Vector2(ux - 9.0, y0 - 36.0), Vector2(ux, y0 - 44.0), Vector2(ux + 9.0, y0 - 36.0)]), Color(0.80, 0.70, 0.46))
-			draw_line(Vector2(ux + 8.0, y0 - 28.0), Vector2(ux + 15.0, y0 - 44.0), Color(0.48, 0.34, 0.20), 2.0)
-			draw_circle(Vector2(ux + 16.0, y0 - 46.0), 4.5, Color(0.72, 0.62, 0.46))
-			draw_rect(Rect2(ux + 14.0, y0 - 46.0, 4.0, 2.0), Color(0.52, 0.42, 0.30))
-			_draw_nameplate(ux, gy - 48.0, "방랑자(1)", Color(0.86, 0.86, 0.88))
+			# 삿갓: 밝은 짚색 챙 + 어두운 테
+			draw_rect(Rect2(ux - 10.0, y0 - 36.0, 20.0, 4.0), _read_char_col(Color(0.78, 0.68, 0.44)))
+			draw_colored_polygon(PackedVector2Array([Vector2(ux - 10.0, y0 - 36.0), Vector2(ux, y0 - 45.0), Vector2(ux + 10.0, y0 - 36.0)]), _read_char_col(Color(0.90, 0.80, 0.52)))
+			draw_line(Vector2(ux - 7.0, y0 - 39.0), Vector2(ux + 7.0, y0 - 39.0), _read_char_col(Color(0.56, 0.46, 0.28)), 1.0)
+			draw_line(Vector2(ux + 8.0, y0 - 28.0), Vector2(ux + 15.0, y0 - 44.0), _read_char_col(Color(0.48, 0.34, 0.20)), 2.0)
+			draw_circle(Vector2(ux + 16.0, y0 - 46.0), 4.5, _read_char_col(Color(0.78, 0.68, 0.48)))
+			draw_rect(Rect2(ux + 14.0, y0 - 46.0, 4.0, 2.0), _read_char_col(Color(0.52, 0.42, 0.30)))
+			_draw_char_rim(ux, y0 - 45.2, 5.0)
+			_draw_char_shoulder_rim(ux, y0 - 24.0, 8.0, 4.0)
+			_draw_scaled_nameplate(ux, gy, gy - 48.0, "방랑자(1)", Color(0.92, 0.92, 0.94))
 		Job.PEASANT:
-			# 백성: 베옷, 상투, 허리띠
-			draw_rect(Rect2(ux - 7.0, y0 - 26.0, 14.0, 26.0), Color(0.90, 0.86, 0.76))
-			draw_rect(Rect2(ux - 7.0, y0 - 26.0, 4.0, 26.0), Color(0.76, 0.72, 0.62))
-			draw_rect(Rect2(ux + 2.0, y0 - 24.0, 4.0, 20.0), Color(0.96, 0.92, 0.82))
-			draw_rect(Rect2(ux - 7.0, y0 - 14.0, 14.0, 3.0), Color(0.52, 0.40, 0.26))
-			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.42, 0.32, 0.24))
-			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.42, 0.32, 0.24))
+			# 백성: 흰 한복 + 남색 허리띠·고름 + 상투 (멀리서도 흰 블록으로 즉시 읽힘)
+			draw_rect(Rect2(ux - 8.0, y0 - 26.0, 16.0, 26.0), _read_char_col(Color(0.98, 0.97, 0.92)))
+			draw_rect(Rect2(ux - 8.0, y0 - 26.0, 4.0, 26.0), _read_char_col(Color(0.74, 0.74, 0.70)))
+			draw_rect(Rect2(ux + 3.0, y0 - 24.0, 4.0, 21.0), _read_char_col(Color(1.0, 1.0, 0.97)))
+			draw_rect(Rect2(ux - 8.0, y0 - 14.0, 16.0, 3.0), _read_char_col(Color(0.20, 0.24, 0.36)))
+			draw_line(Vector2(ux + 1.0, y0 - 26.0), Vector2(ux + 3.0, y0 - 18.0), _read_char_col(Color(0.22, 0.28, 0.42)), 1.5)
+			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.42, 0.32, 0.24)))
+			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.42, 0.32, 0.24)))
 			draw_rect(Rect2(ux - 5.0, y0 - 34.0, 10.0, 8.0), skin)
 			draw_rect(Rect2(ux - 5.0, y0 - 34.0, 3.0, 8.0), skin_d)
-			draw_rect(Rect2(ux - 2.0, y0 - 40.0, 4.0, 6.0), Color(0.18, 0.14, 0.12))
-			draw_rect(Rect2(ux - 3.0, y0 - 39.0, 6.0, 2.0), Color(0.40, 0.32, 0.22))
-			_draw_nameplate(ux, gy - 46.0, "백성", Color(0.98, 0.96, 0.88))
+			draw_rect(Rect2(ux - 2.0, y0 - 40.0, 4.0, 6.0), _read_char_col(Color(0.16, 0.14, 0.14)))
+			draw_rect(Rect2(ux - 3.0, y0 - 39.0, 6.0, 2.0), _read_char_col(Color(0.82, 0.72, 0.44)))
+			_draw_char_rim(ux, y0 - 40.2, 3.2)
+			_draw_char_shoulder_rim(ux, y0 - 26.0, 8.0, 4.0)
+			_draw_scaled_nameplate(ux, gy, gy - 46.0, "백성", Color(1.0, 0.98, 0.90))
 		Job.ARCHER:
-			# 활잡이: 초록 전투복, 전립, 활·화살통, 당김 동작
-			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 16.0, 28.0), Color(0.22, 0.62, 0.34))
-			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 5.0, 28.0), Color(0.14, 0.42, 0.24))
-			draw_rect(Rect2(ux + 2.0, y0 - 26.0, 5.0, 22.0), Color(0.32, 0.74, 0.42))
-			draw_rect(Rect2(ux - 8.0, y0 - 14.0, 16.0, 3.0), Color(0.46, 0.30, 0.16))
-			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.32, 0.22, 0.14))
-			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.32, 0.22, 0.14))
+			# 활잡이: 초록 전투복 + 갓(넓은 챙·둥근 관) + 큰 활 실루엣
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 16.0, 28.0), _read_char_col(Color(0.22, 0.64, 0.36)))
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 5.0, 28.0), _read_char_col(Color(0.14, 0.42, 0.24)))
+			draw_rect(Rect2(ux + 2.0, y0 - 26.0, 5.0, 22.0), _read_char_col(Color(0.34, 0.78, 0.44)))
+			draw_rect(Rect2(ux - 8.0, y0 - 14.0, 16.0, 3.0), _read_char_col(Color(0.52, 0.34, 0.18)))
+			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.32, 0.22, 0.14)))
+			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.32, 0.22, 0.14)))
 			draw_rect(Rect2(ux - 5.0, y0 - 36.0, 10.0, 8.0), skin)
 			draw_rect(Rect2(ux - 5.0, y0 - 36.0, 3.0, 8.0), skin_d)
-			draw_rect(Rect2(ux - 9.0, y0 - 40.0, 18.0, 3.0), Color(0.20, 0.24, 0.20))
-			draw_rect(Rect2(ux - 7.0, y0 - 43.0, 14.0, 4.0), Color(0.24, 0.28, 0.24))
-			draw_rect(Rect2(ux - 1.0, y0 - 47.0, 2.0, 4.0), Color(0.12, 0.14, 0.12))
-			# 활·화살통
-			draw_rect(Rect2(ux - 11.0, y0 - 30.0, 4.0, 14.0), Color(0.42, 0.28, 0.16))
-			draw_rect(Rect2(ux - 11.0, y0 - 30.0, 4.0, 3.0), Color(0.86, 0.80, 0.60))
+			# 갓: 넓은 검정 챙 + 둥근 관 + 밝은 갓끈
+			draw_rect(Rect2(ux - 13.0, y0 - 41.0, 26.0, 3.5), _read_char_col(Color(0.12, 0.13, 0.16)))
+			draw_rect(Rect2(ux - 13.0, y0 - 41.0, 26.0, 1.2), _read_char_col(Color(0.42, 0.46, 0.54)))
+			draw_rect(Rect2(ux - 6.0, y0 - 47.5, 12.0, 7.0), _read_char_col(Color(0.16, 0.17, 0.21)))
+			draw_rect(Rect2(ux - 6.0, y0 - 47.5, 12.0, 1.5), _read_char_col(Color(0.48, 0.52, 0.60)))
+			draw_line(Vector2(ux - 10.0, y0 - 38.0), Vector2(ux - 5.0, y0 - 30.0), _read_char_col(Color(0.90, 0.92, 0.96)), 1.0)
+			# 화살통
+			draw_rect(Rect2(ux - 12.0, y0 - 31.0, 4.0, 15.0), _read_char_col(Color(0.46, 0.30, 0.16)))
+			draw_rect(Rect2(ux - 12.0, y0 - 33.0, 4.0, 3.0), _read_char_col(Color(0.92, 0.86, 0.66)))
+			# 큰 활 실루엣: 어두운 밑선 + 밝은 활살 + 현 + 화살촉
 			var draw_pull := 3.0 + atk_swing * 0.4
-			draw_arc(Vector2(ux + 9.0 + draw_pull * 0.3, y0 - 22.0), 13.0, -1.15, 1.15, 10, Color(0.74, 0.52, 0.26), 2.5)
-			draw_line(Vector2(ux + 13.0 + draw_pull * 0.3, y0 - 34.0), Vector2(ux + 13.0 + draw_pull * 0.3, y0 - 10.0), Color(0.86, 0.84, 0.72), 1.2)
-			draw_line(Vector2(ux + 4.0, y0 - 22.0), Vector2(ux + 13.0 + atk_swing * 0.6, y0 - 22.0), Color(0.92, 0.86, 0.66), 1.5)
-			_draw_nameplate(ux, gy - 52.0, "활잡이", Color(0.68, 1.0, 0.74))
+			var bow_x := ux + 9.0 + draw_pull * 0.3
+			draw_arc(Vector2(bow_x, y0 - 22.0), 15.0, -1.25, 1.25, 9, READ_OUTLINE_COL, 4.4)
+			draw_arc(Vector2(bow_x, y0 - 22.0), 15.0, -1.25, 1.25, 9, _read_char_col(Color(0.90, 0.64, 0.26)), 2.6)
+			draw_line(Vector2(bow_x + 4.7, y0 - 36.3), Vector2(bow_x + 4.7, y0 - 7.7), _read_char_col(Color(0.94, 0.92, 0.82)), 1.4)
+			var tip_x := bow_x + atk_swing * 0.6
+			draw_line(Vector2(ux + 4.0, y0 - 22.0), Vector2(tip_x, y0 - 22.0), _read_char_col(Color(0.96, 0.90, 0.70)), 1.6)
+			draw_colored_polygon(PackedVector2Array([Vector2(tip_x + 1.0, y0 - 24.6), Vector2(tip_x + 8.0, y0 - 22.0), Vector2(tip_x + 1.0, y0 - 19.4)]), _read_char_col(Color(0.92, 0.94, 0.98)))
+			_draw_char_rim(ux, y0 - 47.8, 6.2)
+			_draw_char_shoulder_rim(ux, y0 - 28.0, 8.0, 4.0)
+			_draw_scaled_nameplate(ux, gy, gy - 53.0, "활잡이", Color(0.70, 1.0, 0.76))
 		Job.BUILDER:
 			# 목수: 쪽색 작업복, 머리띠, 망치·톱, 내려찍기 동작
-			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 16.0, 28.0), Color(0.24, 0.48, 0.84))
-			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 5.0, 28.0), Color(0.16, 0.32, 0.60))
-			draw_rect(Rect2(ux + 2.0, y0 - 26.0, 5.0, 22.0), Color(0.36, 0.62, 0.94))
-			draw_rect(Rect2(ux - 8.0, y0 - 15.0, 16.0, 3.0), Color(0.70, 0.54, 0.24))
-			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.28, 0.20, 0.14))
-			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.28, 0.20, 0.14))
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 16.0, 28.0), _read_char_col(Color(0.24, 0.48, 0.84)))
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 5.0, 28.0), _read_char_col(Color(0.16, 0.32, 0.60)))
+			draw_rect(Rect2(ux + 2.0, y0 - 26.0, 5.0, 22.0), _read_char_col(Color(0.36, 0.62, 0.94)))
+			draw_rect(Rect2(ux - 8.0, y0 - 15.0, 16.0, 3.0), _read_char_col(Color(0.70, 0.54, 0.24)))
+			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.28, 0.20, 0.14)))
+			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.28, 0.20, 0.14)))
 			draw_rect(Rect2(ux - 5.0, y0 - 36.0, 10.0, 8.0), skin)
 			draw_rect(Rect2(ux - 5.0, y0 - 36.0, 3.0, 8.0), skin_d)
-			draw_rect(Rect2(ux - 6.0, y0 - 40.0, 12.0, 4.0), Color(0.16, 0.20, 0.30))
-			draw_rect(Rect2(ux - 6.0, y0 - 38.0, 12.0, 2.0), Color(0.86, 0.26, 0.22))
-			draw_rect(Rect2(ux - 7.0, y0 - 40.0, 3.0, 2.0), Color(0.86, 0.26, 0.22))
-			# 망치 (내려찍기)
+			draw_rect(Rect2(ux - 6.0, y0 - 40.0, 12.0, 4.0), _read_char_col(Color(0.16, 0.20, 0.30)))
+			draw_rect(Rect2(ux - 6.0, y0 - 38.0, 12.0, 2.0), _read_char_col(Color(0.86, 0.26, 0.22)))
+			draw_rect(Rect2(ux - 7.0, y0 - 40.0, 3.0, 2.0), _read_char_col(Color(0.86, 0.26, 0.22)))
 			var ha := atk_swing * 0.9
-			draw_line(Vector2(ux + 8.0, y0 - 20.0), Vector2(ux + 17.0 + ha * 0.4, y0 - 34.0 - ha), Color(0.58, 0.40, 0.20), 2.5)
-			draw_rect(Rect2(ux + 13.0 + ha * 0.4, y0 - 40.0 - ha, 10.0, 6.0), Color(0.68, 0.72, 0.76))
-			draw_rect(Rect2(ux + 13.0 + ha * 0.4, y0 - 40.0 - ha, 10.0, 2.0), Color(0.86, 0.90, 0.94))
-			# 허리 톱
-			draw_rect(Rect2(ux - 13.0, y0 - 18.0, 5.0, 10.0), Color(0.56, 0.60, 0.64))
-			_draw_nameplate(ux, gy - 48.0, "목수", Color(0.70, 0.86, 1.0))
+			draw_line(Vector2(ux + 8.0, y0 - 20.0), Vector2(ux + 17.0 + ha * 0.4, y0 - 34.0 - ha), _read_char_col(Color(0.58, 0.40, 0.20)), 2.5)
+			draw_rect(Rect2(ux + 13.0 + ha * 0.4, y0 - 40.0 - ha, 10.0, 6.0), _read_char_col(Color(0.68, 0.72, 0.76)))
+			draw_rect(Rect2(ux + 13.0 + ha * 0.4, y0 - 40.0 - ha, 10.0, 2.0), _read_char_col(Color(0.86, 0.90, 0.94)))
+			draw_rect(Rect2(ux - 13.0, y0 - 18.0, 5.0, 10.0), _read_char_col(Color(0.56, 0.60, 0.64)))
+			_draw_char_rim(ux, y0 - 40.2, 6.0)
+			_draw_char_shoulder_rim(ux, y0 - 28.0, 8.0, 4.0)
+			_draw_scaled_nameplate(ux, gy, gy - 48.0, "목수", Color(0.70, 0.86, 1.0))
 		Job.FARMER:
 			# 농민: 노란 베옷, 넓은 삿갓, 낫·괭이질 동작
-			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 16.0, 28.0), Color(0.86, 0.70, 0.20))
-			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 5.0, 28.0), Color(0.68, 0.52, 0.14))
-			draw_rect(Rect2(ux + 2.0, y0 - 26.0, 5.0, 22.0), Color(0.96, 0.82, 0.34))
-			draw_rect(Rect2(ux - 8.0, y0 - 14.0, 16.0, 3.0), Color(0.46, 0.36, 0.20))
-			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.36, 0.26, 0.16))
-			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.36, 0.26, 0.16))
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 16.0, 28.0), _read_char_col(Color(0.86, 0.70, 0.20)))
+			draw_rect(Rect2(ux - 8.0, y0 - 28.0, 5.0, 28.0), _read_char_col(Color(0.68, 0.52, 0.14)))
+			draw_rect(Rect2(ux + 2.0, y0 - 26.0, 5.0, 22.0), _read_char_col(Color(0.96, 0.82, 0.34)))
+			draw_rect(Rect2(ux - 8.0, y0 - 14.0, 16.0, 3.0), _read_char_col(Color(0.46, 0.36, 0.20)))
+			draw_rect(Rect2(ux - 6.0 + step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.36, 0.26, 0.16)))
+			draw_rect(Rect2(ux + 2.0 - step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.36, 0.26, 0.16)))
 			draw_rect(Rect2(ux - 5.0, y0 - 34.0, 10.0, 8.0), skin)
 			draw_rect(Rect2(ux - 5.0, y0 - 34.0, 3.0, 8.0), skin_d)
-			draw_colored_polygon(PackedVector2Array([Vector2(ux - 14.0, y0 - 36.0), Vector2(ux - 8.0, y0 - 43.0), Vector2(ux + 8.0, y0 - 43.0), Vector2(ux + 14.0, y0 - 36.0), Vector2(ux + 8.0, y0 - 36.0), Vector2(ux - 8.0, y0 - 36.0)]), Color(0.90, 0.80, 0.42))
-			draw_rect(Rect2(ux - 14.0, y0 - 37.0, 28.0, 2.0), Color(0.70, 0.58, 0.28))
-			# 낫
+			draw_colored_polygon(PackedVector2Array([Vector2(ux - 14.0, y0 - 36.0), Vector2(ux - 8.0, y0 - 43.0), Vector2(ux + 8.0, y0 - 43.0), Vector2(ux + 14.0, y0 - 36.0), Vector2(ux + 8.0, y0 - 36.0), Vector2(ux - 8.0, y0 - 36.0)]), _read_char_col(Color(0.90, 0.80, 0.42)))
+			draw_rect(Rect2(ux - 14.0, y0 - 37.0, 28.0, 2.0), _read_char_col(Color(0.70, 0.58, 0.28)))
 			var fa := atk_swing * 0.8
-			draw_line(Vector2(ux + 8.0, y0 - 16.0), Vector2(ux + 18.0, y0 - 26.0 - fa), Color(0.54, 0.38, 0.20), 2.5)
-			draw_arc(Vector2(ux + 20.0, y0 - 28.0 - fa), 7.0, PI * 0.9, PI * 1.7, 8, Color(0.82, 0.84, 0.86), 2.5)
-			_draw_nameplate(ux, gy - 48.0, "농민", Color(1.0, 0.92, 0.56))
+			draw_line(Vector2(ux + 8.0, y0 - 16.0), Vector2(ux + 18.0, y0 - 26.0 - fa), _read_char_col(Color(0.54, 0.38, 0.20)), 2.5)
+			draw_arc(Vector2(ux + 20.0, y0 - 28.0 - fa), 7.0, PI * 0.9, PI * 1.7, 8, _read_char_col(Color(0.82, 0.84, 0.86)), 2.5)
+			_draw_char_rim(ux, y0 - 43.2, 6.5)
+			_draw_char_shoulder_rim(ux, y0 - 28.0, 8.0, 4.0)
+			_draw_scaled_nameplate(ux, gy, gy - 48.0, "농민", Color(1.0, 0.92, 0.56))
 		Job.OFFICER:
-			if bool(u.get("downed", false)):
+			if downed:
 				# Sprint 28 (24번): 쓰러진 무관 — 그 자리에 넘어져 누운 픽셀 자세 + 엽전을 줘야 한다는 표시
 				var dcost := get_officer_revive_cost()
 				var dpaid := clampi(int(u.get("revive_coins", 0)), 0, dcost)
@@ -15609,13 +16060,14 @@ func _draw_unit(u: Dictionary, ui: int) -> void:
 				draw_rect(Rect2(ux - dpw * 0.5, gy - 128.0, dpw, 1.5), Color(0.90, 0.72, 0.28, 0.9))
 				_draw_yeopjeon(Vector2(ux - dpw * 0.5 + 13.0, gy - 117.5), 6.5)
 				draw_string(KOREAN_FONT, Vector2(ux - dpw * 0.5 + 24.0, gy - 113.0), dlabel, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, dcol)
-				# 까닥거리는 아래 화살표 (세자 이름표·기력 버보다 위에서 누운 무관을 가리킨다)
 				var darrow_y := gy - 105.0 - dpulse * 4.0
 				draw_colored_polygon(PackedVector2Array([Vector2(ux - 7.0, darrow_y), Vector2(ux + 7.0, darrow_y), Vector2(ux, darrow_y + 8.0)]), Color(1.0, 0.86, 0.36, 0.6 + 0.4 * dpulse))
 				if dcost > 1:
 					_draw_cost_pips(ux, gy - 148.0, dpaid, dcost)
+				_char_tf_end()
 				return
 			# Sprint 26 (21번): 창 근접 공격 — 진홍 군복·전립, 양손으로 수평으로 든 긴 창, 찌르기(lunge) 동작
+			# Sprint 33 가독성: 갑옷 명암(어깨 견갑·찰갑 선·금빛 흉배)과 큰 창날로 실루엣 강화
 			var face := 1.0 if float(u.get("facing", 1.0)) >= 0.0 else -1.0
 			var thrust_sec := float(balance.get_value("officer", "thrust_anim_sec", 0.26))
 			var th_left := float(u.get("thrust_timer", 0.0))
@@ -15623,49 +16075,64 @@ func _draw_unit(u: Dictionary, ui: int) -> void:
 			if th_left > 0.0 and thrust_sec > 0.0:
 				th_env = sin(clampf(1.0 - th_left / thrust_sec, 0.0, 1.0) * PI)
 			var bx := ux + face * th_env * 9.0
-			# 몸통
-			draw_rect(Rect2(bx - 10.0, y0 - 34.0, 20.0, 34.0), Color(0.66, 0.18, 0.20))
-			draw_rect(Rect2(bx - 10.0, y0 - 34.0, 6.0, 34.0), Color(0.46, 0.12, 0.14))
-			draw_rect(Rect2(bx + 3.0, y0 - 32.0, 5.0, 28.0), Color(0.82, 0.28, 0.26))
-			# 갑옷 흉배·어깨 장식
-			draw_rect(Rect2(bx - 4.0, y0 - 26.0, 8.0, 8.0), Color(0.86, 0.70, 0.30))
-			draw_rect(Rect2(bx - 2.0, y0 - 24.0, 4.0, 4.0), Color(0.30, 0.42, 0.64))
-			draw_rect(Rect2(bx - 10.0, y0 - 34.0, 20.0, 3.0), Color(0.90, 0.76, 0.36))
-			draw_rect(Rect2(bx - 8.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.20, 0.14, 0.12))
-			draw_rect(Rect2(bx + 4.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.20, 0.14, 0.12))
-			# 전립
-			draw_rect(Rect2(bx - 7.0, y0 - 46.0, 14.0, 10.0), Color(0.20, 0.20, 0.24))
-			draw_rect(Rect2(bx - 7.0, y0 - 46.0, 14.0, 3.0), Color(0.30, 0.30, 0.36))
-			draw_rect(Rect2(bx - 2.0, y0 - 52.0, 4.0, 6.0), Color(0.86, 0.26, 0.22))
-			# 창: 수평으로 든 자세, 찌를 때 face 방향으로 쭉 뻗는다
+			var off_red := _read_char_col(Color(0.68, 0.16, 0.18))
+			var off_red_d := _read_char_col(Color(0.40, 0.09, 0.11))
+			var off_red_hi := _read_char_col(Color(0.90, 0.32, 0.26))
+			var armor_dark := _read_char_col(Color(0.20, 0.15, 0.16))
+			var armor_hi := _read_char_col(Color(0.56, 0.44, 0.30))
+			# 몸통 (3단 명암)
+			draw_rect(Rect2(bx - 10.0, y0 - 34.0, 20.0, 34.0), off_red)
+			draw_rect(Rect2(bx - 10.0, y0 - 34.0, 6.0, 34.0), off_red_d)
+			draw_rect(Rect2(bx + 3.0, y0 - 32.0, 5.0, 28.0), off_red_hi)
+			# 찰갑(갑옷 비늘) 가로선 — 명암 분리
+			for li in range(3):
+				draw_rect(Rect2(bx - 9.0, y0 - 29.0 + float(li) * 7.0, 18.0, 1.4), Color(armor_dark.r, armor_dark.g, armor_dark.b, 0.72))
+			# 어깨 견갑 (양쪽) — 어두운 테 + 밝은 판 + 금빛 못
+			draw_rect(Rect2(bx - 13.0, y0 - 36.0, 6.0, 7.0), armor_dark)
+			draw_rect(Rect2(bx - 13.0, y0 - 36.0, 6.0, 2.4), armor_hi)
+			draw_rect(Rect2(bx + 7.0, y0 - 36.0, 6.0, 7.0), armor_dark)
+			draw_rect(Rect2(bx + 7.0, y0 - 36.0, 6.0, 2.4), armor_hi)
+			# 갑옷 흉배·금빛 허리띠
+			draw_rect(Rect2(bx - 4.0, y0 - 26.0, 8.0, 8.0), _read_char_col(Color(0.94, 0.78, 0.32)))
+			draw_rect(Rect2(bx - 2.0, y0 - 24.0, 4.0, 4.0), _read_char_col(Color(0.30, 0.42, 0.64)))
+			draw_rect(Rect2(bx - 10.0, y0 - 34.0, 20.0, 3.0), _read_char_col(Color(0.96, 0.82, 0.38)))
+			draw_rect(Rect2(bx - 8.0 + step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.20, 0.14, 0.12)))
+			draw_rect(Rect2(bx + 4.0 - step, y0 - 4.0, 4.0, 4.0), _read_char_col(Color(0.20, 0.14, 0.12)))
+			# 전립: 어두운 철모 + 밝은 능선 + 붉은 털
+			draw_rect(Rect2(bx - 7.0, y0 - 46.0, 14.0, 10.0), _read_char_col(Color(0.16, 0.17, 0.22)))
+			draw_rect(Rect2(bx - 7.0, y0 - 46.0, 14.0, 2.6), _read_char_col(Color(0.46, 0.50, 0.58)))
+			draw_rect(Rect2(bx - 2.0, y0 - 52.0, 4.0, 6.0), _read_char_col(Color(0.92, 0.24, 0.20)))
+			# 창: 어두운 밑선 + 목재 + 밝은 촉 (찌를 때 face 방향으로 쭉 뻗는다)
 			var butt_x := bx - face * (14.0 - th_env * 6.0)
 			var tip_x := bx + face * (44.0 + th_env * 34.0)
 			var sy := y0 - 28.0
-			draw_line(Vector2(butt_x, sy + 4.0), Vector2(tip_x, sy), Color(0.60, 0.46, 0.28), 3.0)
-			draw_line(Vector2(butt_x, sy + 4.0), Vector2(tip_x, sy), Color(0.76, 0.62, 0.40), 1.2)
-			# 창날 (은빛 촉)
-			draw_colored_polygon(PackedVector2Array([Vector2(tip_x, sy - 4.0), Vector2(tip_x + face * 12.0, sy), Vector2(tip_x, sy + 4.0)]), Color(0.92, 0.94, 0.98))
-			draw_line(Vector2(tip_x - face * 3.0, sy), Vector2(tip_x, sy), Color(1.0, 1.0, 1.0), 2.0)
+			draw_line(Vector2(butt_x, sy + 4.0), Vector2(tip_x, sy), READ_OUTLINE_COL, 5.2)
+			draw_line(Vector2(butt_x, sy + 4.0), Vector2(tip_x, sy), _read_char_col(Color(0.62, 0.46, 0.26)), 3.0)
+			draw_line(Vector2(butt_x, sy + 4.0), Vector2(tip_x, sy), _read_char_col(Color(0.80, 0.64, 0.40)), 1.2)
+			draw_colored_polygon(PackedVector2Array([Vector2(tip_x, sy - 6.0), Vector2(tip_x + face * 15.0, sy), Vector2(tip_x, sy + 6.0)]), _read_char_col(Color(0.94, 0.96, 1.0)))
+			draw_colored_polygon(PackedVector2Array([Vector2(tip_x - face * 2.0, sy - 3.0), Vector2(tip_x + face * 9.0, sy), Vector2(tip_x - face * 2.0, sy + 3.0)]), _read_char_col(Color(1.0, 1.0, 1.0)))
 			# 붉은 창술 (창날 아래 술)
 			var fl := sin(t * 5.0) * 2.0
-			draw_colored_polygon(PackedVector2Array([Vector2(tip_x - face * 4.0, sy + 3.0), Vector2(tip_x - face * 14.0, sy + 10.0 + fl), Vector2(tip_x - face * 2.0, sy + 8.0)]), Color(0.88, 0.24, 0.20))
-			# 찌르기 궤적
+			draw_colored_polygon(PackedVector2Array([Vector2(tip_x - face * 4.0, sy + 3.0), Vector2(tip_x - face * 14.0, sy + 10.0 + fl), Vector2(tip_x - face * 2.0, sy + 8.0)]), _read_char_col(Color(0.90, 0.24, 0.20)))
 			if th_env > 0.35:
 				draw_line(Vector2(tip_x - face * 20.0, sy), Vector2(tip_x + face * 6.0, sy), Color(1.0, 0.96, 0.82, 0.75 * th_env), 2.0)
+			_draw_char_rim(bx, y0 - 52.2, 3.6)
+			_draw_char_shoulder_rim(bx, y0 - 36.0, 13.0, 5.0)
 			# 이름표: 무관 HP (쓰러지면 '쓰러짐')
 			var hp_txt := "무관"
 			if float(u.get("max_hp", 0.0)) > 0.0:
-				if bool(u.get("downed", false)):
+				if downed:
 					hp_txt = "무관(쓰러짐)"
 				else:
 					hp_txt = "무관 %d/%d" % [int(ceil(float(u.get("hp", 0.0)))), int(float(u.get("max_hp", 0.0)))]
-			_draw_nameplate(ux, gy - 62.0, hp_txt, Color(1.0, 0.72, 0.72))
+			_draw_scaled_nameplate(ux, gy, gy - 62.0, hp_txt, Color(1.0, 0.72, 0.72))
 	# Sprint 18: 들고 있는 수입 엽전 (세자 앞에서 뱉는다)
 	var carry18 := int(u.get("carry_coins", 0))
 	if carry18 > 0:
 		for ci in range(mini(carry18, 6)):
 			_draw_yeopjeon(Vector2(ux + 13.0 + float(ci % 2) * 8.0, gy - 56.0 - float(ci / 2) * 7.0), 4.5)
-		_draw_nameplate(ux, gy - 80.0, "엽전 %d" % carry18, Color(1.0, 0.90, 0.52))
+		_draw_scaled_nameplate(ux, gy, gy - 80.0, "엽전 %d" % carry18, Color(1.0, 0.90, 0.52))
+	_char_tf_end()
 
 
 func _draw_dokkaebi(e: Dictionary) -> void:
@@ -15694,8 +16161,10 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 		# 날도깨비: 겹눈·박쥐 날개, 공중 부양
 		var hover := gy - 52.0 + sin(t * 5.5) * 7.0
 		var wing_flap := sin(t * 16.0) * 10.0
-		var tint := Color(0.90, 0.18, 0.52)
-		draw_rect(Rect2(ex - 10.0, gy - 4.0, 20.0, 3.0), Color(0.06, 0.05, 0.05, 0.28))
+		var tint := _read_char_col(Color(0.90, 0.18, 0.52))
+		_draw_char_shadow(ex, 12.0 * READ_DOKKAEBI_SCALE, gy, 3.0)
+		_char_tf_begin(ex, gy, READ_DOKKAEBI_SCALE)
+		_draw_char_outline_box(ex, hover - 14.0, 12.0, gy)
 		# 날개 (2겹, 반투명)
 		draw_colored_polygon(PackedVector2Array([Vector2(ex - 8.0, hover - 4.0), Vector2(ex - 34.0, hover - 20.0 - wing_flap), Vector2(ex - 26.0, hover + 2.0), Vector2(ex - 10.0, hover + 6.0)]), Color(0.56, 0.14, 0.44, 0.88))
 		draw_colored_polygon(PackedVector2Array([Vector2(ex + 8.0, hover - 4.0), Vector2(ex + 34.0, hover - 20.0 - wing_flap), Vector2(ex + 26.0, hover + 2.0), Vector2(ex + 10.0, hover + 6.0)]), Color(0.56, 0.14, 0.44, 0.88))
@@ -15707,8 +16176,12 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 		draw_rect(Rect2(ex + 3.0, hover, 6.0, 16.0), tint.lightened(0.16))
 		draw_colored_polygon(PackedVector2Array([Vector2(ex - 8.0, hover - 2.0), Vector2(ex - 4.0, hover - 12.0), Vector2(ex, hover - 2.0)]), Color(0.98, 0.94, 0.84))
 		draw_colored_polygon(PackedVector2Array([Vector2(ex + 8.0, hover - 2.0), Vector2(ex + 4.0, hover - 12.0), Vector2(ex, hover - 2.0)]), Color(0.98, 0.94, 0.84))
-		draw_rect(Rect2(ex - 7.0, hover + 4.0, 4.0, 4.0), Color(1.0, 0.94, 0.30))
-		draw_rect(Rect2(ex + 3.0, hover + 4.0, 4.0, 4.0), Color(1.0, 0.94, 0.30))
+		draw_circle(Vector2(ex - 5.0, hover + 6.0), 6.0, Color(0.72, 0.40, 1.0, 0.45))
+		draw_circle(Vector2(ex + 5.0, hover + 6.0), 6.0, Color(0.72, 0.40, 1.0, 0.45))
+		draw_rect(Rect2(ex - 7.0, hover + 4.0, 4.0, 4.0), _read_char_col(Color(0.90, 0.60, 1.0)))
+		draw_rect(Rect2(ex + 3.0, hover + 4.0, 4.0, 4.0), _read_char_col(Color(0.90, 0.60, 1.0)))
+		draw_rect(Rect2(ex - 6.2, hover + 4.8, 2.0, 2.0), Color(1.0, 0.95, 1.0))
+		draw_rect(Rect2(ex + 3.8, hover + 4.8, 2.0, 2.0), Color(1.0, 0.95, 1.0))
 		# 작은 발톱
 		draw_rect(Rect2(ex - 7.0, hover + 20.0, 3.0, 4.0), Color(0.96, 0.90, 0.78))
 		draw_rect(Rect2(ex + 4.0, hover + 20.0, 3.0, 4.0), Color(0.96, 0.90, 0.78))
@@ -15717,35 +16190,39 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 		if bribed:
 			draw_circle(Vector2(ex, hover - 22.0), 6.0, Color(1.0, 0.86, 0.30))
 			draw_rect(Rect2(ex - 2.0, hover - 24.0, 4.0, 4.0), Color(0.4, 0.3, 0.1))
-		_draw_nameplate(ex, hover - 28.0, lbl_f, Color(1.0, 0.56, 0.84))
+		_draw_char_rim(ex, hover - 13.2, 4.6)
+		_draw_scaled_nameplate(ex, gy, hover - 28.0, lbl_f, Color(1.0, 0.56, 0.84))
+		_char_tf_end()
 		return
-	var tint := Color(0.82, 0.20, 0.24)
+	var tint := _read_char_col(Color(0.82, 0.20, 0.24))
 	var w := 24.0
 	var h := 40.0
 	var label := str(e.get("label", "도깨비"))
 	var speed_anim := 6.0
 	if variant == "swift":
-		tint = Color(0.50, 0.32, 0.68)
+		tint = _read_char_col(Color(0.50, 0.32, 0.68))
 		w = 16.0
 		h = 28.0
 		label = "잡귀"
 		speed_anim = 10.0
 	elif variant == "brute":
-		tint = Color(0.56, 0.10, 0.16)
+		tint = _read_char_col(Color(0.56, 0.10, 0.16))
 		w = 42.0
 		h = 62.0
 		label = "거대 도깨비"
 		speed_anim = 4.5
 	elif variant == "weak":
 		# Sprint 32 (41번): 첫 귀문 조우의 약한 도깨비 — 작고 연한 몸집(실루엣은 같은 뿔·방망이)
-		tint = Color(0.66, 0.34, 0.34)
+		tint = _read_char_col(Color(0.66, 0.34, 0.34))
 		w = 18.0
 		h = 30.0
 		speed_anim = 8.0
 	elif variant == "thief":
 		# 어보도둑: 검은 도복 + 금빛 복면 + 붉은 띠 + 어보 자루
 		var ty := gy - 46.0 + sin(t * 7.0) * 2.0
-		draw_rect(Rect2(ex - 14.0, gy - 3.0, 28.0, 3.0), Color(0.06, 0.05, 0.05, 0.30))
+		_draw_char_shadow(ex, 13.0 * READ_DOKKAEBI_SCALE, gy, 3.0)
+		_char_tf_begin(ex, gy, READ_DOKKAEBI_SCALE)
+		_draw_char_outline_box(ex, ty - 20.0, 12.0, gy)
 		draw_rect(Rect2(ex - 9.0, ty, 18.0, 34.0), Color(0.14, 0.12, 0.18))
 		draw_rect(Rect2(ex - 9.0, ty, 5.0, 34.0), Color(0.08, 0.07, 0.12))
 		draw_rect(Rect2(ex - 9.0, ty + 18.0, 18.0, 4.0), Color(0.82, 0.20, 0.20))
@@ -15754,8 +16231,8 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 		# 금빛 복면 얼굴
 		draw_rect(Rect2(ex - 7.0, ty - 10.0, 14.0, 11.0), Color(0.80, 0.64, 0.22))
 		draw_rect(Rect2(ex - 7.0, ty - 10.0, 14.0, 3.0), Color(0.96, 0.84, 0.36))
-		draw_rect(Rect2(ex - 5.0, ty - 5.0, 4.0, 3.0), Color(1.0, 0.94, 0.40))
-		draw_rect(Rect2(ex + 1.0, ty - 5.0, 4.0, 3.0), Color(1.0, 0.94, 0.40))
+		draw_rect(Rect2(ex - 5.0, ty - 5.0, 4.0, 3.0), _read_char_col(Color(0.90, 0.60, 1.0)))
+		draw_rect(Rect2(ex + 1.0, ty - 5.0, 4.0, 3.0), _read_char_col(Color(0.90, 0.60, 1.0)))
 		# 머리 수건 + 금관 장식
 		draw_rect(Rect2(ex - 8.0, ty - 15.0, 16.0, 5.0), Color(0.24, 0.16, 0.20))
 		draw_rect(Rect2(ex - 2.0, ty - 19.0, 4.0, 5.0), Color(0.96, 0.84, 0.32))
@@ -15770,7 +16247,8 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 			draw_rect(Rect2(ex - 3.0, ty - 54.0, 6.0, 16.0), Color(1.0, 0.80, 0.20))
 			draw_rect(Rect2(ex - 3.0, ty - 35.0, 6.0, 5.0), Color(1.0, 0.80, 0.20))
 			draw_circle(Vector2(ex, ty - 4.0), 14.0, Color(1.0, 0.86, 0.30, 0.18 + 0.12 * sin(t * 18.0)))
-		_draw_nameplate(ex, ty - 26.0, "어보도둑", Color(1.0, 0.86, 0.36))
+		_draw_scaled_nameplate(ex, gy, ty - 26.0, "어보도둑", Color(1.0, 0.86, 0.36))
+		_char_tf_end()
 		return
 	elif bool(e.get("from_peddler", false)):
 		label = "도깨비(꽝)"
@@ -15789,11 +16267,14 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 	if bribed:
 		tint = tint.lerp(Color(0.92, 0.72, 0.30), 0.45)
 	var stride := sin(t * speed_anim) * (3.0 if variant != "brute" else 1.5)
+	var horn_w := maxf(4.0, w * 0.22)
 	# 위험 발광 (어둠 속에서 붉은 기운)
 	if phase == Phase.NIGHT:
 		draw_circle(Vector2(ex, gy - h * 0.5), w * 1.25, Color(0.92, 0.20, 0.24, 0.07 + 0.02 * sin(t * 5.0)))
-	# 그림자
-	draw_rect(Rect2(ex - w * 0.52, gy - 3.0, w * 1.04, 3.0), Color(0.05, 0.04, 0.04, 0.32))
+	# Sprint 33 가독성: 접지 그림자 + 외곽선 + 표시 배율(118%)
+	_draw_char_shadow(ex, w * 0.56 * READ_DOKKAEBI_SCALE, gy, 3.2)
+	_char_tf_begin(ex, gy, READ_DOKKAEBI_SCALE)
+	_draw_char_outline_box(ex, gy - h - horn_w * 2.2, w * 0.5 + 0.5, gy)
 	# 몸통 (3단 명암)
 	draw_rect(Rect2(ex - w * 0.5, gy - h, w, h), tint)
 	draw_rect(Rect2(ex - w * 0.5, gy - h, w * 0.26, h), tint.darkened(0.26))
@@ -15805,15 +16286,22 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 	draw_rect(Rect2(ex - w * 0.46 + stride, gy - 6.0, w * 0.30, 6.0), tint.darkened(0.36))
 	draw_rect(Rect2(ex + w * 0.16 - stride, gy - 6.0, w * 0.30, 6.0), tint.darkened(0.36))
 	# 뿔 (밝은 뿔 + 그림자)
-	var horn_w := maxf(4.0, w * 0.22)
 	draw_colored_polygon(PackedVector2Array([Vector2(ex - w * 0.42, gy - h), Vector2(ex - w * 0.48, gy - h - horn_w * 2.2), Vector2(ex - w * 0.30, gy - h)]), Color(0.98, 0.94, 0.82))
 	draw_colored_polygon(PackedVector2Array([Vector2(ex + w * 0.30, gy - h), Vector2(ex + w * 0.48, gy - h - horn_w * 2.2), Vector2(ex + w * 0.42, gy - h)]), Color(0.98, 0.94, 0.82))
+	# Sprint 33 가독성: 이마 위 림라이트 (낮 따뜻한 빛 / 밤 달빛 청백)
+	_draw_char_rim(ex, gy - h - 0.4, maxf(5.0, w * 0.24))
 	# 눈 (이글거리는 노랑 + 어두운 눈두덩)
 	var eye_y := gy - h + maxf(6.0, h * 0.18)
 	draw_rect(Rect2(ex - w * 0.32, eye_y - 2.0, w * 0.26, 9.0), tint.darkened(0.32))
 	draw_rect(Rect2(ex + w * 0.06, eye_y - 2.0, w * 0.26, 9.0), tint.darkened(0.32))
-	draw_rect(Rect2(ex - w * 0.26, eye_y + 1.0, 5.0, 4.0), Color(1.0, 0.95, 0.35))
-	draw_rect(Rect2(ex + w * 0.10, eye_y + 1.0, 5.0, 4.0), Color(1.0, 0.95, 0.35))
+	# Sprint 33 가독성: 도깨비 보랏빛 눈 (축소 화면에서도 즉시 구분) — 발광 링 + 보랏빛 눈동자 + 흰 하이라이트
+	var deye := _read_char_col(Color(0.90, 0.60, 1.0))
+	draw_circle(Vector2(ex - w * 0.26 + 2.5, eye_y + 3.0), maxf(5.5, w * 0.24), Color(0.72, 0.40, 1.0, 0.42))
+	draw_circle(Vector2(ex + w * 0.10 + 2.5, eye_y + 3.0), maxf(5.5, w * 0.24), Color(0.72, 0.40, 1.0, 0.42))
+	draw_rect(Rect2(ex - w * 0.26, eye_y + 1.0, 5.0, 4.0), deye)
+	draw_rect(Rect2(ex + w * 0.10, eye_y + 1.0, 5.0, 4.0), deye)
+	draw_rect(Rect2(ex - w * 0.26 + 1.5, eye_y + 1.8, 2.0, 2.0), Color(1.0, 0.95, 1.0))
+	draw_rect(Rect2(ex + w * 0.10 + 1.5, eye_y + 1.8, 2.0, 2.0), Color(1.0, 0.95, 1.0))
 	# 입 / 송곳니
 	if variant == "swift":
 		draw_rect(Rect2(ex - 4.0, eye_y + 10.0, 8.0, 3.0), Color(0.96, 0.90, 0.80))
@@ -15854,14 +16342,16 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 	if bribed:
 		draw_circle(Vector2(ex, gy - h - horn_w * 2.0 - 18.0), 7.0, Color(1.0, 0.86, 0.30))
 		draw_rect(Rect2(ex - 2.0, gy - h - horn_w * 2.0 - 20.0, 4.0, 4.0), Color(0.42, 0.30, 0.10))
-		_draw_nameplate(ex, gy - h - horn_w * 2.0 - 30.0, "뇌물", Color(1.0, 0.90, 0.52))
+		_draw_scaled_nameplate(ex, gy, gy - h - horn_w * 2.0 - 30.0, "뇌물", Color(1.0, 0.90, 0.52))
+		_char_tf_end()
 		return
 	if variant == "brute" or float(e.get("hp", 1.0)) < float(e.get("max_hp", 1.0)) - 0.01:
 		var hr := clampf(float(e["hp"]) / maxf(1.0, float(e["max_hp"])), 0.0, 1.0)
 		if variant != "brute":
 			draw_rect(Rect2(ex - w * 0.5, gy - h - horn_w * 2.0 - 6.0, w, 3.0), Color(0.14, 0.05, 0.06))
 			draw_rect(Rect2(ex - w * 0.5, gy - h - horn_w * 2.0 - 6.0, w * hr, 3.0), Color(0.94, 0.34, 0.30))
-	_draw_nameplate(ex, gy - h - horn_w * 2.0 - 10.0, label, Color(0.86, 0.72, 1.0) if variant == "swift" else Color(1.0, 0.58, 0.58))
+	_draw_scaled_nameplate(ex, gy, gy - h - horn_w * 2.0 - 10.0, label, Color(0.86, 0.72, 1.0) if variant == "swift" else Color(1.0, 0.58, 0.58))
+	_char_tf_end()
 
 
 func _draw_mount_sprite(mount_id: String, kx: float, gy: float, facing: float, moving: bool, cycle: float) -> void:
@@ -16192,13 +16682,16 @@ func _draw_crown_prince_and_mount() -> void:
 	var bob := (absf(gallop) * 2.2) if moving else sin(anim_time * 2.2) * 0.8
 	var saddle_y := gy - 30.0
 	var hy := gy - bob * 0.35
-	# 접지 그림자
-	draw_rect(Rect2(kx - 34.0, gy - 4.0, 68.0, 4.0), Color(0.05, 0.04, 0.04, 0.32))
+	# Sprint 33 가독성: 접지 그림자 + 표시 배율 115% (세자·탈것 함께)
+	_draw_char_shadow(kx, 34.0 * READ_PRINCE_SCALE, gy, 4.0)
+	_char_tf_begin(kx, gy, READ_PRINCE_SCALE)
 
 	_draw_mount_sprite(current_mount, kx, gy, facing, moving, ride_cycle)
 
 	# ---------------- Crown Prince (세자) riding pose ----------------
 	var body_y := gy - 30.0 - bob
+	# 세자 몸통+머리 외곽선 (탈것 위에 얹힌 세자 실루엣을 또렷하게)
+	_draw_char_outline_span(kx, body_y - 47.5, 13.5, body_y + 8.0)
 	var flutter := sin(anim_time * (10.0 if moving else 2.4)) * (4.0 if moving else 1.5)
 	var cape_x0 := kx - facing * 8.0
 	# 망토 3겹 (겉·안·주름)
@@ -16213,34 +16706,35 @@ func _draw_crown_prince_and_mount() -> void:
 		Vector2(cape_x0 - facing * (10.0 + flutter * 0.3), body_y - 9.0 + flutter * 0.6),
 		Vector2(cape_x0 - facing * 7.0, body_y + 4.0),
 		Vector2(cape_x0, body_y - 2.0),
-	]), Color(0.12, 0.18, 0.38))
-	draw_line(Vector2(cape_x0 - facing * 4.0, body_y - 22.0), Vector2(cape_x0 - facing * (11.0 + flutter * 0.4), body_y + 8.0), Color(0.20, 0.28, 0.54), 1.5)
+	]), Color(0.10, 0.18, 0.46))
+	draw_line(Vector2(cape_x0 - facing * 4.0, body_y - 22.0), Vector2(cape_x0 - facing * (11.0 + flutter * 0.4), body_y + 8.0), Color(0.24, 0.36, 0.70), 1.5)
 	# 먼 쪽 다리
 	draw_rect(Rect2(kx + facing * 6.0 - 3.0, body_y + 2.0, 6.0, 16.0), Color(0.09, 0.12, 0.24))
 	draw_rect(Rect2(kx + facing * 6.0 - 4.0, body_y + 16.0, 8.0, 5.0), Color(0.07, 0.07, 0.09))
 	# 도포 몸통 (쪽빛) + 명암·주름
-	draw_rect(Rect2(kx - 11.0, body_y - 27.0, 22.0, 29.0), Color(0.16, 0.28, 0.56))
-	draw_rect(Rect2(kx - 11.0, body_y - 27.0, 5.0, 29.0), Color(0.10, 0.18, 0.40))
-	draw_rect(Rect2(kx + 4.0, body_y - 25.0, 6.0, 21.0), Color(0.24, 0.38, 0.66))
-	draw_line(Vector2(kx - facing * 2.0, body_y - 24.0), Vector2(kx - facing * 2.0, body_y + 1.0), Color(0.12, 0.20, 0.44), 1.5)
-	draw_line(Vector2(kx + facing * 5.0, body_y - 20.0), Vector2(kx + facing * 7.0, body_y + 1.0), Color(0.30, 0.44, 0.72), 1.0)
-	# 흰 동정깃 (V)
-	draw_rect(Rect2(kx + facing * 3.0 - 2.0, body_y - 27.0, 5.0, 4.0), Color(0.94, 0.92, 0.84))
-	draw_rect(Rect2(kx + facing * 1.0 - 2.0, body_y - 24.0, 3.0, 5.0), Color(0.94, 0.92, 0.84))
+	# Sprint 33 가독성: 세자 = 선명한 청 도포(명도 차 확대) + 흰 동정깃 + 금관
+	draw_rect(Rect2(kx - 11.0, body_y - 27.0, 22.0, 29.0), _read_char_col(Color(0.14, 0.30, 0.66)))
+	draw_rect(Rect2(kx - 11.0, body_y - 27.0, 5.0, 29.0), _read_char_col(Color(0.08, 0.16, 0.44)))
+	draw_rect(Rect2(kx + 4.0, body_y - 25.0, 6.0, 21.0), _read_char_col(Color(0.28, 0.48, 0.84)))
+	draw_line(Vector2(kx - facing * 2.0, body_y - 24.0), Vector2(kx - facing * 2.0, body_y + 1.0), Color(0.06, 0.12, 0.36, 0.8), 1.5)
+	draw_line(Vector2(kx + facing * 5.0, body_y - 20.0), Vector2(kx + facing * 7.0, body_y + 1.0), _read_char_col(Color(0.36, 0.56, 0.92)), 1.2)
+	# 흰 동정깃 (V) — 크게
+	draw_rect(Rect2(kx + facing * 3.0 - 3.0, body_y - 28.0, 6.0, 5.0), _read_char_col(Color(0.98, 0.97, 0.92)))
+	draw_rect(Rect2(kx + facing * 1.0 - 2.0, body_y - 24.0, 4.0, 6.0), _read_char_col(Color(0.98, 0.97, 0.92)))
 	# 세자 보 (금테 + 쪽빛 둥근 흉배)
 	draw_circle(Vector2(kx + facing * 2.0, body_y - 15.0), 4.5, Color(0.95, 0.80, 0.36))
 	draw_circle(Vector2(kx + facing * 2.0, body_y - 15.0), 2.6, Color(0.20, 0.40, 0.70))
 	draw_circle(Vector2(kx + facing * 2.0, body_y - 15.0), 1.0, Color(0.98, 0.92, 0.60))
 	# 옥대 (옥 + 금고리)
-	draw_rect(Rect2(kx - 11.0, body_y - 3.0, 22.0, 3.0), Color(0.70, 0.86, 0.78))
+	draw_rect(Rect2(kx - 11.0, body_y - 3.0, 22.0, 3.0), _read_char_col(Color(0.76, 0.92, 0.84)))
 	draw_rect(Rect2(kx + facing * 4.0 - 2.0, body_y - 4.0, 4.0, 5.0), Color(0.95, 0.80, 0.36))
 	draw_rect(Rect2(kx - facing * 7.0, body_y - 4.0, 3.0, 4.0), Color(0.56, 0.78, 0.68))
 	# 가까운 쪽 다리 + 부츠
-	draw_rect(Rect2(kx - facing * 2.0 - 4.0, body_y + 2.0, 8.0, 14.0), Color(0.13, 0.22, 0.46))
+	draw_rect(Rect2(kx - facing * 2.0 - 4.0, body_y + 2.0, 8.0, 14.0), _read_char_col(Color(0.10, 0.22, 0.58)))
 	draw_rect(Rect2(kx - facing * 2.0 - 5.0, body_y + 14.0, 10.0, 5.0), Color(0.07, 0.07, 0.09))
 	draw_rect(Rect2(kx - facing * 2.0 - 5.0, body_y + 14.0, 10.0, 2.0), Color(0.28, 0.28, 0.32))
 	# 고삐 잡은 팔
-	draw_rect(Rect2(kx + facing * 8.0 - 3.0, body_y - 23.0, 10.0, 5.0), Color(0.18, 0.30, 0.58))
+	draw_rect(Rect2(kx + facing * 8.0 - 3.0, body_y - 23.0, 10.0, 5.0), _read_char_col(Color(0.16, 0.34, 0.72)))
 	draw_rect(Rect2(kx + facing * 16.0 - 2.0, body_y - 22.0, 4.0, 4.0), Color(0.95, 0.82, 0.68))
 	draw_line(Vector2(kx + facing * 18.0, body_y - 20.0), Vector2(kx + facing * 28.0, hy - 44.0), Color(0.16, 0.12, 0.08), 1.5)
 	# Sprint 24: 손에 든 횃불 (밤이면 불꽃·빛, 낮에는 꺼진 자루)
@@ -16250,9 +16744,9 @@ func _draw_crown_prince_and_mount() -> void:
 	draw_rect(Rect2(kx - 6.0, body_y - 38.0, 4.0, 11.0), Color(0.80, 0.66, 0.54))
 	draw_rect(Rect2(kx + facing * 4.0 - 3.0, body_y - 34.0, 3.0, 3.0), Color(0.10, 0.08, 0.08))
 	draw_rect(Rect2(kx + facing * 5.0 - 4.0, body_y - 34.0, 5.0, 1.0), Color(0.16, 0.12, 0.10))
-	# 익선관: 검은 관 + 양쪽 날개 + 금관 + 비녀
-	draw_rect(Rect2(kx - 7.0, body_y - 45.0, 15.0, 8.0), Color(0.10, 0.12, 0.22))
-	draw_rect(Rect2(kx - 7.0, body_y - 45.0, 15.0, 2.0), Color(0.22, 0.26, 0.40))
+	# 익선관: 검은 관 + 양쪽 날개 + 금관(넓은 금띠·금 날개 끝·옥 장식) + 비녀
+	draw_rect(Rect2(kx - 7.0, body_y - 45.0, 15.0, 8.0), Color(0.08, 0.10, 0.20))
+	draw_rect(Rect2(kx - 7.0, body_y - 45.0, 15.0, 2.6), _read_char_col(Color(0.62, 0.66, 0.74)))
 	draw_colored_polygon(PackedVector2Array([
 		Vector2(kx - facing * 6.0, body_y - 41.0),
 		Vector2(kx - facing * 14.0, body_y - 52.0),
@@ -16263,8 +16757,13 @@ func _draw_crown_prince_and_mount() -> void:
 		Vector2(kx - facing * 9.0, body_y - 55.0),
 		Vector2(kx + facing * 1.0, body_y - 44.0),
 	]), Color(0.16, 0.18, 0.30))
-	draw_rect(Rect2(kx - 5.0, body_y - 43.0, 11.0, 2.0), Color(0.95, 0.80, 0.36))
-	draw_rect(Rect2(kx - 8.0, body_y - 43.0, 2.0, 2.0), Color(0.98, 0.90, 0.56))
+	draw_rect(Rect2(kx - 7.0, body_y - 43.4, 15.0, 3.2), _read_char_col(Color(1.0, 0.86, 0.34)))
+	draw_rect(Rect2(kx - 7.0, body_y - 43.4, 15.0, 1.2), _read_char_col(Color(1.0, 0.96, 0.66)))
+	draw_rect(Rect2(kx - 9.0, body_y - 43.4, 3.0, 2.6), _read_char_col(Color(1.0, 0.90, 0.46)))
+	draw_rect(Rect2(kx + 6.0, body_y - 43.4, 3.0, 2.6), _read_char_col(Color(1.0, 0.90, 0.46)))
+	draw_rect(Rect2(kx - 1.6, body_y - 42.8, 3.2, 2.0), _read_char_col(Color(0.36, 0.76, 0.60)))
+	_draw_char_rim(kx, body_y - 45.3, 7.2)
+	_draw_char_shoulder_rim(kx, body_y - 27.0, 11.0, 5.0)
 	# 보호 부적 오라
 	if has_protection_talisman:
 		draw_circle(Vector2(kx, body_y - 16.0), 42.0, Color(0.45, 0.95, 0.80, 0.14 + 0.03 * sin(anim_time * 4.0)))
@@ -16275,7 +16774,7 @@ func _draw_crown_prince_and_mount() -> void:
 		draw_rect(Rect2(kx - facing * 14.0 - 2.0, body_y - 17.0, 4.0, 4.0), Color(0.86, 0.30, 0.24))
 	else:
 		draw_circle(Vector2(kx, body_y - 16.0), 30.0, Color(0.20, 0.10, 0.10, 0.18))
-	_draw_nameplate(kx, body_y - 56.0, "주머니 가득" if is_pouch_full() else "세자", Color(1.0, 0.46, 0.42) if is_pouch_full() else Color(0.78, 0.90, 1.0))
+	_draw_scaled_nameplate(kx, gy, body_y - 56.0, "주머니 가득" if is_pouch_full() else "세자", Color(1.0, 0.46, 0.42) if is_pouch_full() else Color(0.78, 0.90, 1.0))
 	# 탈것 기력 바 (회복 지점에서 반짝)
 	var st_ratio := clampf(mount_stamina / maxf(1.0, mount_max_stamina), 0.0, 1.0)
 	draw_rect(Rect2(kx - 22.0, body_y - 70.0, 44.0, 5.0), Color(0.08, 0.08, 0.10, 0.78))
@@ -16304,12 +16803,13 @@ func _draw_crown_prince_and_mount() -> void:
 	# Sprint 18: 지침(헥헥) — 땀방울 + '헉… 헉…' 말풍선
 	if stamina_tired:
 		var pant := sin(anim_time * 9.0) * 2.0
-		_draw_nameplate(kx, body_y - 100.0, "헉… 헉…", Color(1.0, 0.62, 0.42))
+		_draw_scaled_nameplate(kx, gy, body_y - 100.0, "헉… 헉…", Color(1.0, 0.62, 0.42))
 		for di in range(3):
 			var dlx := kx + facing * (18.0 + float(di) * 7.0) + sin(anim_time * 7.0 + float(di)) * 3.0
 			var dly := body_y - 40.0 - float(di) * 7.0 - fmod(anim_time * 30.0 + float(di) * 9.0, 14.0) + pant
 			draw_circle(Vector2(dlx, dly), 2.4, Color(0.62, 0.86, 1.0, 0.85))
 	# Sprint 18: 터치 드래그 임계 표시 — 누른 지점 기준 70px(걷기) / 190px(달리기) 눈금과 현재 끌기 위치
+	_char_tf_end()
 	if pointer_held:
 		var vw18 := get_viewport_rect().size.x if get_viewport() != null else 1280.0
 		var cam_wx: float = cam.position.x if cam != null else king_x
@@ -16326,6 +16826,7 @@ func _draw_crown_prince_and_mount() -> void:
 		draw_circle(Vector2(origin_wx, gy_line), 5.0, Color(1.0, 1.0, 1.0, 0.55))
 		draw_line(Vector2(origin_wx, gy_line), Vector2(cur_wx, gy_line), Color(1.0, 0.92, 0.5, 0.85), 3.0)
 		_draw_nameplate(cur_wx, gy_line - 18.0, ["걷기", "달리기", "전력질주"][clampi(int(speed_tier), 0, 2)], Color(1.0, 0.94, 0.66))
+	_char_tf_end()
 
 
 func _draw_hidden_shrine() -> void:
@@ -16334,6 +16835,10 @@ func _draw_hidden_shrine() -> void:
 	var sx := float(hidden_shrine["x"])
 	var gy := ground_y
 	var opened := bool(hidden_shrine.get("opened", false))
+	# Sprint 33: 접지 그림자 + 외곽선 + 근접 펄스
+	_draw_char_shadow(sx, 30.0, gy, 3.2)
+	_draw_char_outline_box(sx, gy - 60.0, 28.0, gy)
+	_draw_interact_pulse(sx, gy - 2.0, 24.0, Color(1.0, 0.92, 0.70))
 	# small stone altar + roofed shrine
 	draw_rect(Rect2(sx - 26.0, gy - 10.0, 52.0, 10.0), Color(0.46, 0.44, 0.42))
 	draw_rect(Rect2(sx - 18.0, gy - 40.0, 36.0, 30.0), Color(0.52, 0.44, 0.36) if not opened else Color(0.60, 0.54, 0.42))
@@ -16362,6 +16867,9 @@ func _draw_dice_board() -> void:
 		return
 	var dx := float(dice_board["x"])
 	var gy := ground_y
+	_draw_char_shadow(dx, 30.0, gy, 3.0)
+	_draw_char_outline_box(dx, gy - 78.0, 28.0, gy)
+	_draw_interact_pulse(dx, gy - 2.0, 24.0, Color(1.0, 0.86, 0.62))
 	draw_rect(Rect2(dx - 30.0, gy - 22.0, 60.0, 8.0), Color(0.44, 0.32, 0.20))
 	draw_rect(Rect2(dx - 26.0, gy - 30.0, 6.0, 8.0), Color(0.36, 0.26, 0.16))
 	draw_rect(Rect2(dx + 20.0, gy - 30.0, 6.0, 8.0), Color(0.36, 0.26, 0.16))
@@ -17269,7 +17777,7 @@ func _bg_v2_grade(layer: String, season_idx: int = -1, winter_flag: bool = false
 				"pine": m = Color(1.35, 1.48, 1.42)
 				"frame": m = Color(1.50, 1.58, 1.52)
 				"ground": m = Color(1.02, 1.04, 0.98)
-				"water": m = Color(1.55, 1.70, 1.78)
+				"water": m = Color(1.30, 1.86, 1.60); ov = Color(0.14, 0.44, 0.46, 0.10)
 				"reflect": alpha = 0.25
 				"reeds": m = Color(1.45, 1.55, 1.48)
 		Phase.DUSK_WARNING:
@@ -17413,6 +17921,19 @@ func _draw_bg_v2_mountains(cam_x: float, view_l: float, view_r: float) -> void:
 func _draw_bg_v2_pine_mid(cam_x: float, view_l: float, view_r: float) -> void:
 	var g := _bg_v2_grade("pine")
 	_bg_v2_tile("pine_mid", float(BG_V2_LAYOUT["pine_mid_top"]), float(BG_V2_PARALLAX["pine_mid"]), cam_x, view_l, view_r, g["mod"])
+	# Sprint 33 (가독성 패스): 중경 소나무숲 앞 옅은 안개 띠 — 플레이 레이어 뒤를 비워 캐릭터가 떠 보이게
+	var fog := _read_pine_fog_col()
+	var y0 := READ_PINE_FOG_TOP
+	var y1 := READ_PINE_FOG_BOTTOM
+	var bands := 3
+	for bi in range(bands):
+		var t0 := float(bi) / float(bands)
+		var t1 := float(bi + 1) / float(bands)
+		var a0 := fog.a * (0.30 + 0.70 * t0 * t0)
+		var a1 := fog.a * (0.30 + 0.70 * t1 * t1)
+		var ym := y0 + (y1 - y0) * (t0 + t1) * 0.5
+		var bh := (y1 - y0) / float(bands) + 1.0
+		draw_rect(Rect2(view_l, ym - bh * 0.5, view_r - view_l, bh), Color(fog.r, fog.g, fog.b, (a0 + a1) * 0.5))
 
 
 func _draw_bg_v2_pine_frame(cam_x: float, view_l: float) -> void:
@@ -17447,6 +17968,9 @@ func _draw_bg_v2_water(cam_x: float, view_l: float, view_r: float) -> void:
 		return
 	var gw := _bg_v2_grade("water")
 	_bg_v2_tile("water", wy, float(BG_V2_PARALLAX["water"]), cam_x, view_l, view_r, gw["mod"])
+	var wov: Color = gw["ov"]
+	if wov.a > 0.001:
+		draw_rect(Rect2(view_l, wy, view_r - view_l, 232.0), wov)
 	# 정적 반사 텍스처 + 값싼 물결 왜곡: 가로 띠 4개를 사인 오프셋만큼 밀어 그린다 (매 프레임 재렌더 없음)
 	var gr := _bg_v2_grade("reflect")
 	if bg_v2_tex.has("reflect"):
@@ -17464,6 +17988,9 @@ func _draw_bg_v2_water(cam_x: float, view_l: float, view_r: float) -> void:
 				draw_texture_rect_region(rtex, Rect2(x, wy + sy, rs.x, sh), Rect2(0.0, sy, rs.x, sh), rcol)
 				bg_v2_frame_draws += 1
 				x += rs.x
+	# Sprint 33 (가독성 패스 · seq 205②): 밤 물의 달빛·등불 수직 반사 줄기 — 잔물결 따라 끊어지는 세로 기둥
+	if phase == Phase.NIGHT:
+		_draw_bg_v2_water_night_streaks(cam_x, view_l, view_r, wy)
 	# 물가 어두운 턱 + 포말
 	draw_rect(Rect2(view_l, wy - 3.5, view_r - view_l, 3.5), Color(0.05, 0.06, 0.10, 0.55))
 	var foam := 0.65 + 0.25 * sin(water_time * 2.2)
@@ -17479,6 +18006,61 @@ func _draw_bg_v2_water(cam_x: float, view_l: float, view_r: float) -> void:
 		var gy := wy + 6.0 + float((i * 47) % 76)
 		var tw := 0.5 + 0.5 * sin(water_time * 2.1 + float(i) * 1.7)
 		draw_rect(Rect2(gx, gy, 8.0 + float(i % 3) * 5.0, 1.6), Color(spark_col.r, spark_col.g, spark_col.b, spark_a * tw))
+
+
+func get_water_night_streak_sources(cam_x: float, view_l: float, view_r: float) -> Array:
+	# 밤 물 반사 줄기 광원: 달(cam_x+230) + 화면 안 횃불(따뜻한 등불) — 테스트·계측용으로 분리
+	var out: Array = []
+	var wx := cam_x + float(BG_V2_CELESTIAL["moon"].x)
+	if wx >= view_l - 80.0 and wx <= view_r + 80.0:
+		out.append({"kind": "moon", "x": wx, "width": 58.0, "color": READ_WATER_STREAK_MOON})
+	if phase == Phase.NIGHT:
+		var tl := get_torches()
+		var lamp_n := 0
+		for i in range(tl.size()):
+			var tr: Dictionary = tl[i]
+			var kind := str(tr.get("kind", "warm"))
+			if kind != "warm" and kind != "camp":
+				continue
+			var tx := float(tr["x"])
+			if tx < view_l - 40.0 or tx > view_r + 40.0:
+				continue
+			if absf(tx - wx) < 70.0:
+				continue
+			out.append({"kind": "lamp", "x": tx, "width": 26.0, "color": READ_WATER_STREAK_LAMP, "idx": i})
+			lamp_n += 1
+			if lamp_n >= 4:
+				break
+	return out
+
+
+func _draw_bg_v2_water_night_streaks(cam_x: float, view_l: float, view_r: float, wy: float) -> void:
+	var srcs := get_water_night_streak_sources(cam_x, view_l, view_r)
+	for si in range(srcs.size()):
+		var srec: Dictionary = srcs[si]
+		var sx := float(srec["x"])
+		var base_w := float(srec["width"])
+		var scol: Color = srec["color"]
+		var is_lamp := str(srec["kind"]) == "lamp"
+		var segs := 7 if not is_lamp else 6
+		var reach := READ_WATER_STREAK_REACH if not is_lamp else READ_WATER_STREAK_REACH * 0.72
+		var flick := 1.0
+		if is_lamp:
+			flick = 0.72 + 0.28 * get_torch_flicker(int(srec.get("idx", 0)))
+		for k in range(segs):
+			var frac := float(k) / float(segs)
+			var yy := wy + 5.0 + frac * reach
+			var wob := sin(water_time * 2.2 + float(k) * 0.95 + sx * 0.011) * (2.5 + frac * 7.0)
+			var ww := base_w * (1.0 - frac * 0.30) * (0.72 + 0.28 * sin(water_time * 1.9 + float(k) * 1.3 + sx * 0.02))
+			var a := scol.a * flick * (0.95 - frac * 0.62) * (0.55 + 0.45 * absf(sin(water_time * 2.4 + float(k) * 1.6 + sx * 0.03)))
+			if k == 0:
+				a = scol.a * flick
+			_read_stats_inc("streak")
+			draw_rect(Rect2(sx - ww * 0.5 + wob, yy, ww, 2.6), Color(scol.r, scol.g, scol.b, clampf(a, 0.0, 0.85)))
+		# 중심 하이라이트 1줄 (달빛은 가늘고 밝게)
+		if not is_lamp:
+			_read_stats_inc("streak")
+			draw_rect(Rect2(sx - base_w * 0.12 + sin(water_time * 2.0) * 3.0, wy + 8.0, base_w * 0.24, 30.0), Color(0.94, 0.96, 1.0, 0.16))
 
 
 func _draw_bg_v2_reeds(cam_x: float, view_l: float, view_r: float) -> void:
@@ -18317,7 +18899,10 @@ func _draw_stamina_spots() -> void:
 			if str(sp["label"]) == "약수터":
 				draw_circle(Vector2(gx, gy - 4.0), 6.0, Color(0.30, 0.70, 0.86, 0.55))
 		var pulse := 0.5 + 0.5 * sin(anim_time * 3.0 + float(i))
-		draw_circle(Vector2(sx, gy - 18.0), 26.0 + pulse * 6.0, Color(0.46, 0.96, 0.72, 0.10 + 0.05 * pulse))
+		if near:
+			_draw_interact_pulse(sx, gy - 2.0, 26.0, Color(0.72, 1.0, 0.82))
+		else:
+			draw_circle(Vector2(sx, gy - 18.0), 8.0 + pulse * 3.0, Color(0.46, 0.96, 0.72, 0.08 + 0.04 * pulse))
 		for k in range(4):
 			var t := fmod(anim_time * 0.9 + float(k) * 0.25 + float(i) * 0.2, 1.0)
 			draw_rect(Rect2(sx - 16.0 + float(k) * 9.0, gy - 14.0 - t * 34.0, 2.0, 2.0), Color(0.72, 1.0, 0.80, (1.0 - t) * 0.85))
