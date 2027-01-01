@@ -511,6 +511,46 @@ var mount_stamina_bonus := 0
 var haetae_discovered := false
 var cheongryong_discovered := false
 var _mount_sites_runtime: Array[Dictionary] = []
+# ---------------- Sprint 33 (디자인 v2 1단계): 미리 구운 배경 텍스처 레이어 ----------------
+const BG_V2_DIR := "res://assets/bg/"
+const BG_V2_FILES := {
+	"sky": "bg_sky.png",
+	"sky_day": "bg_sky_day.png",
+	"moon": "bg_moon.png",
+	"sun": "bg_sun.png",
+	"mtn_far": "bg_mtn_far.png",
+	"mtn_near": "bg_mtn_near.png",
+	"pine_mid": "bg_pine_mid.png",
+	"pine_frame_l": "bg_pine_frame_l.png",
+	"pine_frame_r": "bg_pine_frame_r.png",
+	"ground": "bg_ground.png",
+	"water": "bg_water.png",
+	"reflect": "bg_reflect.png",
+	"reeds_l": "bg_reeds_l.png",
+	"reeds_r": "bg_reeds_r.png",
+	"reeds_fringe": "bg_reeds_fringe.png",
+}
+# 패럴랙스 속도 (작을수록 먼 층) — 하늘 0.03 < 먼 산 0.10 < 앞 산 0.22 < 소나무숲 0.45 < 지면·물 1.0 < 전경 갈대 풀띠 1.15
+const BG_V2_PARALLAX := {
+	"sky": 0.03, "mtn_far": 0.10, "mtn_near": 0.22, "pine_mid": 0.45,
+	"ground": 1.0, "water": 1.0, "reflect": 1.0, "reeds_fringe": 1.15,
+}
+# 레이어 세로 배치 (월드 y, 텍스처 픽셀 = 논리 픽셀 1:1)
+const BG_V2_LAYOUT := {
+	"sky_top": -160.0,
+	"mtn_far_top": 170.0, "mtn_far_bottom": 590.0,
+	"mtn_near_top": 230.0, "mtn_near_bottom": 560.0,
+	"pine_mid_top": 218.0, "pine_mid_bottom": 552.0,
+	"ground_top": 528.0, "ground_bottom": 660.0,
+	"water_top": 628.0, "water_bottom": 860.0,
+}
+const BG_V2_CELESTIAL := {"moon": Vector2(230.0, 110.0), "sun": Vector2(210.0, 118.0)}
+const BG_V2_FRAME_OFFSET := Vector2(8.0, 12.0)
+const BG_V2_REEDS_INSET := 12.0
+var bg_v2_tex: Dictionary = {}
+var bg_v2_loaded := false
+var bg_v2_frame_draws := 0   # 이번 프레임에 v2 배경이 그린 텍스처 사각형 수(성능 가드·테스트용)
+
 var water_y := 628.0
 var water_time := 0.0
 var water_ripples: Array[Dictionary] = []
@@ -739,6 +779,7 @@ var _play_nameplate_count := 0
 
 
 func _ready() -> void:
+	_load_bg_v2_textures()
 	balance = BalanceScript.load_from_file()
 	_apply_balance()
 	_init_dev_mode_from_url()
@@ -13431,11 +13472,13 @@ func _draw_jade_pips(x: float, y: float, paid: int, total: int) -> void:
 
 func _draw() -> void:
 	_play_nameplate_count = 0
+	bg_v2_frame_draws = 0
 	var cam_x: float = cam.position.x if cam != null else king_x
 	# Sprint 31 (37번): 화면 비율과 무관하게 좌우 빈틈이 없도록 실제 뷰포트 논리 폭 기준으로 덮는다 (헤드리스 = 기존 1560 기준선)
 	var _half_w := get_visible_world_half_width(60.0)
 	var view_l := cam_x - _half_w
 	var view_w := _half_w * 2.0
+	var view_r := view_l + view_w
 	var _yspan := get_visible_world_y_span(120.0)
 	# Sprint 30: 화면 밖 개체 그리기 컬링용 경계 (여유 150px)
 	_view_l_f = view_l - 150.0
@@ -13568,153 +13611,172 @@ func _draw() -> void:
 	if rain_intensity > 0.01:
 		sky_top = sky_top.darkened(0.16 * rain_intensity)
 		sky_bot = sky_bot.darkened(0.10 * rain_intensity)
-	var bands := 8
-	var band_top := minf(-260.0, _yspan.x)
-	var band_h := (ground_y - band_top) / float(bands)
-	for b in range(bands):
-		var t := float(b) / float(bands - 1)
-		draw_rect(Rect2(view_l, band_top + b * band_h, view_w, band_h + 2.0), sky_top.lerp(sky_bot, t))
+	if not _bg_v2_on():
+		var bands := 8
+		var band_top := minf(-260.0, _yspan.x)
+		var band_h := (ground_y - band_top) / float(bands)
+		for b in range(bands):
+			var t := float(b) / float(bands - 1)
+			draw_rect(Rect2(view_l, band_top + b * band_h, view_w, band_h + 2.0), sky_top.lerp(sky_bot, t))
 
-	if phase == Phase.NIGHT:
-		for i in range(34):
-			var sx := cam_x - 760.0 + fmod(float((i * 211) % 1520), 1520.0)
-			var sy := 26.0 + float((i * 97) % 240)
-			var tw := 0.5 + 0.5 * sin(anim_time * 1.7 + float(i))
-			draw_rect(Rect2(sx, sy, 2, 2), Color(0.90, 0.92, 1.0, 0.30 + 0.40 * tw))
-		if blood_moon_night:
-			# 붉은 달 밤: 핏빛 융기 있는 하늘과 구름
-			draw_rect(Rect2(view_l, -260.0, view_w, ground_y + 260.0), Color(0.50, 0.06, 0.08, 0.16))
-			for i in range(5):
-				var clr_x := cam_x - 900.0 + fmod(float(i * 470) + anim_time * (5.0 + float(i)), 1900.0)
-				draw_rect(Rect2(clr_x, 60.0 + float((i * 41) % 90), 210.0, 12.0), Color(0.34, 0.08, 0.12, 0.38))
+		if phase == Phase.NIGHT:
+			for i in range(34):
+				var sx := cam_x - 760.0 + fmod(float((i * 211) % 1520), 1520.0)
+				var sy := 26.0 + float((i * 97) % 240)
+				var tw := 0.5 + 0.5 * sin(anim_time * 1.7 + float(i))
+				draw_rect(Rect2(sx, sy, 2, 2), Color(0.90, 0.92, 1.0, 0.30 + 0.40 * tw))
+			if blood_moon_night:
+				# 붉은 달 밤: 핏빛 융기 있는 하늘과 구름
+				draw_rect(Rect2(view_l, -260.0, view_w, ground_y + 260.0), Color(0.50, 0.06, 0.08, 0.16))
+				for i in range(5):
+					var clr_x := cam_x - 900.0 + fmod(float(i * 470) + anim_time * (5.0 + float(i)), 1900.0)
+					draw_rect(Rect2(clr_x, 60.0 + float((i * 41) % 90), 210.0, 12.0), Color(0.34, 0.08, 0.12, 0.38))
+			else:
+				draw_circle(Vector2(cam_x - 220.0, 96.0), 300.0, Color(0.30, 0.36, 0.62, 0.05))
+
+		for i in range(4):
+			var cl_x := cam_x - 940.0 + fmod(float(i * 520) + anim_time * (3.0 + float(i)), 1900.0)
+			var cl_y := 84.0 + float((i * 53) % 70)
+			var cloud_col := Color(1.0, 1.0, 1.0, 0.18) if phase != Phase.NIGHT else Color(0.5, 0.56, 0.72, 0.14)
+			if winter:
+				cloud_col = Color(0.95, 0.96, 0.98, 0.30) if phase != Phase.NIGHT else cloud_col
+			draw_rect(Rect2(cl_x, cl_y, 150, 14), cloud_col)
+			draw_rect(Rect2(cl_x + 24, cl_y - 10, 92, 12), cloud_col)
+			draw_rect(Rect2(cl_x + 52, cl_y - 20, 54, 12), cloud_col)
+
+		var cel_x := cam_x + 230.0
+		if phase == Phase.NIGHT:
+			var moon_col := Color(0.96, 0.94, 0.78)
+			if is_blood_moon_night():
+				draw_circle(Vector2(cel_x, 118), 86, Color(0.96, 0.16, 0.10, 0.14))
+				draw_circle(Vector2(cel_x, 118), 56, Color(0.96, 0.20, 0.12, 0.20))
+				draw_circle(Vector2(cel_x, 118), 34, Color(0.94, 0.24, 0.16, 0.45))
+				moon_col = Color(0.98, 0.34, 0.24)
+			draw_circle(Vector2(cel_x, 118), 26, moon_col)
+			draw_circle(Vector2(cel_x + 10, 112), 22, sky_top.lerp(sky_bot, 0.35))
 		else:
-			draw_circle(Vector2(cam_x - 220.0, 96.0), 300.0, Color(0.30, 0.36, 0.62, 0.05))
-
-	for i in range(4):
-		var cl_x := cam_x - 940.0 + fmod(float(i * 520) + anim_time * (3.0 + float(i)), 1900.0)
-		var cl_y := 84.0 + float((i * 53) % 70)
-		var cloud_col := Color(1.0, 1.0, 1.0, 0.18) if phase != Phase.NIGHT else Color(0.5, 0.56, 0.72, 0.14)
-		if winter:
-			cloud_col = Color(0.95, 0.96, 0.98, 0.30) if phase != Phase.NIGHT else cloud_col
-		draw_rect(Rect2(cl_x, cl_y, 150, 14), cloud_col)
-		draw_rect(Rect2(cl_x + 24, cl_y - 10, 92, 12), cloud_col)
-		draw_rect(Rect2(cl_x + 52, cl_y - 20, 54, 12), cloud_col)
-
-	var cel_x := cam_x + 230.0
-	if phase == Phase.NIGHT:
-		var moon_col := Color(0.96, 0.94, 0.78)
-		if is_blood_moon_night():
-			draw_circle(Vector2(cel_x, 118), 86, Color(0.96, 0.16, 0.10, 0.14))
-			draw_circle(Vector2(cel_x, 118), 56, Color(0.96, 0.20, 0.12, 0.20))
-			draw_circle(Vector2(cel_x, 118), 34, Color(0.94, 0.24, 0.16, 0.45))
-			moon_col = Color(0.98, 0.34, 0.24)
-		draw_circle(Vector2(cel_x, 118), 26, moon_col)
-		draw_circle(Vector2(cel_x + 10, 112), 22, sky_top.lerp(sky_bot, 0.35))
-	else:
-		draw_circle(Vector2(cel_x, 130), 32, Color(1.0, 0.90, 0.52, 0.26))
-		draw_circle(Vector2(cel_x, 130), 20, Color(1.0, 0.94, 0.68))
-	if blood_moon_eve:
-		_draw_eve_crows(cam_x)
-	elif phase == Phase.NIGHT and is_blood_moon_night():
-		# 붉은 달 밤에는 어두운 까마귀 무리가 달을 돈다
-		_draw_eve_crows(cam_x, true)
+			draw_circle(Vector2(cel_x, 130), 32, Color(1.0, 0.90, 0.52, 0.26))
+			draw_circle(Vector2(cel_x, 130), 20, Color(1.0, 0.94, 0.68))
+		if blood_moon_eve:
+			_draw_eve_crows(cam_x)
+		elif phase == Phase.NIGHT and is_blood_moon_night():
+			# 붉은 달 밤에는 어두운 까마귀 무리가 달을 돈다
+			_draw_eve_crows(cam_x, true)
+	if _bg_v2_on():
+		_draw_bg_v2_sky(cam_x, view_l, view_r)
+		if blood_moon_eve:
+			_draw_eve_crows(cam_x)
+		elif phase == Phase.NIGHT and blood_moon_night:
+			_draw_eve_crows(cam_x, true)
 
 	# ---------------- 2. Parallax mountains, fog, silhouettes (Sprint 14: 5층 패럴랙스) ----------------
-	# 0층: 가장 먼 능선 (f=0.12)
-	var off_ultra := fmod(cam_x * 0.12, 460.0)
-	for i in range(-4, 5):
-		var sx0 := cam_x + float(i) * 460.0 - off_ultra
-		var idx0 := int(round((cam_x * 0.12 + float(i) * 460.0 - off_ultra) / 460.0))
-		var h0 := 180.0 + float(abs(idx0 * 53) % 70)
-		var ultra_col: Color = mtn_far.lerp(sky_bot, 0.52)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(sx0 - 340.0, ground_y - 90.0), Vector2(sx0 - 60.0, ground_y - h0 * 0.72),
-			Vector2(sx0 + 40.0, ground_y - h0), Vector2(sx0 + 340.0, ground_y - 90.0),
-		]), ultra_col)
-	# 1층: 먼 산 (f=0.25)
-	var f_far := 0.25
-	var off_far := fmod(cam_x * f_far, 300.0)
-	for i in range(-5, 6):
-		var sx := cam_x + float(i) * 300.0 - off_far
-		var idx := int(round((cam_x * f_far + float(i) * 300.0 - off_far) / 300.0))
-		var h := 148.0 + float(abs(idx * 37) % 62)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(sx - 215.0, ground_y),
-			Vector2(sx, ground_y - h),
-			Vector2(sx + 215.0, ground_y),
-		]), mtn_far)
-		if winter:
+	if not _bg_v2_on():
+		# 0층: 가장 먼 능선 (f=0.12)
+		var off_ultra := fmod(cam_x * 0.12, 460.0)
+		for i in range(-4, 5):
+			var sx0 := cam_x + float(i) * 460.0 - off_ultra
+			var idx0 := int(round((cam_x * 0.12 + float(i) * 460.0 - off_ultra) / 460.0))
+			var h0 := 180.0 + float(abs(idx0 * 53) % 70)
+			var ultra_col: Color = mtn_far.lerp(sky_bot, 0.52)
 			draw_colored_polygon(PackedVector2Array([
-				Vector2(sx - 62.0, ground_y - h * 0.70),
+				Vector2(sx0 - 340.0, ground_y - 90.0), Vector2(sx0 - 60.0, ground_y - h0 * 0.72),
+				Vector2(sx0 + 40.0, ground_y - h0), Vector2(sx0 + 340.0, ground_y - 90.0),
+			]), ultra_col)
+		# 1층: 먼 산 (f=0.25)
+		var f_far := 0.25
+		var off_far := fmod(cam_x * f_far, 300.0)
+		for i in range(-5, 6):
+			var sx := cam_x + float(i) * 300.0 - off_far
+			var idx := int(round((cam_x * f_far + float(i) * 300.0 - off_far) / 300.0))
+			var h := 148.0 + float(abs(idx * 37) % 62)
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(sx - 215.0, ground_y),
 				Vector2(sx, ground_y - h),
-				Vector2(sx + 62.0, ground_y - h * 0.70),
-				Vector2(sx + 24.0, ground_y - h * 0.76),
-				Vector2(sx - 10.0, ground_y - h * 0.71),
-			]), Color(0.94, 0.96, 0.98, 0.72))
+				Vector2(sx + 215.0, ground_y),
+			]), mtn_far)
+			if winter:
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(sx - 62.0, ground_y - h * 0.70),
+					Vector2(sx, ground_y - h),
+					Vector2(sx + 62.0, ground_y - h * 0.70),
+					Vector2(sx + 24.0, ground_y - h * 0.76),
+					Vector2(sx - 10.0, ground_y - h * 0.71),
+				]), Color(0.94, 0.96, 0.98, 0.72))
 
-	var f_mid := 0.45
-	var off_mid := fmod(cam_x * f_mid, 240.0)
-	for i in range(-5, 6):
-		var sx := cam_x + float(i) * 240.0 - off_mid
-		var idx := int(round((cam_x * f_mid + float(i) * 240.0 - off_mid) / 240.0))
-		var h := 86.0 + float(abs(idx * 29) % 46)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(sx - 165.0, ground_y),
-			Vector2(sx, ground_y - h),
-			Vector2(sx + 165.0, ground_y),
-		]), mtn_mid)
+		var f_mid := 0.45
+		var off_mid := fmod(cam_x * f_mid, 240.0)
+		for i in range(-5, 6):
+			var sx := cam_x + float(i) * 240.0 - off_mid
+			var idx := int(round((cam_x * f_mid + float(i) * 240.0 - off_mid) / 240.0))
+			var h := 86.0 + float(abs(idx * 29) % 46)
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(sx - 165.0, ground_y),
+				Vector2(sx, ground_y - h),
+				Vector2(sx + 165.0, ground_y),
+			]), mtn_mid)
 
-	# Fog ribbon between mid and near layers
-	draw_rect(Rect2(view_l, ground_y - 100.0, view_w, 48.0), fog_col)
-	draw_rect(Rect2(view_l, ground_y - 72.0, view_w, 28.0), Color(fog_col.r, fog_col.g, fog_col.b, fog_col.a * 0.7))
+		# Fog ribbon between mid and near layers
+		draw_rect(Rect2(view_l, ground_y - 100.0, view_w, 48.0), fog_col)
+		draw_rect(Rect2(view_l, ground_y - 72.0, view_w, 28.0), Color(fog_col.r, fog_col.g, fog_col.b, fog_col.a * 0.7))
 
-	var f_near := 0.68
-	var off_near := fmod(cam_x * f_near, 170.0)
-	for i in range(-6, 7):
-		var sx := cam_x + float(i) * 170.0 - off_near
-		var idx := int(round((cam_x * f_near + float(i) * 170.0 - off_near) / 170.0))
-		var hh := 38.0 + float(abs(idx * 13) % 30)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(sx - 130.0, ground_y),
-			Vector2(sx - 20.0, ground_y - hh),
-			Vector2(sx + 122.0, ground_y),
-		]), mtn_near)
-		var tree_col: Color = mtn_near.darkened(0.28)
-		if idx % 3 == 0:
-			# pine silhouette
-			var px := sx - 34.0
-			draw_rect(Rect2(px - 2.0, ground_y - 24.0, 4.0, 24.0), tree_col)
-			draw_colored_polygon(PackedVector2Array([Vector2(px - 14.0, ground_y - 20.0), Vector2(px, ground_y - 62.0), Vector2(px + 14.0, ground_y - 20.0)]), tree_col)
-			draw_colored_polygon(PackedVector2Array([Vector2(px - 10.0, ground_y - 40.0), Vector2(px, ground_y - 74.0), Vector2(px + 10.0, ground_y - 40.0)]), tree_col)
-		elif idx % 3 == 1:
-			# bamboo cluster silhouette
-			for b in range(3):
-				var bx := sx + 26.0 + float(b) * 8.0
-				var bh := 56.0 + float((b * 11 + abs(idx)) % 16)
-				draw_rect(Rect2(bx, ground_y - bh, 3.0, bh), tree_col)
-				draw_rect(Rect2(bx - 5.0, ground_y - bh + 12.0, 12.0, 3.0), tree_col)
-				draw_rect(Rect2(bx - 4.0, ground_y - bh + 24.0, 11.0, 3.0), tree_col)
+		var f_near := 0.68
+		var off_near := fmod(cam_x * f_near, 170.0)
+		for i in range(-6, 7):
+			var sx := cam_x + float(i) * 170.0 - off_near
+			var idx := int(round((cam_x * f_near + float(i) * 170.0 - off_near) / 170.0))
+			var hh := 38.0 + float(abs(idx * 13) % 30)
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(sx - 130.0, ground_y),
+				Vector2(sx - 20.0, ground_y - hh),
+				Vector2(sx + 122.0, ground_y),
+			]), mtn_near)
+			var tree_col: Color = mtn_near.darkened(0.28)
+			if idx % 3 == 0:
+				# pine silhouette
+				var px := sx - 34.0
+				draw_rect(Rect2(px - 2.0, ground_y - 24.0, 4.0, 24.0), tree_col)
+				draw_colored_polygon(PackedVector2Array([Vector2(px - 14.0, ground_y - 20.0), Vector2(px, ground_y - 62.0), Vector2(px + 14.0, ground_y - 20.0)]), tree_col)
+				draw_colored_polygon(PackedVector2Array([Vector2(px - 10.0, ground_y - 40.0), Vector2(px, ground_y - 74.0), Vector2(px + 10.0, ground_y - 40.0)]), tree_col)
+			elif idx % 3 == 1:
+				# bamboo cluster silhouette
+				for b in range(3):
+					var bx := sx + 26.0 + float(b) * 8.0
+					var bh := 56.0 + float((b * 11 + abs(idx)) % 16)
+					draw_rect(Rect2(bx, ground_y - bh, 3.0, bh), tree_col)
+					draw_rect(Rect2(bx - 5.0, ground_y - bh + 12.0, 12.0, 3.0), tree_col)
+					draw_rect(Rect2(bx - 4.0, ground_y - bh + 24.0, 11.0, 3.0), tree_col)
 
 	# Sprint 24: 11) 섬별 배경 차별화 (유배도 안개·바다 / 단풍 능선 / 갯벌 성곽 / 폐허 한양)
-	_draw_island_bg_layer(cam_x, view_l, view_w, sky_bot, mtn_far, mtn_mid, mtn_near)
+	if not _bg_v2_on():
+		_draw_island_bg_layer(cam_x, view_l, view_w, sky_bot, mtn_far, mtn_mid, mtn_near)
 	# Sprint 31 (39번): 원경 한옥 처마 실루엣 + 섬별 수평선 안개 띠(3겹) — 전 섬 일관된 다층 배경
-	_draw_s31_horizon_haze(cam_x, view_l, view_w, sky_bot, mtn_mid)
+	if not _bg_v2_on():
+		_draw_s31_horizon_haze(cam_x, view_l, view_w, sky_bot, mtn_mid)
+	if _bg_v2_on():
+		_draw_bg_v2_mountains(cam_x, view_l, view_r)
+		_draw_bg_v2_pine_mid(cam_x, view_l, view_r)
+		_draw_bg_v2_pine_frame(cam_x, view_l)
 
-	# Ground strata
-	draw_rect(Rect2(view_l, ground_y, view_w, 18.0), grass_col)
-	draw_rect(Rect2(view_l, ground_y + 18.0, view_w, 32.0), soil_col)
-	draw_rect(Rect2(view_l, ground_y + 50.0, view_w, maxf(330.0, _yspan.y - ground_y - 50.0)), deep_col)
-	if winter:
-		draw_rect(Rect2(view_l, ground_y, view_w, 6.0), Color(0.96, 0.98, 1.0, 0.85))
-	for i in range(-5, 6):
-		var tx := cam_x - fmod(cam_x, 260.0) + float(i) * 260.0 + 60.0
-		draw_rect(Rect2(tx, ground_y - 5.0, 3.0, 5.0), grass_col.darkened(0.22))
-		draw_rect(Rect2(tx + 7.0, ground_y - 4.0, 3.0, 4.0), grass_col.darkened(0.22))
+	if not _bg_v2_on():
+		# Ground strata
+		draw_rect(Rect2(view_l, ground_y, view_w, 18.0), grass_col)
+		draw_rect(Rect2(view_l, ground_y + 18.0, view_w, 32.0), soil_col)
+		draw_rect(Rect2(view_l, ground_y + 50.0, view_w, maxf(330.0, _yspan.y - ground_y - 50.0)), deep_col)
+		if winter:
+			draw_rect(Rect2(view_l, ground_y, view_w, 6.0), Color(0.96, 0.98, 1.0, 0.85))
+		for i in range(-5, 6):
+			var tx := cam_x - fmod(cam_x, 260.0) + float(i) * 260.0 + 60.0
+			draw_rect(Rect2(tx, ground_y - 5.0, 3.0, 5.0), grass_col.darkened(0.22))
+			draw_rect(Rect2(tx + 7.0, ground_y - 4.0, 3.0, 4.0), grass_col.darkened(0.22))
+	if _bg_v2_on():
+		_draw_bg_v2_ground(cam_x, view_l, view_r, season_idx, winter)
 
 	# 4층: 중경 나무·랜드마크 실루엣 (f=0.82) — 반복되지 않는 타일 변주
-	_draw_midground_layer(cam_x, mtn_near, season_idx, winter)
+	if not _bg_v2_on():
+		_draw_midground_layer(cam_x, mtn_near, season_idx, winter)
 	# 지면 질감·타일 변주 (풀·꽃·돌·흙·오솔길)
-	_draw_ground_details(view_l, view_w, cam_x, grass_col, soil_col, deep_col, season_idx, winter)
+	if not _bg_v2_on():
+		_draw_ground_details(view_l, view_w, cam_x, grass_col, soil_col, deep_col, season_idx, winter)
 	# Sprint 21: 영토 안/밖 바닥 배경 구분 (안 = 따뜻한 흙빛 + 디딤돌 · 밖 = 어두운 들판 · 경계 표지)
 	_draw_territory(view_l, view_w)
 	# 나뭇잎 사이 빛줄기 (god rays)
@@ -15029,6 +15091,11 @@ func _draw_drifting_fog(cam_x: float) -> void:
 
 
 func _draw_foreground_reeds(season_idx: int, winter: bool, cam_x: float) -> void:
+	if _bg_v2_on():
+		var cam_v2: float = cam.position.x if cam != null else king_x
+		var half_v2 := get_visible_world_half_width(60.0)
+		_draw_bg_v2_reeds(cam_v2, cam_v2 - half_v2, cam_v2 + half_v2)
+		return
 	# Sprint 30 (31번): 전경 갈대/풀 실루엣 — 잔잔한 바람에 흔들리며 화면 앞쪽 깊이감을 만든다 (화면 안만)
 	var view_l := cam_x - 780.0
 	var w := 1560.0
@@ -16608,6 +16675,11 @@ func _draw_night_atmosphere() -> void:
 
 
 func _draw_water_base(sky_top: Color, sky_bot: Color, winter: bool) -> void:
+	if _bg_v2_on():
+		var cam_v2: float = cam.position.x if cam != null else king_x
+		var half_v2 := get_visible_world_half_width(60.0)
+		_draw_bg_v2_water(cam_v2, cam_v2 - half_v2, cam_v2 + half_v2)
+		return
 	var cam_x: float = cam.position.x if cam != null else king_x
 	var view_l := cam_x - 780.0
 	var view_w := 1560.0
@@ -16930,6 +17002,281 @@ func get_intro_cover_span(base_cam: float, cam_x: float, half_override: float = 
 func _get_bg_profile() -> Dictionary:
 	var bp: Variant = _get_region().get("bg_profile", {})
 	return bp if bp is Dictionary else {}
+
+
+
+# =========================================================
+# Sprint 33 (디자인 v2 1단계): 배경 — 미리 구운 래스터 텍스처 패럴랙스 레이어
+#  하늘(별·달·노을) / 먼 산 2겹 / 중경 소나무숲 / 상단 소나무 가지 프레이밍 /
+#  지면 띠(흙길·이끼·풀·물가 돌담) / 전경 물(수련·반사) + 갈대
+#  모든 층은 정적 텍스처 1장을 타일링만 한다(런타임 재렌더 없음).
+# =========================================================
+func _load_bg_v2_textures() -> void:
+	bg_v2_tex.clear()
+	for key in BG_V2_FILES.keys():
+		var path: String = BG_V2_DIR + str(BG_V2_FILES[key])
+		if ResourceLoader.exists(path):
+			var res: Variant = load(path)
+			if res is Texture2D:
+				bg_v2_tex[key] = res
+	bg_v2_loaded = bg_v2_tex.size() == BG_V2_FILES.size()
+
+
+func _bg_v2_on() -> bool:
+	return bg_v2_loaded
+
+
+func _bg_v2_screen_rect(cam_x: float) -> Rect2:
+	# 실제 화면(논리) 영역 — 화면 고정 프레이밍(소나무 가지·전경 갈대·천체)에 사용
+	var vw := 1280.0
+	var vh := 720.0
+	if not is_headless_test and get_viewport() != null:
+		vw = get_viewport_rect().size.x
+		vh = get_viewport_rect().size.y
+	return Rect2(cam_x - vw * 0.5, 360.0 - vh * 0.5, vw, vh)
+
+
+func _bg_v2_grade(layer: String, season_idx: int = -1, winter_flag: bool = false) -> Dictionary:
+	# 시간대별 팔레트 그레이딩(밤-황혼 기준 베이스 텍스처를 modulate + 오버레이로 전환)
+	var m := Color(1.0, 1.0, 1.0)
+	var ov := Color(0.0, 0.0, 0.0, 0.0)
+	var alpha := 1.0
+	match phase:
+		Phase.DAY:
+			match layer:
+				"far": m = Color(1.90, 2.05, 2.20); ov = Color(0.66, 0.80, 0.94, 0.22)
+				"near": m = Color(1.80, 1.95, 2.05); ov = Color(0.66, 0.80, 0.94, 0.12)
+				"pine": m = Color(1.35, 1.48, 1.42)
+				"frame": m = Color(1.50, 1.58, 1.52)
+				"ground": m = Color(1.02, 1.04, 0.98)
+				"water": m = Color(1.55, 1.70, 1.78)
+				"reflect": alpha = 0.25
+				"reeds": m = Color(1.45, 1.55, 1.48)
+		Phase.DUSK_WARNING:
+			match layer:
+				"sky": m = Color(0.92, 0.74, 0.70); ov = Color(0.90, 0.42, 0.20, 0.08)
+				"moon": m = Color(1.10, 0.90, 0.75); alpha = 0.90
+				"far": m = Color(1.08, 0.80, 0.82)
+				"near": m = Color(0.95, 0.72, 0.70)
+				"pine": m = Color(0.62, 0.55, 0.55)
+				"frame": m = Color(0.66, 0.58, 0.58)
+				"ground": m = Color(0.55, 0.48, 0.44)
+				"water": m = Color(1.05, 0.86, 0.86)
+				"reflect": alpha = 0.70
+				"reeds": m = Color(0.66, 0.58, 0.58)
+		Phase.DAWN_SUMMARY:
+			match layer:
+				"sky": m = Color(1.50, 1.25, 1.35); ov = Color(0.95, 0.60, 0.55, 0.14)
+				"moon": m = Color(1.15, 1.00, 0.90); alpha = 0.75
+				"far": m = Color(1.45, 1.22, 1.35); ov = Color(0.92, 0.68, 0.62, 0.10)
+				"near": m = Color(1.30, 1.10, 1.15)
+				"pine": m = Color(0.98, 0.88, 0.95)
+				"frame": m = Color(1.05, 0.95, 1.00)
+				"ground": m = Color(0.72, 0.66, 0.68)
+				"water": m = Color(1.25, 1.12, 1.28)
+				"reflect": alpha = 0.50
+				"reeds": m = Color(1.00, 0.90, 0.95)
+		_:  # Phase.NIGHT (기본 밤-황혼 베이스)
+			match layer:
+				"far": m = Color(0.92, 0.93, 1.08)
+				"near": m = Color(0.84, 0.88, 1.00)
+				"pine": m = Color(0.72, 0.80, 0.86)
+				"frame": m = Color(0.74, 0.80, 0.86)
+				"ground": m = Color(0.40, 0.47, 0.48)
+				"water": m = Color(0.90, 0.92, 1.00)
+				"reflect": alpha = 0.85
+				"reeds": m = Color(0.72, 0.80, 0.86)
+	if season_idx < 0:
+		season_idx = get_season_index()
+	if winter_flag or season_idx == 3:
+		match layer:
+			"pine", "frame":
+				m = Color(m.r * 0.86, m.g * 0.92, m.b * 1.02)
+			"reeds":
+				m = Color(m.r * 0.90, m.g * 0.95, m.b * 1.05)
+			"ground":
+				m = Color(m.r * 1.28, m.g * 1.30, m.b * 1.38)
+				ov = Color(0.90, 0.94, 1.00, 0.16)
+	elif season_idx == 2:
+		match layer:
+			"pine", "frame", "reeds":
+				m = Color(m.r * 1.08, m.g * 0.88, m.b * 0.66)
+			"ground":
+				m = Color(m.r * 1.02, m.g * 0.86, m.b * 0.64)
+	# 붉은 달 밤: 핏빛 하늘·달
+	if phase == Phase.NIGHT and is_blood_moon_night():
+		match layer:
+			"sky":
+				m = Color(m.r * 1.15, m.g * 0.55, m.b * 0.55)
+				ov = Color(0.50, 0.06, 0.08, 0.22)
+			"moon":
+				m = Color(m.r * 1.35, m.g * 0.45, m.b * 0.38)
+			"far": m = Color(m.r * 0.95, m.g * 0.55, m.b * 0.62)
+			"near": m = Color(m.r * 0.90, m.g * 0.50, m.b * 0.55)
+			"pine", "frame": m = Color(m.r * 0.85, m.g * 0.55, m.b * 0.55)
+			"ground": m = Color(m.r * 0.90, m.g * 0.65, m.b * 0.62)
+			"water", "reflect": m = Color(m.r * 0.95, m.g * 0.60, m.b * 0.62)
+	return {"mod": m, "ov": ov, "alpha": alpha}
+
+
+func _bg_v2_tile_first_x(w: float, parallax: float, cam_x: float, view_l: float, drift: float = 0.0) -> float:
+	var scroll := cam_x * parallax + drift
+	return floorf((view_l - scroll) / w) * w + scroll
+
+
+func _bg_v2_tile_cover_x(w: float, parallax: float, cam_x: float, view_l: float, view_r: float) -> Vector2:
+	# 타일링이 view_l..view_r 를 빈틈없이 덮는지 계산 (좌우 비침 0 검증용)
+	var scroll := cam_x * parallax
+	var x0 := floorf((view_l - scroll) / w) * w + scroll
+	var n := int(ceil((view_r - x0) / w))
+	return Vector2(x0, x0 + float(maxi(1, n)) * w)
+
+
+func _bg_v2_tile(tex_key: String, y_top: float, parallax: float, cam_x: float, view_l: float, view_r: float, mod_col: Color, alpha: float = 1.0, drift: float = 0.0) -> void:
+	if not bg_v2_tex.has(tex_key):
+		return
+	var tex: Texture2D = bg_v2_tex[tex_key]
+	var ts := tex.get_size()
+	var w := ts.x
+	var h := ts.y
+	var x := _bg_v2_tile_first_x(w, parallax, cam_x, view_l, drift)
+	var col := Color(mod_col.r, mod_col.g, mod_col.b, mod_col.a * alpha)
+	while x < view_r:
+		draw_texture_rect(tex, Rect2(x, y_top, w, h), false, col)
+		bg_v2_frame_draws += 1
+		x += w
+
+
+func _bg_v2_sky_key() -> String:
+	return "sky_day" if phase == Phase.DAY else "sky"
+
+
+func _draw_bg_v2_sky(cam_x: float, view_l: float, view_r: float) -> void:
+	var g := _bg_v2_grade("sky")
+	var sky_key := _bg_v2_sky_key()
+	var y_top := float(BG_V2_LAYOUT["sky_top"])
+	_bg_v2_tile(sky_key, y_top, float(BG_V2_PARALLAX["sky"]), cam_x, view_l, view_r, g["mod"])
+	var ov: Color = g["ov"]
+	if ov.a > 0.001:
+		draw_rect(Rect2(view_l, y_top, view_r - view_l, ground_y + 40.0 - y_top), ov)
+	var gm := _bg_v2_grade("moon")
+	var cel: Vector2 = BG_V2_CELESTIAL["sun"] if phase == Phase.DAY else BG_V2_CELESTIAL["moon"]
+	var key := "sun" if phase == Phase.DAY else "moon"
+	if bg_v2_tex.has(key):
+		var ctex: Texture2D = bg_v2_tex[key]
+		var cs := ctex.get_size()
+		var cc := Color(gm["mod"].r, gm["mod"].g, gm["mod"].b, gm["alpha"])
+		draw_texture_rect(ctex, Rect2(cam_x + cel.x - cs.x * 0.5, cel.y - cs.y * 0.5, cs.x, cs.y), false, cc)
+		bg_v2_frame_draws += 1
+	# 보복 웨이브 중 하늘 붉어짐
+	if retaliation_timer > 0.0:
+		var rt_cfg: Dictionary = balance.get_value("wave_scaling", "retaliation", {})
+		var rt_a := clampf(retaliation_timer / maxf(0.1, float(rt_cfg.get("sky_red_sec", 7.0))), 0.0, 1.0)
+		draw_rect(Rect2(view_l, y_top, view_r - view_l, ground_y + 40.0 - y_top), Color(0.54, 0.08, 0.08, 0.42 * rt_a))
+
+
+func _draw_bg_v2_mountains(cam_x: float, view_l: float, view_r: float) -> void:
+	var gf := _bg_v2_grade("far")
+	var y_far := float(BG_V2_LAYOUT["mtn_far_top"])
+	_bg_v2_tile("mtn_far", y_far, float(BG_V2_PARALLAX["mtn_far"]), cam_x, view_l, view_r, gf["mod"])
+	var ovf: Color = gf["ov"]
+	if ovf.a > 0.001:
+		draw_rect(Rect2(view_l, y_far, view_r - view_l, 420.0), ovf)
+	var gn := _bg_v2_grade("near")
+	var y_near := float(BG_V2_LAYOUT["mtn_near_top"])
+	_bg_v2_tile("mtn_near", y_near, float(BG_V2_PARALLAX["mtn_near"]), cam_x, view_l, view_r, gn["mod"])
+	var ovn: Color = gn["ov"]
+	if ovn.a > 0.001:
+		draw_rect(Rect2(view_l, y_near, view_r - view_l, 330.0), ovn)
+
+
+func _draw_bg_v2_pine_mid(cam_x: float, view_l: float, view_r: float) -> void:
+	var g := _bg_v2_grade("pine")
+	_bg_v2_tile("pine_mid", float(BG_V2_LAYOUT["pine_mid_top"]), float(BG_V2_PARALLAX["pine_mid"]), cam_x, view_l, view_r, g["mod"])
+
+
+func _draw_bg_v2_pine_frame(cam_x: float, view_l: float) -> void:
+	# 화면 좌상단·우상단을 감싸는 소나무 가지(화면 고정, 본진·하늘 시야는 가리지 않음)
+	if not bg_v2_tex.has("pine_frame_l") or not bg_v2_tex.has("pine_frame_r"):
+		return
+	var g := _bg_v2_grade("frame")
+	var scr := _bg_v2_screen_rect(cam_x)
+	var tl: Texture2D = bg_v2_tex["pine_frame_l"]
+	var tr: Texture2D = bg_v2_tex["pine_frame_r"]
+	var sl := tl.get_size()
+	var sr := tr.get_size()
+	var y := scr.position.y - BG_V2_FRAME_OFFSET.y
+	var col: Color = g["mod"]
+	draw_texture_rect(tl, Rect2(scr.position.x - BG_V2_FRAME_OFFSET.x, y, sl.x, sl.y), false, col)
+	draw_texture_rect(tr, Rect2(scr.position.x + scr.size.x - sr.x + BG_V2_FRAME_OFFSET.x, y, sr.x, sr.y), false, col)
+	bg_v2_frame_draws += 2
+
+
+func _draw_bg_v2_ground(cam_x: float, view_l: float, view_r: float, season_idx: int, winter_flag: bool) -> void:
+	var g := _bg_v2_grade("ground", season_idx, winter_flag)
+	var y_top := float(BG_V2_LAYOUT["ground_top"])
+	_bg_v2_tile("ground", y_top, float(BG_V2_PARALLAX["ground"]), cam_x, view_l, view_r, g["mod"])
+	var ov: Color = g["ov"]
+	if ov.a > 0.001:
+		draw_rect(Rect2(view_l, ground_y - 10.0, view_r - view_l, 62.0), ov)
+
+
+func _draw_bg_v2_water(cam_x: float, view_l: float, view_r: float) -> void:
+	var wy := water_y
+	if wy >= 720.0:
+		return
+	var gw := _bg_v2_grade("water")
+	_bg_v2_tile("water", wy, float(BG_V2_PARALLAX["water"]), cam_x, view_l, view_r, gw["mod"])
+	# 정적 반사 텍스처 + 값싼 물결 왜곡: 가로 띠 4개를 사인 오프셋만큼 밀어 그린다 (매 프레임 재렌더 없음)
+	var gr := _bg_v2_grade("reflect")
+	if bg_v2_tex.has("reflect"):
+		var rtex: Texture2D = bg_v2_tex["reflect"]
+		var rs := rtex.get_size()
+		var strips := 4
+		var sh := rs.y / float(strips)
+		var rcol := Color(gr["mod"].r, gr["mod"].g, gr["mod"].b, gr["alpha"])
+		var scroll := cam_x * float(BG_V2_PARALLAX["reflect"])
+		for s in range(strips):
+			var off := sin(water_time * 1.5 + float(s) * 1.4) * (2.0 + float(s) * 1.2)
+			var x := floorf((view_l - scroll) / rs.x) * rs.x + scroll + off
+			var sy := float(s) * sh
+			while x < view_r + 8.0:
+				draw_texture_rect_region(rtex, Rect2(x, wy + sy, rs.x, sh), Rect2(0.0, sy, rs.x, sh), rcol)
+				bg_v2_frame_draws += 1
+				x += rs.x
+	# 물가 어두운 턱 + 포말
+	draw_rect(Rect2(view_l, wy - 3.5, view_r - view_l, 3.5), Color(0.05, 0.06, 0.10, 0.55))
+	var foam := 0.65 + 0.25 * sin(water_time * 2.2)
+	draw_rect(Rect2(view_l, wy - 1.5, view_r - view_l, 2.6), Color(0.84, 0.93, 0.96, 0.26 * foam))
+	# 달빛/등불 반짝임 — 물 위를 천천히 흐르는 짧은 하이라이트
+	var view_w := view_r - view_l
+	var spark_a := 0.30 if phase != Phase.NIGHT else 0.26
+	var spark_col := Color(1.0, 0.90, 0.62) if phase != Phase.DAY else Color(1.0, 0.98, 0.90)
+	if phase == Phase.NIGHT:
+		spark_col = Color(0.86, 0.90, 1.0)
+	for i in range(14):
+		var gx := view_l + fmod(float(i * 173 + 41) + water_time * (10.0 + float(i % 3) * 4.0), view_w)
+		var gy := wy + 6.0 + float((i * 47) % 76)
+		var tw := 0.5 + 0.5 * sin(water_time * 2.1 + float(i) * 1.7)
+		draw_rect(Rect2(gx, gy, 8.0 + float(i % 3) * 5.0, 1.6), Color(spark_col.r, spark_col.g, spark_col.b, spark_a * tw))
+
+
+func _draw_bg_v2_reeds(cam_x: float, view_l: float, view_r: float) -> void:
+	var g := _bg_v2_grade("reeds")
+	var scr := _bg_v2_screen_rect(cam_x)
+	var bottom := scr.position.y + scr.size.y
+	# 월드 패럴랙스(f=1.15) 풀띠 + 화면 좌우 하단 갈대 단지
+	_bg_v2_tile("reeds_fringe", bottom - 60.0, float(BG_V2_PARALLAX["reeds_fringe"]), cam_x, view_l, view_r, g["mod"])
+	if bg_v2_tex.has("reeds_l") and bg_v2_tex.has("reeds_r"):
+		var tl: Texture2D = bg_v2_tex["reeds_l"]
+		var tr: Texture2D = bg_v2_tex["reeds_r"]
+		var sl := tl.get_size()
+		var sr := tr.get_size()
+		var col: Color = g["mod"]
+		draw_texture_rect(tl, Rect2(scr.position.x - BG_V2_REEDS_INSET, bottom - sl.y + 4.0, sl.x, sl.y), false, col)
+		draw_texture_rect(tr, Rect2(scr.position.x + scr.size.x - sr.x + BG_V2_REEDS_INSET, bottom - sr.y + 4.0, sr.x, sr.y), false, col)
+		bg_v2_frame_draws += 2
+
 
 
 func _draw_island_bg_layer(cam_x: float, view_l: float, view_w: float, sky_bot: Color, mtn_far: Color, mtn_mid: Color, mtn_near: Color) -> void:

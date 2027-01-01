@@ -7541,6 +7541,107 @@ func _init() -> void:
 	var loaded_fe41: bool = main.load_game()
 	_assert(saved_fe41 == true and before_load41 == false and loaded_fe41 == true and bool(main.small_gates[0]["encounter_done"]) == true, "S32-41: 첫 귀문 조우(encounter_done) 세이브 저장·복원 — 다시 불러와도 중복 소환 없음")
 
+	# =========================================================
+	# [Sprint 33] 디자인 v2 1단계 — 배경(하늘·산 2겹·소나무숲·상단 가지 프레이밍·지면·물 반사·갈대)
+	# =========================================================
+	main.is_headless_test = true
+	# --- 33-1. 미리 구운 정적 텍스처 15종 로드·규격 ---
+	var v2_specs := {
+		"sky": Vector2(1280, 720), "sky_day": Vector2(1280, 720), "moon": Vector2(256, 256), "sun": Vector2(192, 192),
+		"mtn_far": Vector2(1024, 420), "mtn_near": Vector2(1024, 330), "pine_mid": Vector2(1024, 334),
+		"pine_frame_l": Vector2(360, 172), "pine_frame_r": Vector2(360, 172),
+		"ground": Vector2(1024, 132), "water": Vector2(1024, 232), "reflect": Vector2(1024, 232),
+		"reeds_l": Vector2(270, 196), "reeds_r": Vector2(270, 196), "reeds_fringe": Vector2(512, 62),
+	}
+	var spec_bad: Array = []
+	for k in v2_specs.keys():
+		if not main.bg_v2_tex.has(k):
+			spec_bad.append("%s missing" % k)
+		elif main.bg_v2_tex[k].get_size() != v2_specs[k]:
+			spec_bad.append("%s %s" % [k, str(main.bg_v2_tex[k].get_size())])
+	_assert(main._bg_v2_on() and main.bg_v2_tex.size() == 15 and main.bg_v2_loaded, "S33-1: 디자인 v2 배경 정적 텍스처 15종 전부 로드 (bg_v2_loaded=%s, %d/15)" % [str(main.bg_v2_loaded), main.bg_v2_tex.size()])
+	_assert(spec_bad.is_empty(), "S33-1: 배경 텍스처 15종 규격(해상도) 일치 — 하늘 1280x720 · 산 1024 · 소나무숲 1024x334 · 지면 1024x132 · 물/반사 1024x232 · 갈대/프레이밍 %s" % str(spec_bad))
+
+	# --- 33-1b. 횡스크롤 타일 이음새(seamless) 무결: 좌우 끝 열 차이가 내부 인접 열 수준 ---
+	var seam_bad: Array = []
+	for k in ["sky", "sky_day", "mtn_far", "mtn_near", "pine_mid", "ground", "water", "reflect", "reeds_fringe"]:
+		var simg: Image = main.bg_v2_tex[k].get_image()
+		if simg.is_compressed():
+			simg.decompress()
+		var sw := simg.get_width()
+		var seam_d: float = _bg_col_diff(simg, 0, sw - 1)
+		var inner_d: float = _bg_col_diff(simg, 20, 21)
+		var lim_d: float = maxf(0.07, inner_d * 2.2 + 0.01)
+		if seam_d > lim_d:
+			seam_bad.append("%s %.3f>%.3f" % [k, seam_d, lim_d])
+	_assert(seam_bad.is_empty(), "S33-1: 타일 9종 좌우 이음새 무결(끝 열 차이 ≤ 내부 인접 열 수준) %s" % str(seam_bad))
+
+	# --- 33-2. 패럴랙스 속도 차등 + 레이어 세로 배치 ---
+	var par: Dictionary = main.BG_V2_PARALLAX
+	var par_ok: bool = par["sky"] < par["mtn_far"] and par["mtn_far"] < par["mtn_near"] and par["mtn_near"] < par["pine_mid"] and par["pine_mid"] < par["ground"] and is_equal_approx(float(par["ground"]), 1.0) and is_equal_approx(float(par["water"]), 1.0) and is_equal_approx(float(par["reflect"]), 1.0) and float(par["reeds_fringe"]) > 1.0
+	_assert(par_ok, "S33-2: 패럴랙스 속도 단조 증가 — 하늘 %.2f < 먼 산 %.2f < 앞 산 %.2f < 소나무숲 %.2f < 지면·물 %.2f < 전경 갈대 %.2f" % [float(par["sky"]), float(par["mtn_far"]), float(par["mtn_near"]), float(par["pine_mid"]), float(par["ground"]), float(par["reeds_fringe"])])
+	var lay: Dictionary = main.BG_V2_LAYOUT
+	var sky_bot: float = float(lay["sky_top"]) + main.bg_v2_tex["sky"].get_size().y
+	var far_bot: float = float(lay["mtn_far_top"]) + main.bg_v2_tex["mtn_far"].get_size().y
+	var near_bot: float = float(lay["mtn_near_top"]) + main.bg_v2_tex["mtn_near"].get_size().y
+	var pine_bot: float = float(lay["pine_mid_top"]) + main.bg_v2_tex["pine_mid"].get_size().y
+	var ground_bot: float = float(lay["ground_top"]) + main.bg_v2_tex["ground"].get_size().y
+	var water_bot: float = float(lay["water_top"]) + main.bg_v2_tex["water"].get_size().y
+	_assert(float(lay["sky_top"]) <= -120.0 and sky_bot >= main.ground_y + 10.0 and far_bot >= main.ground_y and near_bot >= main.ground_y and pine_bot >= main.ground_y and float(lay["ground_top"]) < main.ground_y - 8.0 and ground_bot >= main.water_y and is_equal_approx(float(lay["water_top"]), main.water_y) and water_bot >= 840.0, "S33-2: 레이어 세로 배치 — 하늘 %.0f~%.0f · 먼 산 ~%.0f · 앞 산 ~%.0f · 소나무숲 ~%.0f · 지면 %.0f~%.0f(지면선 %.0f) · 물 %.0f~%.0f(4:3 하단 840까지)" % [float(lay["sky_top"]), sky_bot, far_bot, near_bot, pine_bot, float(lay["ground_top"]), ground_bot, main.ground_y, float(lay["water_top"]), water_bot])
+
+	# --- 33-2b. 좌우 비침 0: 타일 7층 × 화면 비율 6종 × 카메라 6지점 ---
+	var cover_bad: Array = []
+	for vp in [[1280, 720], [1344, 720], [1440, 720], [1600, 720], [1680, 720], [960, 720]]:
+		var vw33 := float(vp[0])
+		var halfw33: float = maxf(780.0, vw33 * 0.5 + 60.0)
+		for cx in [-80000.0, -1234.7, -37.0, 0.0, 512.3, 80000.0]:
+			var vl33: float = cx - halfw33
+			var vr33: float = cx + halfw33
+			for k in ["sky", "mtn_far", "mtn_near", "pine_mid", "ground", "water", "reeds_fringe"]:
+				var tk: String = "sky_day" if k == "sky" else k
+				var tw33: float = main.bg_v2_tex[tk].get_size().x
+				var cov: Vector2 = main._bg_v2_tile_cover_x(tw33, float(par[k]), cx, vl33, vr33)
+				if cov.x > vl33 + 0.01 or cov.y < vr33 - 0.01:
+					cover_bad.append("%s %dx%d cam %.0f" % [k, int(vp[0]), int(vp[1]), cx])
+	_assert(cover_bad.is_empty(), "S33-2: 타일 패럴랙스 7층 × 화면 비율 6종 × 카메라 6지점 전부 좌우 빈틈(비침) 0 %s" % str(cover_bad))
+
+	# --- 33-3. 시간대 팔레트 그레이딩(밤-황혼 베이스 → 낮·황혼·새벽 modulate/오버레이) ---
+	var prev_phase33: int = main.phase
+	main.phase = main.Phase.DAY
+	var g_day_sky_key: String = main._bg_v2_sky_key()
+	var g_day_pine: Dictionary = main._bg_v2_grade("pine")
+	var g_day_far: Dictionary = main._bg_v2_grade("far")
+	main.phase = main.Phase.NIGHT
+	var g_night_sky_key: String = main._bg_v2_sky_key()
+	var g_night_pine: Dictionary = main._bg_v2_grade("pine")
+	var g_night_ground: Dictionary = main._bg_v2_grade("ground")
+	var g_night_sky: Dictionary = main._bg_v2_grade("sky")
+	main.phase = main.Phase.DUSK_WARNING
+	var g_dusk_sky: Dictionary = main._bg_v2_grade("sky")
+	var g_dusk_pine: Dictionary = main._bg_v2_grade("pine")
+	main.phase = main.Phase.DAWN_SUMMARY
+	var g_dawn_ground: Dictionary = main._bg_v2_grade("ground")
+	var g_dawn_pine: Dictionary = main._bg_v2_grade("pine")
+	main.phase = prev_phase33
+	var grade_ok: bool = g_day_sky_key == "sky_day" and g_night_sky_key == "sky" and g_day_pine["mod"].r > g_night_pine["mod"].r and g_day_far["ov"].a > 0.05 and g_night_ground["mod"].r < 0.6 and g_night_sky["ov"].a <= 0.001 and g_dusk_sky["ov"].a > 0.01 and g_dusk_pine["mod"].r < g_night_pine["mod"].r and g_dawn_ground["mod"].r > g_night_ground["mod"].r and g_dawn_pine["mod"].r > g_night_pine["mod"].r
+	_assert(grade_ok, "S33-3: 시간대 팔레트 그레이딩 — 낮 하늘=%s·소나무 밝힘 x%.2f→x%.2f·낮 안개 오버레이 %.2f · 밤 지면 x%.2f·황혼 하늘 오버레이 %.2f·황혼 소나무 x%.2f · 새벽 지면 x%.2f·소나무 x%.2f" % [g_day_sky_key, g_night_pine["mod"].r, g_day_pine["mod"].r, g_day_far["ov"].a, g_night_ground["mod"].r, g_dusk_sky["ov"].a, g_dusk_pine["mod"].r, g_dawn_ground["mod"].r, g_dawn_pine["mod"].r])
+
+	# --- 33-4. 실제 _draw 프레임: v2 경로 실행 + 그리기 상한(성능 가드) + 정적 텍스처 재사용 ---
+	main.phase = main.Phase.NIGHT
+	main.game_started = true
+	main.intro_active = false
+	main.is_game_over = false
+	main.king_x = 0.0
+	if main.cam != null:
+		main.cam.position.x = 0.0
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var v2_draws: int = main.bg_v2_frame_draws
+	_assert(v2_draws > 0 and v2_draws <= 36, "S33-4: 실제 _draw 프레임에서 v2 배경 경로 실행 — 텍스처 사각형 %d개(≤36 상한: 타일링만, 화면 밖 개체 없음)" % v2_draws)
+	_assert(main.bg_v2_tex.size() == 15, "S33-4: 물 반사·물결도 정적 텍스처 재사용 — 프레임 렌더 후에도 텍스처 개체 15개 고정(매 프레임 재렌더·재생성 없음)")
+
 	main.queue_free()
 
 	if failures.is_empty():
@@ -7595,3 +7696,20 @@ func _assert(cond: bool, label: String) -> void:
 	else:
 		failures.append(label)
 		printerr("[FAIL] %s" % label)
+
+
+func _bg_col_diff(img: Image, x0: int, x1: int) -> float:
+	# 두 열의 프리멀티플라이드 RGBA 평균 절대 차이 (타일 이음새 검사용)
+	var w := img.get_width()
+	var h := img.get_height()
+	if x0 < 0 or x1 < 0 or x0 >= w or x1 >= w or h <= 0:
+		return 1.0
+	var acc := 0.0
+	var n := 0
+	var step := maxi(1, h / 180)
+	for y in range(0, h, step):
+		var a := img.get_pixel(x0, y)
+		var b := img.get_pixel(x1, y)
+		acc += absf(a.r * a.a - b.r * b.a) + absf(a.g * a.a - b.g * b.a) + absf(a.b * a.a - b.b * b.a) + absf(a.a - b.a)
+		n += 1
+	return acc / float(maxi(1, n)) / 4.0
