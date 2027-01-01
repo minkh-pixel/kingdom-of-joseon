@@ -14216,10 +14216,14 @@ func _intro_sprite_peddler(ix: float, gy: float) -> void:
 
 func _intro_grad(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, c_top: Color, c_bot: Color, bands: int = 22) -> void:
 	# Sprint 32 (40번): 월페이퍼식 정지 일러스트 공통 — 화면 전체(커버 범위)를 불투명 그라데이션으로 채운다
+	#  밴드 위치는 sky_h를 bands로 균등 분할하고 색만 0..1로 보간한다(이전: /(bands-1) 위치 + /bands 높이 → 밴드 사이 1~3px 틈으로 게임 배경이 비침)
 	var sky_h := maxf(1.0, gy - view_top)
-	for b in range(bands):
-		var ft := float(b) / float(bands - 1)
-		draw_rect(Rect2(view_l, view_top + ft * sky_h, view_w, sky_h / float(bands) + 2.0), c_top.lerp(c_bot, ft))
+	var n_b := maxi(2, bands)
+	for b in range(n_b):
+		var ft := float(b) / float(n_b - 1)
+		var y0 := view_top + sky_h * float(b) / float(n_b)
+		var y1 := view_top + sky_h * float(b + 1) / float(n_b)
+		draw_rect(Rect2(view_l, y0, view_w, y1 - y0 + 2.0), c_top.lerp(c_bot, ft))
 	draw_rect(Rect2(view_l, gy, view_w, maxf(2.0, view_top + view_h - gy)), c_bot.darkened(0.30))
 
 
@@ -14461,7 +14465,7 @@ func _intro_scene_rebellion_exile(view_l: float, view_top: float, view_w: float,
 		draw_line(Vector2(rx + 8.0, gy), Vector2(rx + 12.0, gy - rh - 30.0 + sin(t * 4.0 + float(i)) * 2.0), Color(0.14, 0.11, 0.12, 0.95), 2.0)
 		draw_colored_polygon(PackedVector2Array([Vector2(rx + 10.0, gy - rh - 30.0 + sin(t * 4.0 + float(i)) * 2.0), Vector2(rx + 16.0, gy - rh - 38.0), Vector2(rx + 15.0, gy - rh - 28.0)]), Color(0.72, 0.74, 0.78, 0.9))
 	# 밀려난 아버지 왕 (무릎 꿇은 실루엣) + 떨어진 금빛 왕관
-	var kfx := cam_x - 100.0
+	var kfx := cam_x - 56.0
 	draw_rect(Rect2(kfx - 16.0, gy - 3.0, 34.0, 3.0), Color(0.04, 0.03, 0.04, 0.32))
 	draw_colored_polygon(PackedVector2Array([Vector2(kfx - 12.0, gy), Vector2(kfx - 9.0, gy - 28.0), Vector2(kfx + 8.0, gy - 28.0), Vector2(kfx + 16.0, gy), Vector2(kfx + 4.0, gy)]), Color(0.42, 0.12, 0.14, 0.95))
 	draw_rect(Rect2(kfx - 7.0, gy - 40.0, 13.0, 12.0), Color(0.90, 0.78, 0.66, 0.95))
@@ -14471,11 +14475,16 @@ func _intro_scene_rebellion_exile(view_l: float, view_top: float, view_w: float,
 	var crown_x := kfx + 34.0
 	draw_circle(Vector2(crown_x, gy - 8.0), 18.0, Color(1.0, 0.84, 0.34, 0.18 + 0.05 * sin(t * 3.0)))
 	draw_colored_polygon(PackedVector2Array([Vector2(crown_x - 12.0, gy - 4.0), Vector2(crown_x - 12.0, gy - 13.0), Vector2(crown_x - 6.0, gy - 8.0), Vector2(crown_x, gy - 16.0), Vector2(crown_x + 6.0, gy - 8.0), Vector2(crown_x + 12.0, gy - 13.0), Vector2(crown_x + 12.0, gy - 4.0)]), Color(1.0, 0.84, 0.32))
+	# 왼쪽 기슭(궁궐·반란·밀려난 왕이 있는 땅) — 바다는 오른쪽 물가(shore_x)부터만 덮는다
+	var shore_x := cam_x + 50.0
+	draw_rect(Rect2(view_l, gy - 8.0, maxf(0.0, shore_x - view_l), 10.0), Color(0.30, 0.34, 0.26))
 	# 오른쪽: 바다와 유배 길 — 어린 세자를 태운 작은 배
-	draw_rect(Rect2(view_l, gy - 70.0, view_w, 70.0), Color(0.10, 0.20, 0.28, 0.96))
+	var sea_w := maxf(0.0, view_l + view_w - shore_x)
+	draw_rect(Rect2(shore_x, gy - 70.0, sea_w, 70.0), Color(0.10, 0.20, 0.28, 0.96))
 	for i in range(6):
-		var wx := view_l + fmod(float(i * 300) + t * 12.0, view_w)
-		draw_rect(Rect2(wx, gy - 54.0 + float(i % 3) * 14.0, 76.0, 3.0), Color(0.72, 0.84, 0.90, 0.16))
+		var wx := shore_x + fmod(float(i * 300) + t * 12.0, maxf(1.0, sea_w))
+		if wx + 76.0 <= view_l + view_w:
+			draw_rect(Rect2(wx, gy - 54.0 + float(i % 3) * 14.0, 76.0, 3.0), Color(0.72, 0.84, 0.90, 0.16))
 	# 유배 섬 실루엣 (오른쪽 먼 곳)
 	draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 470.0, gy - 70.0), Vector2(cam_x + 530.0, gy - 104.0), Vector2(cam_x + 610.0, gy - 84.0), Vector2(cam_x + 690.0, gy - 70.0)]), Color(0.18, 0.26, 0.30, 0.92))
 	# 배가 오른쪽으로 천천히 멀어진다
@@ -14487,9 +14496,8 @@ func _intro_scene_rebellion_exile(view_l: float, view_top: float, view_w: float,
 	draw_colored_polygon(PackedVector2Array([Vector2(bx + 1.0, by - 38.0), Vector2(bx + 24.0, by - 26.0 + sin(t * 3.0) * 1.5), Vector2(bx + 1.0, by - 14.0)]), Color(0.70, 0.64, 0.50, 0.92))
 	_intro_sprite_child_prince(bx - 8.0, by - 2.0, 0.52, 1.0)
 	_draw_nameplate(bx, by - 62.0, "유배 길의 어린 세자", Color(0.80, 0.90, 1.0))
-	# 땅 (왼쪽 기슭)
+	# 바닥 (전체 폭 = 기슭 흙)
 	draw_rect(Rect2(view_l, gy, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.24, 0.18, 0.16))
-	draw_rect(Rect2(view_l, gy, view_w * 0.42, 6.0), Color(0.30, 0.36, 0.28))
 
 
 func _intro_scene_hanyang_ruins(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, prog: float) -> void:
@@ -14627,17 +14635,18 @@ func _intro_scene_general_seal(view_l: float, view_top: float, view_w: float, vi
 	var seal_glow := 0.75 + 0.25 * sin(t * 5.0)
 	if hand_p <= 0.0:
 		_intro_seal_icon(hold_gx, hold_gy, 1.0, seal_glow)
-		_draw_nameplate(hold_gx + 18.0, hold_gy - 34.0, "어보", Color(1.0, 0.92, 0.56))
+		draw_string(KOREAN_FONT, Vector2(hold_gx - 14.0, hold_gy - 22.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.92, 0.56))
 	elif hand_p < 1.0:
 		var sx2 := lerpf(hold_gx, hold_ax, hand_p)
 		var sy2 := lerpf(hold_gy, hold_ay, hand_p) - sin(hand_p * PI) * 26.0
 		_intro_seal_icon(sx2, sy2, 1.05, 1.0)
+		draw_string(KOREAN_FONT, Vector2(sx2 - 14.0, sy2 - 24.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.94, 0.62))
 	else:
 		var settle := clampf((el - 4.3) / 0.4, 0.0, 1.0)
 		_intro_seal_icon(hold_ax, hold_ay, 1.0, 0.8 + 0.2 * sin(t * 5.0) + settle * 0.2)
-		_draw_nameplate(hold_ax - 14.0, hold_ay - 36.0, "어보", Color(1.0, 0.92, 0.56))
-	_draw_nameplate(gen_x, gy - 96.0, "장군", Color(0.60, 0.96, 1.0))
-	_draw_nameplate(arc_x, gy - 66.0, "활잡이", Color(1.0, 0.90, 0.62))
+		draw_string(KOREAN_FONT, Vector2(hold_ax - 14.0, hold_ay - 22.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.92, 0.56))
+	_draw_nameplate(gen_x, gy - 102.0, "장군", Color(0.60, 0.96, 1.0))
+	_draw_nameplate(arc_x + 28.0, gy - 88.0, "활잡이", Color(1.0, 0.90, 0.62))
 	# 장군 대사 — 자막 패널 위가 아니라 화면 안 짧은 말풍선 (핵심 취지)
 	draw_rect(Rect2(gen_x - 150.0, gy - 168.0, 330.0, 30.0), Color(0.08, 0.06, 0.05, 0.72))
 	draw_rect(Rect2(gen_x - 150.0, gy - 168.0, 330.0, 1.5), Color(0.94, 0.78, 0.36, 0.85))
@@ -14661,7 +14670,7 @@ func _intro_scene_exile_shore(view_l: float, view_top: float, view_w: float, vie
 	draw_rect(Rect2(gsx - 3.0, gy - 126.0, 6.0, 6.0), Color(0.14, 0.24, 0.30))
 	draw_rect(Rect2(gsx + 5.0, gy - 138.0, 2.0, 30.0), Color(0.80, 0.72, 0.52))
 	draw_colored_polygon(PackedVector2Array([Vector2(gsx + 7.0, gy - 138.0), Vector2(gsx + 24.0 + sin(t * 5.0) * 3.0, gy - 133.0), Vector2(gsx + 7.0, gy - 126.0)]), Color(0.16, 0.62, 0.66, 0.96))
-	_draw_nameplate(land_x + 140.0, gy - 150.0, "먼 본토의 장군", Color(0.60, 0.96, 1.0))
+	draw_string(KOREAN_FONT, Vector2(land_x + 96.0, gy - 142.0), "먼 본토의 장군", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.60, 0.96, 1.0, 0.9))
 	# 수평선과 바다
 	draw_rect(Rect2(view_l, gy - 90.0, view_w, 3.0), Color(0.86, 0.90, 0.92, 0.26))
 	draw_rect(Rect2(view_l, gy - 90.0, view_w, 90.0), Color(0.24, 0.36, 0.44, 0.94))
@@ -14686,16 +14695,16 @@ func _intro_scene_exile_shore(view_l: float, view_top: float, view_w: float, vie
 	_intro_sprite_archer(ax2, gy - run_bob2, 1.0, false)
 	if hand_p <= 0.0:
 		_intro_seal_icon(ax2 - 12.0, gy - 32.0 - run_bob2, 0.9, 0.85 + 0.15 * sin(t * 5.0))
+		draw_string(KOREAN_FONT, Vector2(ax2 - 26.0, gy - 56.0 - run_bob2), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.94, 0.62))
 	elif hand_p < 1.0:
 		var hx := lerpf(ax2 - 12.0, cam_x - 80.0, hand_p)
 		var hy := gy - 32.0 - sin(hand_p * PI) * 30.0
 		_intro_seal_icon(hx, hy, 1.0, 1.0)
-		_draw_nameplate(hx, hy - 34.0, "어보", Color(1.0, 0.92, 0.56))
+		draw_string(KOREAN_FONT, Vector2(hx - 14.0, hy - 24.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.94, 0.62))
 	else:
 		_intro_seal_icon(cam_x - 80.0, gy - 32.0, 1.0, 0.85 + 0.25 * sin(t * 4.0))
-		_draw_nameplate(cam_x - 80.0, gy - 132.0, "어보를 받은 세자", Color(1.0, 0.92, 0.60))
-	_draw_nameplate(cam_x - 80.0, gy - 84.0, "유배된 세자", Color(0.78, 0.90, 1.0))
-	_draw_nameplate(ax2, gy - 78.0, "활잡이 — 어보를 안고 닿다" if hand_p <= 0.0 else "활잡이", Color(1.0, 0.90, 0.62))
+	_draw_nameplate(cam_x - 80.0, gy - 84.0, "어보를 받은 세자" if hand_p >= 1.0 else "유배된 세자", Color(0.78, 0.90, 1.0))
+	_draw_nameplate(ax2, gy - 84.0, "활잡이 — 어보를 안고 닿다" if hand_p <= 0.0 else "활잡이", Color(1.0, 0.90, 0.62))
 
 
 func _intro_scene_base_enter(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, _prog: float) -> void:
