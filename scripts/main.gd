@@ -690,6 +690,14 @@ var pouch_ui_reason := ""
 var pouch_ui_slide := 0.0
 var pouch_ui_last_coins := 0
 var pouch_coin_fx: Array[Dictionary] = []
+var pouch_full_notice_cd := 0.0
+# ---- Sprint 29 (29): 플레이 모드 텍스트 최소화 + 적시 알림 ----
+var notify_label: Label
+var play_notify_current: Dictionary = {}
+var play_notify_clock := 0.0
+var play_notify_last: Dictionary = {}
+var play_notify_shown_total := 0
+var _play_nameplate_count := 0
 
 
 func _ready() -> void:
@@ -801,6 +809,11 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	pouch_ui_slide = 0.0
 	pouch_coin_fx.clear()
 	pouch_ui_last_coins = king_coins
+	pouch_full_notice_cd = 0.0
+	play_notify_current = {}
+	play_notify_last.clear()
+	play_notify_clock = 0.0
+	play_notify_shown_total = 0
 	signpost_cooldown = 0.0
 	move_hold_time = 0.0
 	sailing_anim_timer = 0.0
@@ -812,7 +825,8 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	if not reg_has_general:
 		general_joined = false
 	elif keep_voyage_progress:
-		general_joined = kept_general_joined
+		# Sprint 29: 강화도 이상(2단계+)은 기본 합류 — 첫 섬에서 궁장을 만나지 않고 출항해도 합류 상태가 유지된다
+		general_joined = kept_general_joined or region_idx >= 2
 	else:
 		general_joined = region_idx >= 2
 	general_present = general_joined
@@ -1245,11 +1259,11 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 			"x": float(regp.get("quarry_x", q_cfg.get("x", 0.0))), "cost": int(q_cfg.get("cost", 10)),
 			"coins": 0, "opened": false,
 		}
-		if region_idx == 0:
-			quarry["label"] = str(q_cfg.get("label", "채석장")) + " (서쪽 귀문 앞)"
+		quarry["label"] = str(q_cfg.get("label", "채석장")) + " (서쪽 귀문 앞)"
 	hermit = {}
 	var h_cfg: Dictionary = balance.data.get("hermit", {})
-	if h_cfg is Dictionary and not (h_cfg as Dictionary).is_empty():
+	# Sprint 29 (25): 궁장(장수)이 없는 첫 섬에는 은둔자 장수(옥 3 각성)를 두지 않는다 — 비용만 쓰고 아무 일도 없던 경로 제거
+	if bool(regp.get("has_general", true)) and h_cfg is Dictionary and not (h_cfg as Dictionary).is_empty():
 		hermit = {
 			"id": str(h_cfg.get("id", "hermit")), "label": str(h_cfg.get("label", "은둔자 장수")),
 			"x": float(h_cfg.get("x", 0.0)), "cost": int(h_cfg.get("cost", balance.get_value("costs", "hermit_general", 3))),
@@ -1656,12 +1670,12 @@ func _merchant_offer_coin() -> bool:
 	var mcfg: Dictionary = balance.data.get("merchant", {}) if balance.data.get("merchant", {}) is Dictionary else {}
 	var mode_now := str(merchant.get("mode", "home"))
 	if mode_now != "home":
-		king_coins = mini(king_max_coins, king_coins + 1)
+		add_yeopjeon(1)
 		add_banner("보부상이 멀리 다녀오는 중입니다 (남은 시간 %.0f초)" % maxf(0.0, float(merchant.get("timer", 0.0))), 2.0)
 		return false
 	if float(merchant.get("timer", 0.0)) > 0.0:
 		# Sprint 20: 귀환 직후 재출발 쿨다운 — 엽전을 돌려주고 남은 시간을 알린다
-		king_coins = mini(king_max_coins, king_coins + 1)
+		add_yeopjeon(1)
 		add_banner("보부상이 쉬고 있습니다 — 다음 출발까지 %.0f초" % float(merchant.get("timer", 0.0)), 2.0)
 		return false
 	var home := float(merchant.get("home_x", 150.0))
@@ -2666,6 +2680,20 @@ func _setup_camera_and_hud() -> void:
 	pool_label.add_theme_constant_override("outline_size", 4)
 	pool_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(pool_label)
+
+	# Sprint 29 (29): 적시 알림 — 한 번에 한 줄만, 우선순위 높은 알림이 낮은 알림을 선점한다
+	notify_label = Label.new()
+	notify_label.position = Vector2(190, 228)
+	notify_label.size = Vector2(900, 34)
+	notify_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	notify_label.add_theme_font_override("font", KOREAN_FONT)
+	notify_label.add_theme_font_size_override("font_size", 19)
+	notify_label.add_theme_color_override("font_color", Color(1.0, 0.95, 0.74))
+	notify_label.add_theme_color_override("font_outline_color", Color(0.07, 0.05, 0.04, 0.94))
+	notify_label.add_theme_constant_override("outline_size", 5)
+	notify_label.visible = false
+	notify_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(notify_label)
 
 	# Sprint 23: 히든피스 발견/효과/힌트 표시
 	hidden_hud_label = Label.new()
@@ -3704,6 +3732,7 @@ func step_simulation(delta: float) -> void:
 	# 6c. Battle fx & particles
 	_update_fx(delta)
 	_update_tutorial()
+	_update_play_notify(delta)
 
 	# 7. General AI (궁장) & Fire Master AI (화포장)
 	_update_general(delta)
@@ -3724,6 +3753,8 @@ func step_simulation(delta: float) -> void:
 		explore_buff_timer = maxf(0.0, explore_buff_timer - delta)
 		if explore_buff_timer <= 0.0:
 			explore_buff_kind = ""
+	if pouch_full_notice_cd > 0.0:
+		pouch_full_notice_cd = maxf(0.0, pouch_full_notice_cd - delta)
 
 	# 8c. Sprint 18: 보부상 상시 NPC · 비용 슬롯 연출 · 벌목 터 · 날씨
 	_update_merchant(delta)
@@ -4244,6 +4275,12 @@ func get_sector_at(x: float) -> Dictionary:
 func get_sector_name_at(x: float) -> String:
 	var s := get_sector_at(x)
 	if s.is_empty():
+		# Sprint 29: 2·3섬(poi_scale 확장)에서 기본 구역표(±81,250) 밖은 양 끝 구역 이름으로 표시
+		var secs: Array = balance.get_value("sectors", "list", [])
+		if not secs.is_empty() and x > 0.0:
+			return str((secs[secs.size() - 1] as Dictionary).get("name", ""))
+		if not secs.is_empty():
+			return str((secs[0] as Dictionary).get("name", ""))
 		return ""
 	if bool(balance.get_value("sectors", "free_exploration", false)):
 		return str(s.get("name", ""))
@@ -5511,7 +5548,9 @@ func _pay_mount_site(mount_id: String) -> bool:
 
 
 func recruit_hermit() -> bool:
-	# 은둔자 장수: 옥을 바치면 궁장이 '장수'로 각성
+	# 은둔자 장수: 옥을 바치면 궁장이 '장수'로 각성 (Sprint 29: 궁장이 없는 섬에서는 비용을 받지 않고 거부)
+	if not bool(general_present):
+		return false
 	if hermit.is_empty() or hermit_unlocked:
 		return false
 	var cost := int(hermit.get("cost", 3))
@@ -6085,6 +6124,134 @@ func get_nearby_guide_text() -> String:
 	return ""
 
 
+# =========================================================
+# Sprint 29 (29): 플레이 모드 적시 알림 — 우선순위·동시 표시 수·유지 시간·쿨다운 규칙
+# =========================================================
+func _play_notify_cfg() -> Dictionary:
+	var v: Variant = balance.data.get("play_notify", {})
+	return v if v is Dictionary else {}
+
+
+func _play_notify_duration(priority: int) -> float:
+	var d: Variant = _play_notify_cfg().get("duration_by_priority", {})
+	if not (d is Dictionary):
+		d = {}
+	if priority >= 90:
+		return float((d as Dictionary).get("critical", 3.5))
+	if priority >= 75:
+		return float((d as Dictionary).get("urgent", 3.0))
+	if priority >= 55:
+		return float((d as Dictionary).get("objective", 3.0))
+	return float((d as Dictionary).get("hint", 2.5))
+
+
+func _any_sailable_region() -> bool:
+	for i in range(get_region_count()):
+		if i != region_idx and can_sail_to(i):
+			return true
+	return false
+
+
+func _get_play_notify_candidates() -> Array:
+	# 반환: [{key, text, priority, cooldown_sec}] — 위험(95) > 출항/해질녘(85~90) > 다음 목표(60~75) > 짧은 힌트(40~55)
+	var out: Array = []
+	if is_game_over or not game_started or intro_active:
+		return out
+	# ① critical: 쓰러진 무관 (회복 방법)
+	var downed_d := INF
+	for ui in range(units.size()):
+		var u: Dictionary = units[ui]
+		if int(u["job"]) != Job.OFFICER or not bool(u.get("downed", false)):
+			continue
+		downed_d = minf(downed_d, absf(float(u["x"]) - king_x))
+	if downed_d < INF and downed_d > float(balance.get_value("officer", "revive_radius", 60.0)):
+		out.append({"key": "downed_officer", "priority": 95, "cooldown_sec": 8.0, "text": "쓰러진 무관 — 곁에서 [엽전 떨어뜨리기]로 엽전 %d닢을 주면 일어납니다" % get_officer_revive_cost()})
+	# ② critical: 성벽 붕괴
+	for w in walls:
+		if bool(w.get("outer", false)):
+			continue
+		if bool(w.get("collapsed", false)):
+			out.append({"key": "wall_collapsed", "priority": 92, "cooldown_sec": 30.0, "text": "성벽 붕괴! 목수가 급히 복구합니다 — 무관을 앞세워 막으세요"})
+	# ③ 출항 가능
+	if _any_sailable_region():
+		out.append({"key": "sail_ready", "priority": 88, "cooldown_sec": 45.0, "text": "출항 준비 완료 — 월드맵에서 다음 섬으로 출항하세요!"})
+	# ④ 궁장 합류 (2섬): 진행 중 또는 접근/안내
+	var reg := _get_region()
+	var gj: Dictionary = reg.get("general_join", {}) if reg.get("general_join", {}) is Dictionary else {}
+	if not gj.is_empty() and not general_joined:
+		var gj_dist := absf(king_x - general_join_x)
+		if general_join_event_active:
+			out.append({"key": "general_join_fight", "priority": 86, "cooldown_sec": 12.0, "text": "궁장을 돕는 도깨비 %d마리를 물리치면 합류합니다" % general_join_enemies})
+		elif gj_dist <= 900.0:
+			out.append({"key": "general_join_near", "priority": 86, "cooldown_sec": 25.0, "text": "궁장이 도깨비와 맞서고 있습니다 — 가까이 가서 돕고 합류시키세요"})
+		elif region_idx == 1 and day == 1 and phase == Phase.DAY:
+			out.append({"key": "general_join_guide", "priority": 58, "cooldown_sec": 60.0, "text": "동쪽 성황당 옆에 궁장이 도깨비와 맞서고 있습니다 — 동쪽으로 가서 만나세요"})
+	# ⑤ 해질녘 귀환
+	if phase == Phase.DUSK_WARNING and (not is_in_territory(king_x) or absf(king_x) > 1200.0):
+		out.append({"key": "dusk_return", "priority": 85, "cooldown_sec": 15.0, "text": "해질녘 — 밤이 오기 전에 본진이나 이정표로 돌아가세요"})
+	# ⑥ 밤 방어 첫 안내
+	if phase == Phase.NIGHT and day <= 2 and wave_spawn_queue > 0:
+		out.append({"key": "night_defend", "priority": 64, "cooldown_sec": 40.0, "text": "밤 — 도깨비가 성벽으로 옵니다. 활잡이는 성벽 안쪽에서 쏩니다"})
+	# ⑦ 근처 상호작용 힌트 (짧은 목표)
+	if phase == Phase.DAY or phase == Phase.DUSK_WARNING:
+		for sh in shops:
+			if str(sh.get("id", "")) == "shop_bow" and absf(float(sh["x"]) - king_x) <= 120.0:
+				out.append({"key": "bow_shop_hint", "priority": 60, "cooldown_sec": 40.0, "text": "활 상점 — 백성 모집(1닢) 뒤 활 2닢을 내면 활잡이가 됩니다"})
+		if not quarry.is_empty() and not bool(quarry.get("opened", false)) and absf(float(quarry["x"]) - king_x) <= 150.0:
+			out.append({"key": "quarry_hint", "priority": 60, "cooldown_sec": 40.0, "text": "채석장 — 엽전 10닢을 내면 석벽·석탑 기술이 열립니다"})
+		for w in walls:
+			if not bool(w.get("outer", false)) and int(w["tier"]) == 0 and not bool(w.get("constructing", false)) and absf(float(w["x"]) - king_x) <= 110.0:
+				out.append({"key": "wall_hint", "priority": 55, "cooldown_sec": 40.0, "text": "성벽 터 — 엽전 2닢을 내면 목수가 목책을 짓습니다"})
+				break
+		for sg in small_gates:
+			if not bool(sg.get("destroyed", false)) and absf(float(sg["x"]) - king_x) <= 220.0:
+				if count_units(Job.OFFICER) > 0:
+					out.append({"key": "small_gate_hint", "priority": 62, "cooldown_sec": 35.0, "text": "작은 귀문 — [상황 버튼]으로 무관을 보내면 낮에 봉쇄할 수 있습니다"})
+				else:
+					out.append({"key": "small_gate_need_officer", "priority": 62, "cooldown_sec": 45.0, "text": "작은 귀문 — 무관이 있어야 봉쇄할 수 있습니다 ([무관 승진] 4엽전)"})
+				break
+	# ⑧ 첫 목표 (인트로 직후)
+	if intro_completed and day == 1 and phase == Phase.DAY and tutorial_step == 0:
+		out.append({"key": "goal_day1", "priority": 56, "cooldown_sec": 90.0, "text": "목표 — 성벽을 쌓고 백성을 모아 첫 밤을 지키세요"})
+	return out
+
+
+func _update_play_notify(delta: float) -> void:
+	play_notify_clock += delta
+	if not play_notify_current.is_empty():
+		play_notify_current["timer"] = maxf(0.0, float(play_notify_current.get("timer", 0.0)) - delta)
+		if float(play_notify_current["timer"]) <= 0.0:
+			play_notify_current = {}
+	var cands := _get_play_notify_candidates()
+	if cands.is_empty():
+		return
+	cands.sort_custom(func(a, b): return int(a.get("priority", 0)) > int(b.get("priority", 0)))
+	# 최대 동시 표시 수 = max_simultaneous(기본 1): 표시 중인 알림보다 높은 우선순위만 선점한다
+	var max_sim := maxi(1, int(_play_notify_cfg().get("max_simultaneous", 1)))
+	if play_notify_current.is_empty() == false and max_sim <= 1:
+		if int(play_notify_current.get("priority", -1)) >= int((cands[0] as Dictionary).get("priority", 0)):
+			return
+	var cur_key := str(play_notify_current.get("key", ""))
+	for c in cands:
+		var key := str(c.get("key", ""))
+		if key == cur_key:
+			return
+		var cd := float(c.get("cooldown_sec", _play_notify_cfg().get("default_cooldown_sec", 25.0)))
+		if play_notify_clock - float(play_notify_last.get(key, -99999.0)) < cd:
+			continue
+		var prio := int(c.get("priority", 0))
+		play_notify_current = {"key": key, "text": str(c.get("text", "")), "priority": prio, "timer": _play_notify_duration(prio)}
+		play_notify_last[key] = play_notify_clock
+		play_notify_shown_total += 1
+		return
+
+
+func get_play_notify_text() -> String:
+	if play_notify_current.is_empty() or float(play_notify_current.get("timer", 0.0)) <= 0.0:
+		return ""
+	return str(play_notify_current.get("text", ""))
+
+
 # ---------------- Sprint 13: 디버그 단축 (F9) ----------------
 func toggle_debug_mode() -> bool:
 	debug_mode = not debug_mode
@@ -6128,6 +6295,7 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_K: action = "seal_drop"
 		KEY_L: action = "seal_take"
 		KEY_O: action = "join_site"
+		KEY_PAGEUP: action = "join_clear"
 		KEY_P: action = "hidden_piece"
 		KEY_I: action = "mount_site"
 		KEY_U: action = "next_region"
@@ -6320,6 +6488,14 @@ func apply_debug_action(action: String) -> bool:
 				de_dbg["from_gate"] = "big"
 				_dokkaebi_grab_seal(de_dbg)
 			return true
+		"join_clear":
+			# Sprint 29 라이브 확인: 궁장 합류 이벤트 중인 수호 도깨비를 모두 처치해 합류 완료를 확인
+			var jc_cnt := 0
+			for ji_d in range(dokkaebis.size() - 1, -1, -1):
+				if bool(dokkaebis[ji_d].get("join_guard", false)):
+					_apply_dokkaebi_damage(ji_d, 999.0, "unit", -1)
+					jc_cnt += 1
+			return jc_cnt > 0
 		"join_site":
 			# Sprint 23 라이브 확인: 궁장 합류 지점으로 이동
 			var gj_d: Dictionary = _get_region().get("general_join", {}) if _get_region().get("general_join", {}) is Dictionary else {}
@@ -7318,7 +7494,7 @@ func _resolve_coin_interaction(idx: int) -> void:
 				_set_mount_discovered(mid, true)
 				add_banner("%s 발견! 옥 %d개를 바치면 %s 강림 (좌하단 [봉헌] 버튼)" % [str(ms["label"]), int(ms["cost"]), _mount_label(mid)], 3.5)
 				_autosave("discover_%s" % mid)
-			king_coins = mini(king_max_coins, king_coins + 1)
+			add_yeopjeon(1)
 			if not _is_mount_unlocked(mid):
 				var lock_txt_c := get_mount_site_lock_reason(mid)
 				if lock_txt_c != "":
@@ -7390,7 +7566,7 @@ func _resolve_coin_interaction(idx: int) -> void:
 			add_banner("%s 발견! 엽전 %d닢을 바치면 삽살개가 동반자가 됩니다" % [str(companion_site["label"]), int(companion_site["cost"])], 3.5)
 			_autosave("discover_sapsal")
 		if has_sapsal:
-			king_coins = mini(king_max_coins, king_coins + 1)
+			add_yeopjeon(1)
 			return
 		companion_site["coins"] = int(companion_site.get("coins", 0)) + 1
 		_on_coin_paid(cx)
@@ -8075,6 +8251,12 @@ func get_pouch_free() -> int:
 	return maxi(0, get_pouch_max() - get_pouch_used())
 
 
+func get_coin_capacity() -> int:
+	# Sprint 29 (27): 실제 소지 가능한 엽전 한도 — 옥 1개가 3칸을 차지하므로 그만큼 엽전 자리가 줄어든다
+	var j_slots := maxi(1, int(balance.get_value("pouch", "jade_slots", 3)))
+	return maxi(0, get_pouch_max() - king_jades * j_slots)
+
+
 func is_pouch_full() -> bool:
 	return get_pouch_free() <= 0
 
@@ -8225,6 +8407,15 @@ func _update_dropped_coins(delta: float) -> void:
 		if c.get("claimed", false):
 			dropped_coins.remove_at(i)
 			continue
+		# Sprint 29 (27): 보상·드랍 엽전 자석 — 세자 110px 안의 비-미끼 엽전은 세자 쪽으로 끌려온다
+		# (미끼=bait 제외: 직접 떨어뜨린 지불·뇌물 엽전은 제자리에 있어야 한다)
+		var dcx := float(c["x"])
+		if str(c.get("kind", "burst")) != "bait" and not c.get("claimed", false):
+			var magnet_r := float(balance.get_value("king", "coin_magnet_radius", 110.0))
+			var dxk := king_x - dcx
+			if absf(dxk) <= magnet_r and absf(dxk) > 0.5:
+				var mstep := float(balance.get_value("king", "coin_magnet_speed", 320.0)) * delta
+				c["x"] = clampf(dcx + signf(dxk) * minf(absf(dxk), mstep), world_min_x + 20.0, world_max_x - 20.0)
 		var eff_pickup_r := pickup_r
 		if current_mount == "horse" and king_moving:
 			eff_pickup_r += float(_mount_cfg("horse").get("magnet_radius", 150.0))
@@ -8233,6 +8424,10 @@ func _update_dropped_coins(delta: float) -> void:
 			if add_yeopjeon(1) > 0:
 				play_sfx("coin")
 				dropped_coins.remove_at(i)
+			elif pouch_full_notice_cd <= 0.0:
+				# Sprint 29 (27): 왜 안 주워지는지 보이지 않던 문제 — 가득 참을 짧게 알린다
+				pouch_full_notice_cd = 2.5
+				add_banner("주머니가 가득 찼습니다 — 엽전은 바닥에 남습니다 (옥 %d개가 %d칸 사용)" % [king_jades, king_jades * int(balance.get_value("pouch", "jade_slots", 3))], 2.0)
 
 
 func _update_dropped_jades(delta: float) -> void:
@@ -11641,9 +11836,9 @@ func get_hud_summary_text() -> String:
 		eve_badge += "  |  ⚠ 성벽 밖 노출"
 	var terr_badge := "  |  영토 안" if is_in_territory(king_x) else "  |  영토 밖"
 	if not debug_mode:
-		# 유저 모드: 세계관 안의 요약만 (타이머·위협 배수·좌표·디버그 없음)
-		return "%s · %d일차 · %s · %s%s  |  엽전 %d/%d · 옥 %d%s" % [
-			region_name, day, get_season_name(), p_str, terr_badge, king_coins, get_pouch_max(), king_jades, eve_badge
+		# Sprint 29 (29): 플레이 모드 HUD — 필요한 핵심만 1줄 (섬 이름·일차·시간대·엽전/실제 한도·옥 + 경고 배지)
+		return "%s · %d일차 · %s  |  엽전 %d/%d · 옥 %d%s" % [
+			str(_get_region().get("island_name", region_name)), day, p_str, king_coins, get_coin_capacity(), king_jades, eve_badge
 		]
 	return "%s · %d일차 · %s · %s (%.0f초)  |  엽전(체력): %d/%d · 옥: %d  |  어보: %s  |  부적: %s  |  위협 x%.2f%s" % [
 		region_name, day, get_season_name(), p_str, maxf(0.0, phase_timer), king_coins, king_max_coins, king_jades, seal_str, tal_str, get_wave_scale_multiplier(), eve_badge
@@ -11755,7 +11950,7 @@ func _get_debug_status_text() -> String:
 		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),
 		wl, float(walls[0]["max_hp"]) if walls.size() >= 2 else 0.0, wlt, wr, float(walls[1]["max_hp"]) if walls.size() >= 2 else 0.0, wrt, ",".join(PackedStringArray(outer_txt)),
 		ap_txt, op_txt, ", ".join(PackedStringArray(off_dbg)),
-		king_coins, king_max_coins, king_jades, vault_jades, "해금" if has_quarry_tech else "미해금",
+		king_coins, get_coin_capacity(), king_jades, vault_jades, "해금" if has_quarry_tech else "미해금",
 		get_town_tier(), ",".join(PackedStringArray(tower_tiers)), ",".join(PackedStringArray(fc_tiers)),
 		_ready_outposts_count(), outposts.size(),
 		weather_today, mount_stamina, mount_max_stamina, _opened_chests_count(), jade_chests.size(),
@@ -11784,11 +11979,18 @@ func _update_hud() -> void:
 	if intro_active:
 		return
 	hud_label.text = get_hud_summary_text()
+	# Sprint 29 (29): 플레이 모드(개발자 모드 아님)는 상시 나열 텍스트를 숨기고 필요한 순간에만 보여준다
+	var play_mode_hud := not debug_mode
+	if hud_top_bg != null:
+		var flash_job := job_loss_flash_timer > 0.0
+		hud_top_bg.size = Vector2(830, 120) if debug_mode else Vector2(640, 78 if (flash_job and debug_label != null) else 46)
 	if job_hud_label != null:
 		job_hud_label.text = get_job_hud_text()
 		job_hud_label.add_theme_color_override("font_color", Color(1.0, 0.48, 0.40) if job_loss_flash_timer > 0.0 else Color(0.94, 0.92, 0.84))
+		job_hud_label.visible = debug_mode or job_loss_flash_timer > 0.0
 	if stage_hud_label != null:
 		stage_hud_label.text = get_stage_hud_text()
+		stage_hud_label.visible = debug_mode
 	if seal_alert_label != null:
 		var sat := get_seal_alert_text()
 		seal_alert_label.visible = sat != ""
@@ -11804,6 +12006,10 @@ func _update_hud() -> void:
 		pouch_text_label.text = "주머니 %d/%d" % [get_pouch_used(), get_pouch_max()]
 	if resource_label != null:
 		resource_label.text = "석재 기술: %s" % ("해금" if has_quarry_tech else "미해금")
+	if res_panel != null:
+		res_panel.visible = debug_mode and not intro_active
+	if speed_label != null:
+		speed_label.visible = debug_mode
 	if speed_label != null:
 		var tier_name := "정지"
 		if king_moving:
@@ -11848,21 +12054,42 @@ func _update_hud() -> void:
 		]
 	if explore_label != null:
 		explore_label.text = get_exploration_summary_text() if debug_mode else get_user_exploration_text()
+		explore_label.visible = debug_mode
 	if pool_label != null:
-		var ptxt := get_night_reward_pool_text()
-		pool_label.visible = ptxt != ""
-		pool_label.text = ptxt
+		if debug_mode:
+			var ptxt := get_night_reward_pool_text()
+			pool_label.visible = ptxt != ""
+			pool_label.text = ptxt
+		else:
+			# 플레이 모드: 밤 보상 풀은 짧은 한 줄로만
+			var show_pool_play := night_reward_pool > 0 or phase == Phase.NIGHT
+			pool_label.visible = show_pool_play and night_reward_pool > 0
+			pool_label.text = "밤 보상 풀 %d닢" % night_reward_pool
 	if hidden_hud_label != null:
 		var htxt := get_hidden_piece_summary_text()
 		var hint_txt := get_hidden_piece_hint_text()
 		var warn_txt := jangseung_warn_text if jangseung_warn_timer > 0.0 else ""
-		var hlines: Array = [htxt]
-		if warn_txt != "":
-			hlines.append("⚠ " + warn_txt)
-		elif hint_txt != "":
-			hlines.append(hint_txt)
-		hidden_hud_label.text = "\n".join(PackedStringArray(hlines))
-		hidden_hud_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.46) if warn_txt != "" else Color(0.78, 0.96, 0.84))
+		if debug_mode:
+			var hlines: Array = [htxt]
+			if warn_txt != "":
+				hlines.append("⚠ " + warn_txt)
+			elif hint_txt != "":
+				hlines.append(hint_txt)
+			hidden_hud_label.text = "\n".join(PackedStringArray(hlines))
+			hidden_hud_label.visible = true
+			hidden_hud_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.46) if warn_txt != "" else Color(0.78, 0.96, 0.84))
+		else:
+			# 플레이 모드: 히든피스 목록·힌트 나열은 숨기고, 장승 경고만 짧게 띄운다
+			hidden_hud_label.visible = warn_txt != ""
+			hidden_hud_label.text = "⚠ " + warn_txt if warn_txt != "" else ""
+			hidden_hud_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.46))
+	if notify_label != null:
+		var nt := get_play_notify_text()
+		notify_label.visible = nt != "" and not intro_active
+		if nt != "":
+			notify_label.text = nt
+	if btn_dev != null:
+		btn_dev.visible = debug_mode
 	if drop_gesture_label != null:
 		var show_drop := drop_gesture_active or key_drop_held or drop_gesture_linger > 0.0
 		drop_gesture_label.visible = show_drop
@@ -11883,15 +12110,34 @@ func _update_hud() -> void:
 	if nearby_panel != null and nearby_label != null:
 		var ng := get_nearby_guide_text()
 		if not debug_mode:
+			# Sprint 29 (29): 플레이 모드 — 여러 줄 설명문 대신 첫 줄만 짧게(기본 58자) 보여준다
 			ng = user_mode_text(ng)
+			var first_line := ng
+			var nl_pos := first_line.find("\n")
+			if nl_pos != -1:
+				first_line = first_line.substr(0, nl_pos)
+			var max_ch := int(balance.get_value("play_notify", "nearby_chars_play", 58))
+			if first_line.length() > max_ch:
+				first_line = first_line.substr(0, max_ch - 1) + "…"
+			ng = first_line
 		nearby_panel.visible = ng != ""
+		if debug_mode:
+			nearby_panel.size = Vector2(640, 150)
+			nearby_label.position = Vector2(16, 10)
+			nearby_label.size = Vector2(608, 130)
+			nearby_label.add_theme_font_size_override("font_size", 15)
+		else:
+			nearby_panel.size = Vector2(640, 44)
+			nearby_label.position = Vector2(16, 8)
+			nearby_label.size = Vector2(608, 28)
+			nearby_label.add_theme_font_size_override("font_size", 15)
 		if ng != "":
 			nearby_label.text = ng
 	if btn_worldmap != null:
-		btn_worldmap.text = "월드맵 (M)"
+		btn_worldmap.text = "월드맵 (M)" if debug_mode else "월드맵"
 		for wi in range(get_region_count()):
 			if wi != region_idx and can_sail_to(wi):
-				btn_worldmap.text = "월드맵 (출항 가능!)"
+				btn_worldmap.text = "월드맵 (출항 가능!)" if debug_mode else "월드맵 · 출항 가능!"
 				break
 	if guide_label != null:
 		var th := get_tutorial_hint()
@@ -12320,7 +12566,7 @@ func _setup_intro_ui() -> void:
 
 
 func _intro_hud_nodes() -> Array:
-	return [hud_top_bg, hud_label, status_label, job_hud_label, stage_hud_label, guide_label, banner_label, seal_alert_label, pool_label, hidden_hud_label, drop_gesture_label, jade_panel, res_panel, pouch_canvas, speed_label, stamina_bar, debug_label, explore_label, nearby_panel, btn_drop, btn_mute, btn_volume, btn_worldmap, btn_dev, btn_action, btn_promote, btn_squad, btn_special]
+	return [hud_top_bg, hud_label, status_label, job_hud_label, stage_hud_label, guide_label, banner_label, seal_alert_label, pool_label, notify_label, hidden_hud_label, drop_gesture_label, jade_panel, res_panel, pouch_canvas, speed_label, stamina_bar, debug_label, explore_label, nearby_panel, btn_drop, btn_mute, btn_volume, btn_worldmap, btn_dev, btn_action, btn_promote, btn_squad, btn_special]
 
 
 func _show_intro_ui() -> void:
@@ -12515,7 +12761,32 @@ func start_next_region() -> void:
 # =========================================================
 # Code-drawn Joseon Pixel-Art Rendering
 # =========================================================
+func _is_dev_nameplate_label(label: String) -> bool:
+	# Sprint 29 (29): 개발용/수치 덤프성 이름표 — 플레이 모드에서는 그리지 않는다
+	if label.contains("px") or label.contains("x=") or label.contains("HP") or label.contains("%") or label.contains("감속") or label.contains("보상:") or label.contains("기력/초") or label.contains("본진 ") or label.contains("잠김") or label.contains("다녀오는 중") or label.contains("돌아오는 중"):
+		return true
+	if label == "걷기" or label == "달리기" or label == "전력질주":
+		return true
+	return false
+
+
+func _play_nameplate_allowed(x: float, label: String) -> bool:
+	# Sprint 29 (29): 플레이 모드 이름표 규칙 — 세자 근처(기본 480px)만 · 개발용 수치 라벨 제외 · 화면당 최대 12개
+	if debug_mode:
+		return true
+	var rad := float(balance.get_value("play_notify", "nameplate_radius", 480.0))
+	if absf(x - king_x) > rad:
+		return false
+	if _is_dev_nameplate_label(label):
+		return false
+	return _play_nameplate_count < int(balance.get_value("play_notify", "nameplate_max", 12))
+
+
 func _draw_nameplate(x: float, y: float, label: String, color: Color = Color(1, 1, 1)) -> void:
+	if not _play_nameplate_allowed(x, label):
+		return
+	if not debug_mode:
+		_play_nameplate_count += 1
 	var font_size := 13
 	var txt_size := KOREAN_FONT.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	var w := txt_size.x + 12.0
@@ -12577,6 +12848,7 @@ func _draw_jade_pips(x: float, y: float, paid: int, total: int) -> void:
 
 
 func _draw() -> void:
+	_play_nameplate_count = 0
 	var cam_x: float = cam.position.x if cam != null else king_x
 	var view_l := cam_x - 780.0
 	var view_w := 1560.0
@@ -16470,7 +16742,12 @@ func _apply_region_map_scale() -> void:
 			island_jade_site["x"] = _scale_region_x(float(island_jade_site.get("x", 0.0)))
 		for iev in island_events:
 			iev["x"] = _scale_region_x(float(iev.get("x", 0.0)))
-		for lm in landmarks: lm["x"] = _scale_region_x(float(lm["x"]))
+		# Sprint 29 (28): 랜드마크는 섬 스케일을 따르되(약수터 = 기력 회복 지점과 같은 자리),
+		# 큰 귀문(7084) 바로 앞 등대(6525)·보물(6760)은 고정한다 — 2섬(×1.4)에서 보물이 6963까지 밀려 귀문과 121px로 붙던 겹침 해소
+		for lm in landmarks:
+			if str(lm.get("id", "")) == "lighthouse" or str(lm.get("id", "")) == "treasure":
+				continue
+			lm["x"] = _scale_region_x(float(lm["x"]))
 		for sp in signposts: sp["x"] = _scale_region_x(float(sp["x"]))
 		for jc in jade_chests: jc["x"] = _scale_region_x(float(jc["x"]))
 		for st in stone_statues: st["x"] = _scale_region_x(float(st["x"]))
@@ -16832,9 +17109,19 @@ func _complete_general_join(gj: Dictionary) -> void:
 	general["state"] = GeneralState.FOLLOW_KING
 	general["x"] = king_x - king_facing * 56.0
 	general["bubble"] = ""
+	# Sprint 29 (25): 합류의 실질 효과를 분명히 — 궁장(장수)과 함께 부하 무관 1명이 일행에 합류한다
+	var sub_x := clampf(king_x + 46.0 * (1.0 if king_facing >= 0.0 else -1.0), world_min_x + 120.0, world_max_x - 120.0)
+	_spawn_unit(Job.OFFICER, sub_x)
+	var sub_u: Dictionary = units[units.size() - 1]
+	_ensure_officer_stats(sub_u)
+	sub_u["officer_mode"] = "idle"
+	sub_u["officer_slot_side"] = SLOT_UNASSIGNED
+	_add_float_text("궁장 합류!", king_x, Color(0.60, 0.96, 1.0))
 	_ensure_archer_shop()
-	add_banner(str(gj.get("banner", "궁장 합류! 활 상점이 열립니다")), 4.5)
-	_spawn_particles("spark", king_x, 22)
+	add_banner(str(gj.get("banner", "궁장 합류! 궁장과 부하 무관 1명이 일행에 합류합니다")), 4.5)
+	_spawn_particles("spark", king_x, 26)
+	_spawn_particles("spark", general["x"], 14)
+	shake_timer = maxf(shake_timer, 0.35)
 	play_sfx("win")
 	_autosave("general_join")
 

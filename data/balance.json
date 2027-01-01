@@ -14,7 +14,10 @@
     "max_coins": 20,
     "coin_pickup_radius": 44.0,
     "hit_invuln_sec": 0.0,
-    "hit_drop_fallback": 2
+    "hit_drop_fallback": 2,
+    "coin_magnet_radius": 110.0,
+    "coin_magnet_speed": 320.0,
+    "note": "엽전은 바닥에 떨어져 1.5초 뒤부터 획득 가능 · coin_pickup_radius 44px 안이면 주머니로 들어가고, coin_magnet_radius 110px 안의 비-미끼 엽전은 세자 쪽으로 천천히 끌려온다 (미끼=bait 제외)"
   },
   "pouch": {
     "capacities": [
@@ -32,7 +35,8 @@
     "hit_drop_coins": 2,
     "vault_x": -253.0,
     "jade_allowed_from_day": 2,
-    "hit_drop_jades": 1
+    "hit_drop_jades": 1,
+    "note": "coin_slots 1 · jade_slots 3 — 엽전 1닢=1칸, 옥 1개=3칸. 실제 엽전 한도 = get_pouch_max() - king_jades*jade_slots"
   },
   "cycle": {
     "day_duration_sec": 90.0,
@@ -699,7 +703,7 @@
         "note": "표준 구성"
       },
       "unlock_features": [
-        "활잡이 1·목수 1 시작 · 궁장 없음 · 기본 활 상점 운영",
+        "활잡이 1·목수 1 시작 · 궁장 없음 · 기본 활 상점 운영 (은둔자 장수 없음)",
         "채석장이 첫 번째 서쪽 귀문 바로 안쪽",
         "조랑말 시작 탈것",
         "히든피스: 장승·솟대·돌탑"
@@ -826,32 +830,34 @@
       },
       "unlock_features": [
         "맵 1.4배 확장 · 붉은 단풍 지대",
-        "궁장 합류 이벤트 · 활 상점 개방",
+        "활 상점 상륙 즉시 개방 (활잡이 1+목수 1 승선)",
+        "궁장 합류 이벤트 (동쪽 성황당 옆) · 부하 무관 1명 합류",
+        "채석장이 서쪽 첫 귀문 바로 안쪽",
         "황소 탈것 (엽전 주머니 +8)",
         "히든피스: 장승·솟대·돌탑"
       ],
       "has_general": true,
       "has_archer_shop": true,
-      "archer_shop_requires_general": true,
+      "archer_shop_requires_general": false,
       "mount_unlock": "bull",
       "general_join": {
-        "x": 5600.0,
-        "label": "궁장이 버티는 늪지",
+        "x": 3036.0,
+        "label": "궁장이 버티는 늪지 (동쪽 성황당 옆)",
         "radius": 180.0,
         "ambush_count": 2,
         "ambush_variant": "swift",
-        "banner": "궁장 합류! 도깨비와 맞서 버티던 궁장이 세자 일행에 합류합니다 — 활 상점 개방"
+        "banner": "궁장 합류! 궁장이 부하 무관 1명과 함께 일행에 합류합니다 — 궁장이 함께 싸우고(공격력 2.5 · 사거리 260) 밤엔 약한 성벽을 지킵니다"
       },
       "extra_jade_chests": [
         {
           "id": "chest_r1_near",
           "label": "이끼 낀 보석 상자",
-          "x": 1150.0,
+          "x": 6050.0,
           "jades": 2,
           "cost": 2
         }
       ],
-      "quarry_x": -9200.0,
+      "quarry_x": -3160.0,
       "bg_profile": {
         "style": "maple_hills",
         "fog": 0.2,
@@ -977,7 +983,7 @@
       "has_general": true,
       "has_archer_shop": true,
       "mount_unlock": "noru",
-      "quarry_x": 12500.0,
+      "quarry_x": -3160.0,
       "bg_profile": {
         "style": "ganghwa_mudflat",
         "fog": 0.6,
@@ -1102,7 +1108,7 @@
       "has_general": true,
       "has_archer_shop": true,
       "mount_unlock": "tiger",
-      "quarry_x": 10500.0,
+      "quarry_x": -3160.0,
       "bg_profile": {
         "style": "hanyang_ruins",
         "fog": 0.25,
@@ -1431,7 +1437,7 @@
     {
       "id": "spring",
       "label": "약수터 (산삼)",
-      "x": -6699.0,
+      "x": -6660.0,
       "cost": 3,
       "reward": "stamina"
     },
@@ -1445,14 +1451,14 @@
     {
       "id": "lighthouse",
       "label": "뱃길 등대",
-      "x": 6578.0,
+      "x": 6525.0,
       "cost": 4,
       "reward": "lighthouse"
     },
     {
       "id": "treasure",
       "label": "숨겨진 보물 상자",
-      "x": 6831.0,
+      "x": 6760.0,
       "cost": 5,
       "reward": "treasure"
     }
@@ -1539,7 +1545,7 @@
     ],
     "hidden_tree_x": -2783.0,
     "hidden_shrine_x": 3289.0,
-    "dice_x": 3036.0,
+    "dice_x": 5800.0,
     "peddler_x": 2277.0,
     "starter_vagrants": [
       -396.0,
@@ -2184,7 +2190,7 @@
     },
     {
       "id": "dt_43",
-      "x": 6705.0,
+      "x": 6200.0,
       "zone": "동쪽 내곽",
       "label": "동쪽 들판 소나무",
       "thick": false
@@ -2789,7 +2795,7 @@
       {
         "id": "spring",
         "label": "약수터",
-        "x": -6699.0
+        "x": -6660.0
       },
       {
         "id": "meadow_e",
@@ -3128,7 +3134,7 @@
         "id": "exp_w_16",
         "kind": "npc_help",
         "label": "도움 필요한 은둔 화공 (서쪽)",
-        "x": -55458.0,
+        "x": -55400.0,
         "cost": 1,
         "coins_base": 6
       },
@@ -3887,5 +3893,19 @@
     ],
     "skip_banner": "인트로를 건너뛰었습니다 — 본진에서 바로 시작합니다",
     "note": "새 게임 시작 시 4단계 인트로(활잡이→세자→보부상→본진) · Esc/Enter/건너뛰기 버튼으로 스킵 가능 · 보부상 엽전 2닢은 스킵해도 지급 · 종료 후 활잡이 1+목수 1 시작 구성 유지"
+  },
+  "play_notify": {
+    "max_simultaneous": 1,
+    "duration_by_priority": {
+      "critical": 3.5,
+      "urgent": 3.0,
+      "objective": 3.0,
+      "hint": 2.5
+    },
+    "default_cooldown_sec": 25.0,
+    "nameplate_radius": 480.0,
+    "nameplate_max": 12,
+    "nearby_chars_play": 58,
+    "note": "플레이 모드(개발자 모드 아님) 적시 알림: 한 번에 1줄(최대 동시 1), 우선순위 높은 알림만 선점, 같은 key는 쿨다운 뒤 재표시. nameplate_radius 안의 이름표만 최대 nameplate_max 개 표시"
   }
 }

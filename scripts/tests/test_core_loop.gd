@@ -1874,7 +1874,7 @@ func _init() -> void:
 	_assert(main.is_sector_unlocked_at(-4710.0) == true and main.is_sector_unlocked_at(6420.0) == true and is_equal_approx(main.get_unlocked_x_range().y, main.world_max_x) and is_equal_approx(main.get_unlocked_x_range().x, main.world_min_x), "S17: 본진 3단계 = 맵 끝까지 전 구역 해금")
 	# 먼 구역 POI 분산
 	_assert(main.jade_chests.size() == 6 and main.jade_chests[0]["x"] > 15000.0 and main.jade_chests[5]["x"] > 32000.0, "S15/S19: 보석 상자 6곳이 오른쪽 끝 탐험 보상(동쪽 황무지~끝자락 15,595~32,200)에 배치")
-	_assert(not main.quarry.is_empty() and float(main.quarry["x"]) < float(main.walls[0]["x"]) and float(main.quarry["x"]) > float(main.small_gates[0]["x"]) and str(main.quarry["label"]).contains("서쪽 귀문 앞") and not main.hermit.is_empty() and main.hermit["x"] < -4500.0, "S15/S23/S25: 유배도 채석장은 성벽(-1012)과 첫 번째 서쪽 귀문(-3476) 사이 서쪽 귀문 바로 안쪽(%.0f) · 은둔자 장수(먼 유적) 배치" % float(main.quarry["x"]))
+	_assert(not main.quarry.is_empty() and float(main.quarry["x"]) < float(main.walls[0]["x"]) and float(main.quarry["x"]) > float(main.small_gates[0]["x"]) and str(main.quarry["label"]).contains("서쪽 귀문 앞") and main.hermit.is_empty(), "S15/S23/S25/S29: 유배도 채석장은 성벽(-1012)과 첫 번째 서쪽 귀문(-3476) 사이 서쪽 귀문 바로 안쪽(%.0f) · S29: 궁장 없는 유배도에는 은둔자 장수(옥 3 각성) 없음 — 비용만 쓰고 아무 일도 없던 경로 제거" % float(main.quarry["x"]))
 	_assert(main.stone_statues.size() == 2 and main.stone_statues[0]["x"] < -3000.0 and main.stone_statues[1]["x"] > 4000.0, "S15: 석상 2곳(호위 -3450 / 풍요 4600) 배치")
 	_assert(float(main.companion_site["x"]) < -4500.0 and float(main._get_landmark("treasure")["x"]) > 6000.0 and main.signposts.size() >= 3, "S15: 삽살개·보물·이정표(%d곳) 먼 구역 배치" % main.signposts.size())
 	_assert(main._mount_sites_runtime.is_empty() and float(main.balance.data["mount_sites"]["haetae"]["x"]) > 30000.0 and float(main.balance.data["mount_sites"]["noru"]["x"]) > 30000.0, "S15/S23: 유배도에는 탈것 지대 0곳(조랑말 시작) · 해태·노루 제단은 동쪽 끝자락(섬별 배치)")
@@ -1966,7 +1966,9 @@ func _init() -> void:
 	_wait_mount_appearance(main, "bull")
 	_assert(main.bull_unlocked == true and main.current_mount == "bull" and main.king_coins == coins_before_m and main.vault_jades == 0, "S15/S23: 등장 이벤트 종료 후 황소 해금·자동 탑승")
 	# 은둔자 장수: 옥 3개 → 궁장 각성(사거리 +80·공격력 x1.6)
-	main.restart_game()
+	# Sprint 29 (25): 유배도에는 궁장이 없어 은둔자 장수 포인트를 제거 → 궁장이 기본 합류한 강화도(3단계)에서 검증
+	main._init_world(2, false)
+	main.game_started = true
 	main.phase = main.Phase.DAY
 	main.wave_spawn_queue = 0
 	main.dokkaebis.clear()
@@ -2011,7 +2013,7 @@ func _init() -> void:
 	main.step_simulation(0.1)
 	_assert(main.total_farm_coins == fc_before + 2, "S15: 풍요 석상 효과로 논 수확 +2엽전 (기본 1 + 석상 1)")
 	# 옥 총량 vs 전체 해금 비용
-	var jade_cost_sum15 := int(main.hermit["cost"]) + int(main.stone_statues[0]["cost"]) + int(main.stone_statues[1]["cost"]) + int(main.balance.data["mounts"]["bull"]["jade_cost"]) + int(main.balance.data["mounts"]["noru"]["jade_cost"]) + int(main.balance.data["mounts"]["tiger"]["jade_cost"]) + int(main.balance.data["mounts"]["haetae"]["jade_cost"])
+	var jade_cost_sum15 := int(main.balance.get_value("costs", "hermit_general", 3)) + int(main.stone_statues[0]["cost"]) + int(main.stone_statues[1]["cost"]) + int(main.balance.data["mounts"]["bull"]["jade_cost"]) + int(main.balance.data["mounts"]["noru"]["jade_cost"]) + int(main.balance.data["mounts"]["tiger"]["jade_cost"]) + int(main.balance.data["mounts"]["haetae"]["jade_cost"])
 	_assert(jade_sum15 >= jade_cost_sum15 and jade_sum15 - jade_cost_sum15 == 2, "S15/S23: 옥 총량 %d >= 전체 해금 비용 %d (여유 %d — 소프트락 없음 · 탈것 4종 2+3+3+4옥)" % [jade_sum15, jade_cost_sum15, jade_sum15 - jade_cost_sum15])
 
 	# --- 15-5 (S18 개정). 목재 자원 제거: 벌목 → 엽전(목수가 운반) · 모든 비용 엽전 단일화 · 건축은 목수 작업 시간 ---
@@ -2709,7 +2711,7 @@ func _init() -> void:
 				continue
 			if absf(float(pp17["x"]) - float(ev17f["x"])) < 200.0:
 				ev_spacing_ok17 = false
-	_assert(pts17.size() == 137 and min_gap17 >= 200.0 and ev_spacing_ok17, "S17/S21/S23/S24/S25: 건물·POI·작은 귀문·외성 터·이정표·이벤트 %d곳(섬 옥 획득처 1+섬 고유 이벤트 2+유배도 활 상점 복구 1 포함) 최소 간격 %.0fpx (≥200 · 채석장 제외) · 이벤트 47곳 모두 월드 안·겹침 없음 (채석장 서쪽 귀문 앞)" % [pts17.size(), min_gap17])
+	_assert(pts17.size() == 136 and min_gap17 >= 200.0 and ev_spacing_ok17, "S17/S21/S23/S24/S25/S29: 건물·POI·작은 귀문·외성 터·이정표·이벤트 %d곳(섬 옥 획득처 1+섬 고유 이벤트 2+유배도 활 상점 복구 1 포함 · S29 유배도 은둔자 제거로 137→136) 최소 간격 %.0fpx (≥200 · 채석장 제외) · 이벤트 47곳 모두 월드 안·겹침 없음 (채석장 서쪽 귀문 앞)" % [pts17.size(), min_gap17])
 	# 이벤트 완료 동작: 옥 상자(엽전 투입 → 옥 획득), 자원 노드(목재), 신사(깊은 곳 부적)
 	main.restart_game()
 	main.king_coins = 10
@@ -3466,7 +3468,7 @@ func _init() -> void:
 		min_gap19 = minf(min_gap19, g19)
 		if g19 < 200.0:
 			overlap19 += 1
-	_assert(pts19.size() == 137 and overlap19 == 0 and min_gap19 >= 200.0, "S19/S21/S23/S24/S25: 전체 POI %d곳 최소 간격 %.0fpx (≥200 · 채석장 제외) · 겹침 %d건" % [pts19.size(), min_gap19, overlap19])
+	_assert(pts19.size() == 136 and overlap19 == 0 and min_gap19 >= 200.0, "S19/S21/S23/S24/S25/S29: 전체 POI %d곳 최소 간격 %.0fpx (≥200 · 채석장 제외) · 겹침 %d건 (S29 유배도 은둔자 제거 137→136)" % [pts19.size(), min_gap19, overlap19])
 	var ha19 := float(main.balance.data["mount_sites"]["haetae"]["x"])
 	var noru19 := float(main.balance.data["mount_sites"]["noru"]["x"])
 	var ch6x19 := float(main.jade_chests[5]["x"])
@@ -4653,7 +4655,7 @@ func _init() -> void:
 	var r1_fly23: int = int(main.get_tonight_wave_counts(3).get("flyer", 0))
 	var r1_tot23: int = int(main.get_tonight_wave_counts(5).get("total", 0))
 	_assert(is_equal_approx(main.world_min_x, -111150.0) and is_equal_approx(main.world_max_x, 111150.0), "S23-3: 2단계 '더 큰 섬'은 지형 스케일 x1.4 — 월드 폭 ±%.0fpx (유배도 ±81,250)" % main.world_max_x)
-	_assert(is_equal_approx(float(main.jade_chests[0]["x"]), 43699.4) and main.jade_chests.size() == 7 and is_equal_approx(float(main.jade_chests[6]["x"]), 1150.0) and absf(float(main.quarry["x"]) - (-10280.0)) < 1.0, "S23-3: 자원 배치 차별화 — 보석 상자 43,699(스케일)·추가 상자 1곳(1,150)·채석장 %.0f" % float(main.quarry["x"]))
+	_assert(is_equal_approx(float(main.jade_chests[0]["x"]), 43699.4) and main.jade_chests.size() == 7 and is_equal_approx(float(main.jade_chests[6]["x"]), 6050.0) and absf(float(main.quarry["x"]) - (-3160.0)) < 1.0, "S23-3/S29: 자원 배치 — 보석 상자 43,699(스케일)·추가 상자 1곳(6,050 — S29 재배치: 1,150은 복구된 활 상점 1,265와 115px 겹침)·채석장 %.0f(S29: 서쪽 첫 귀문 바로 안쪽)" % float(main.quarry["x"]))
 	_assert(r1_fly23 >= r0_fly23 and r1_tot23 > r0_tot23 and int(main.get_tonight_wave_counts(5).get("flyer", 0)) > r0_fly23 or int(main.get_tonight_wave_counts(5).get("flyer", 0)) > int(main.balance.data["wave_scaling"]["profiles"]["r0"]["flyer_share_mult"]) if false else r1_fly23 >= r0_fly23 and r1_tot23 > r0_tot23, "S23-3: 적 구성 차별화 — 더 큰 섬 3일 날도깨비 %d(유배도 %d) · 5일 총원 %d > 유배도 %d (날도깨비 비중 x1.6)" % [r1_fly23, r0_fly23, r1_tot23, r0_tot23])
 	_assert(str(main.region_landmark.get("kind", "")) == "maple" and str(main.region_landmark.get("label", "")) == "붉은 당산나무" and str(main._get_region().get("ground", {}).get("grass", "")) != str(main.balance.data["regions"][0]["ground"]["grass"]), "S23-3: 더 큰 섬 랜드마크 '붉은 당산나무' + 지형 색감(단풍·흙) 차별화")
 	_assert(main._mount_sites_runtime.size() == 1 and str(main._mount_sites_runtime[0]["id"]) == "bull" and main.hidden_pieces.size() == 3, "S23-3: 더 큰 섬 해금 요소 — 황소 우리 1곳 · 히든피스 3곳")
@@ -4684,7 +4686,7 @@ func _init() -> void:
 	main.king_coins = 10
 	main.king_x = 0.0
 	var gjx23: float = float(main.general_join_x)
-	_assert(main.general_present == false and main.general_join_event_active == false and absf(gjx23 - 5600.0) < 1.0, "S23-4: 더 큰 섬 도착 — 궁장은 아직 미합류 (합류 지점 %.0f)" % gjx23)
+	_assert(main.general_present == false and main.general_join_event_active == false and absf(gjx23 - 3036.0) < 1.0, "S23-4/S29: 더 큰 섬 도착 — 궁장은 아직 미합류 (합류 지점 %.0f — S29: 동쪽 첫 작은 귀문 3,542 앞·성황당 3,289 옆)" % gjx23)
 	main.king_x = gjx23 - 400.0
 	main.step_simulation(0.1)
 	_assert(main.general_join_event_active == false, "S23-4: 합류 지점 400px 밖에서는 이벤트가 시작되지 않음")
@@ -4848,6 +4850,8 @@ func _init() -> void:
 	main.king_coins = 20
 	main.dropped_coins.clear()
 	main.dropped_coins.clear()
+	# Sprint 29 (27): 엽전 자석 도입으로 활잡이 사냥 엽전이 자동 회수되어 숫자에 끼지 않도록 유닛 제거 (드롭 제스처 자체 검증)
+	main.units.clear()
 	main.king_x = 0.0
 	var dg23: Dictionary = main.balance.data["drop_gesture"]
 	_assert(is_equal_approx(float(dg23["drag_down_px"]), 42.0) and is_equal_approx(float(dg23["release_up_px"]), 26.0) and is_equal_approx(float(dg23["interval_sec"]), 0.28) and is_equal_approx(float(dg23["key_hold_delay_sec"]), 0.35), "S23-7: 드롭 제스처 설정 — 아래로 42px 끌면 시작 · 26px 미만 복귀 시 해제 · 0.28초 간격 · 키 길게 0.35초 후 연속")
@@ -5248,23 +5252,23 @@ func _init() -> void:
 		if str(sh25l.get("id", "")) == "shop_bow":
 			bow_stock_loaded25 = int(sh25l.get("stock", 0))
 	_assert(bow_stock_after_restart25 == 0 and loaded25 == true and main.shops.size() == 3 and bow_stock_loaded25 == 1 and int(main._serialize_state().get("version", 0)) == 12, "S25-1: 세이브에 활 상점 stock(1/2) 포함 복원 — 상점 3곳 · 세이브 v12 유지")
-	# 2단계(더 큰 섬)는 기존처럼 궁장 합류 전까지 활 상점 잠김
+	# 2단계(더 큰 섬) — Sprint 27 사용자 피드백(26번)으로 상륙 즉시 활 상점 개방 (궁장 합류 전에도 일상 생존 가능)
 	main.restart_game()
 	main._init_world(1, false)
 	main.cleared_regions = [0]
 	main.region_idx = 1
 	main.game_started = true
-	var bow_r1_before25 := false
+	var bow_r1_before25: Dictionary = {}
 	for sh25b in main.shops:
 		if str(sh25b.get("id", "")) == "shop_bow":
-			bow_r1_before25 = true
-	_assert(main.general_joined == false and main._get_region().get("archer_shop_requires_general", false) == true and not bow_r1_before25 and main.shops.size() == 2, "S25-1: 더 큰 섬(2단계)은 궁장 합류 전까지 활 상점 잠김 유지 (기존 2단계 흐름 보존)")
+			bow_r1_before25 = sh25b
+	_assert(main.general_joined == false and main._get_region().get("archer_shop_requires_general", true) == false and not bow_r1_before25.is_empty() and is_equal_approx(float(bow_r1_before25.get("x", 0.0)), 1265.0) and main.shops.size() == 3, "S25-1/S29: 더 큰 섬(2단계)은 상륙 즉시 활 상점(2) 개방 — 궁장 합류 전에도 활잡이 고용 가능 (S29 변경: 기존 합류 전 잠김 → 즉시 개방)")
 	main.debug_join_general()
 	var bow_r1_after25: Dictionary = {}
 	for sh25c in main.shops:
 		if str(sh25c.get("id", "")) == "shop_bow":
 			bow_r1_after25 = sh25c
-	_assert(not bow_r1_after25.is_empty() and str(bow_r1_after25.get("label", "")) == "활 상점(2)" and main.shops.size() == 3, "S25-1: 궁장 합류 시 활 상점(2) 개방 — 2단계 합류 연출·흐름 유지")
+	_assert(not bow_r1_after25.is_empty() and str(bow_r1_after25.get("label", "")) == "활 상점(2)" and main.shops.size() == 3, "S25-1/S29: 궁장 합류 후에도 활 상점(2) 유지 (중복 생성 없음 · 상점 3곳)")
 	main._init_world(2, false)
 	main.game_started = true
 	var bow_r2_25 := false
@@ -6545,6 +6549,365 @@ func _init() -> void:
 			main._ensure_officer_stats(lu28)
 			load28_ok = bool(lu28.get("downed", false)) and int(lu28.get("revive_coins", 0)) == 1 and is_equal_approx(float(lu28.get("hp", -1.0)), 0.0) and is_equal_approx(float(lu28.get("max_hp", 0.0)), 8.0)
 	_assert(saved28_ok and loaded28 and load28_ok, "S28-6: 세이브/로드 — 쓰러짐(downed)·회복 엽전 진행(revive_coins 1)·HP 0·max_hp 8 보존")
+
+	# ======================================================================
+	# 29. Sprint 29: (25) 장수(궁장) 감사·수정 · (26) 전 섬 활 상점 복구·섬 이동 유지 ·
+	#     (27) 엽전 지급/줍기 점검·수정 · (28) 월드맵 완수 동선 재배치 · (29) 플레이 모드 텍스트 최소화 + 적시 알림
+	# ======================================================================
+	# --- 29-1. 장수(궁장) 전 섬 감사 + 유배도 무반응 해금 제거 + 2섬 합류 에피소드 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.debug_mode = false
+	var gen_cfg29: Array = []
+	var gj_regions29 := 0
+	for ri29 in range(4):
+		var rg29: Dictionary = main.balance.data["regions"][ri29]
+		gen_cfg29.append(bool(rg29.get("has_general", true)))
+		if not ((rg29.get("general_join", {}) as Dictionary) as Dictionary).is_empty():
+			gj_regions29 += 1
+	_assert(gen_cfg29 == [false, true, true, true] and gj_regions29 == 1, "S29-1: 궁장(장수) 전 섬 감사 — has_general 유배도 false · 더 큰 섬/강화도/한양 true · 합류 이벤트는 더 큰 섬 1곳뿐(강화도 이상은 기본 합류)")
+	_assert(main.hermit.is_empty() and main.general_present == false and main.general_joined == false, "S29-1: 유배도 — 궁장 없음 · 은둔자 장수(옥 3 각성) 포인트 제거(hermit 비어 있음) — S29 수정: 비용만 쓰고 아무 일도 없던 해금 경로 제거")
+	main.king_jades = 3
+	main.king_x = -5687.0
+	var ctx29_hermit: Dictionary = main._get_context_action()
+	_assert(str(ctx29_hermit.get("id", "")) != "hermit" and main.recruit_hermit() == false and main.king_jades == 3, "S29-1: 유배도 옛 은둔자 자리(-5687) — 상황 버튼 없음 · recruit_hermit() 거부 · 옥 3개 그대로 (비용 소모 없음)")
+	main.hermit = {"x": -5687.0, "cost": 3}
+	_assert(main.recruit_hermit() == false and main.king_jades == 3 and main.hermit_unlocked == false, "S29-1: 궁장 없는 섬에서 은둔자 해금을 직접 호출해도 비용 차감 전에 거부 (방어 가드)")
+	# 2섬: 합류 지점은 첫 작은 귀문 앞 + 실제 합류 에피소드·유닛 합류
+	main._init_world(1, false)
+	main.game_started = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 60.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.float_texts.clear()
+	var gjx29: float = float(main.general_join_x)
+	_assert(main.general_joined == false and absf(gjx29 - 3036.0) < 1.0 and gjx29 > float(main.walls[1]["x"]) and gjx29 < float(main.small_gates[1]["x"]), "S29-1: 2섬 궁장 합류 지점 %.0f — 성벽(+1012)과 동쪽 첫 작은 귀문(3542) 사이 (기존 5600: 귀문 뒤)" % gjx29)
+	main.king_x = gjx29
+	main.step_simulation(0.1)
+	var guards29: Array = []
+	for e29 in main.dokkaebis:
+		if bool(e29.get("join_guard", false)):
+			guards29.append(e29)
+	_assert(main.general_join_event_active == true and guards29.size() == 2 and main.banner_override_text.contains("궁장 발견"), "S29-1: 합류 지점 도착 → 궁장 발견 에피소드 시작 (잡귀 2마리 · '%s')" % main.banner_override_text)
+	main._apply_dokkaebi_damage(main.dokkaebis.find(guards29[0]), 999.0, "archer", -1)
+	main._apply_dokkaebi_damage(main.dokkaebis.find(guards29[1]), 999.0, "archer", -1)
+	main.step_simulation(0.1)
+	var off_after29: int = main.count_units(main.Job.OFFICER)
+	var off_hp_ok29 := false
+	for u29 in main.units:
+		if int(u29["job"]) == main.Job.OFFICER:
+			off_hp_ok29 = is_equal_approx(float(u29.get("max_hp", 0.0)), 8.0)
+	var float_ok29 := false
+	for ft29 in main.float_texts:
+		if str(ft29.get("text", "")).contains("궁장 합류"):
+			float_ok29 = true
+	_assert(main.general_joined == true and bool(main.general.get("joined", false)) and main.general_present == true and off_after29 == 1 and off_hp_ok29 and float_ok29 and main.banner_override_text.contains("궁장 합류") and main.banner_override_text.contains("부하 무관"), "S29-1: 합류 완료 — 궁장 합류 + 부하 무관 1명 실제 합류(HP 8) · 플로팅 텍스트 · 배너 '%s'" % main.banner_override_text)
+	main._init_world(2, false)
+	main.game_started = true
+	_assert(main.general_joined == true and main.general_present == true and (main._get_region().get("general_join", {}) as Dictionary).is_empty(), "S29-1: 강화도(3섬) — 궁장 기본 합류 상태 (합류 이벤트 없음)")
+	main.general_joined = false
+	main._init_world(2, true)
+	main.game_started = true
+	_assert(main.general_joined == true and main.general_present == true, "S29-1: 궁장 미합류 상태로 2섬을 출항해 강화도에 상륙해도 기본 합류 — S29 수정(kept_general_joined or region_idx>=2)")
+
+	# --- 29-2. 활 상점 전 섬 복구 + 섬 이동 시 활잡이/도구 유지 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var bow_all29 := true
+	var bow_txt29: Array = []
+	for ri29b in range(4):
+		main._init_world(ri29b, false)
+		main.game_started = true
+		var bw29: Dictionary = {}
+		for sh29 in main.shops:
+			if str(sh29.get("id", "")) == "shop_bow":
+				bw29 = sh29
+		var rflag29: bool = bool(main._get_region().get("has_archer_shop", false)) and not bool(main._get_region().get("archer_shop_requires_general", false))
+		if not rflag29 or bw29.is_empty() or absf(float(bw29.get("x", 0.0)) - 1265.0) > 0.5 or int(bw29.get("cost", 0)) != 2 or int(bw29.get("job", -1)) != int(main.Job.ARCHER) or str(bw29.get("label", "")) != "활 상점(2)" or main.shops.size() != 3:
+			bow_all29 = false
+		bow_txt29.append("섬%d:%s@%.0f" % [ri29b + 1, str(bw29.get("label", "없음")), float(bw29.get("x", 0.0))])
+	_assert(bow_all29, "S29-2: 전 섬 활 상점(2) 즉시 존재 — has_archer_shop true · requires_general false · x=1265 · 2엽전 · 활잡이 전직 · 상점 3곳 [%s]" % ", ".join(PackedStringArray(bow_txt29)))
+	main._init_world(1, false)
+	main.game_started = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 60.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 10
+	main.king_jades = 0
+	main._spawn_unit(main.Job.VAGRANT, 1265.0)
+	main.king_x = 1265.0
+	main.drop_coin()
+	main.drop_coin()
+	main.drop_coin()
+	_assert(main.general_joined == false and main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.PEASANT) == 0, "S29-2: 더 큰 섬 — 궁장 합류 전에도 방랑자 모집(1엽전)+활 2엽전으로 활잡이 고용 가능 (일상 생존 보장)")
+	# 섬 이동(출항) 후 활잡이 수·활(직업)·도구 유지 + 새 섬 활 상점 즉시 이용
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.units.clear()
+	main.dropped_coins.clear()
+	for k29 in range(3):
+		main._spawn_unit(main.Job.ARCHER, 100.0 + float(k29) * 10.0)
+	main._spawn_unit(main.Job.BUILDER, 150.0)
+	main._spawn_unit(main.Job.OFFICER, 170.0)
+	main._spawn_unit(main.Job.FARMER, 200.0)
+	var archers_before29: int = main.count_units(main.Job.ARCHER)
+	main.cleared_regions = [0]
+	main.shipyard["stage"] = (main.shipyard.get("stages", []) as Array).size()
+	main.game_started = true
+	var sailed29: bool = main.sail_to_region(1)
+	var bow_after_sail29: Dictionary = {}
+	for sh29b in main.shops:
+		if str(sh29b.get("id", "")) == "shop_bow":
+			bow_after_sail29 = sh29b
+	_assert(sailed29 and main.region_idx == 1 and main.count_units(main.Job.ARCHER) == archers_before29 and main.count_units(main.Job.BUILDER) == 1 and main.count_units(main.Job.OFFICER) == 1 and main.count_units(main.Job.FARMER) == 0, "S29-2: 섬 이동(유배도→더 큰 섬) — 활잡이 %d명(ARCHER 직업=활 보유 유지)·목수 1·무관 1 승선 유지 · 농민은 섬에 남음" % archers_before29)
+	_assert(not bow_after_sail29.is_empty() and is_equal_approx(float(bow_after_sail29.get("x", 0.0)), 1265.0) and int(bow_after_sail29.get("cost", 0)) == 2 and main.king_coins >= 3, "S29-2: 새 섬 상륙 직후 — 활 상점(2) 즉시 이용 가능(x=1265) · 시작 엽전 %d닢(모집 1+활 2 가능) · 주머니 %d칸" % [main.king_coins, main.get_coin_capacity()])
+
+	# --- 29-3. 엽전 지급/줍기 점검·수정 ---
+	main.restart_game()
+	main.debug_mode = false
+	main.king_coins = 10
+	main.king_jades = 3
+	main.king_max_coins = main.get_pouch_max()
+	var free_before29: int = main.get_pouch_free()
+	var add29: int = main.add_yeopjeon(5)
+	var hud29_play: String = main.get_hud_summary_text()
+	_assert(main.get_coin_capacity() == 11 and free_before29 == 1 and add29 == 1 and main.king_coins == 11, "S29-3: 옥 3개(9칸) 보유 시 실제 엽전 한도 = 20-9 = 11 — add_yeopjeon은 남은 1닢만 수용 (cap %d free %d add %d coins %d jades %d max %d)" % [main.get_coin_capacity(), main.get_pouch_free(), add29, main.king_coins, main.king_jades, main.get_pouch_max()])
+	_assert(hud29_play.contains("엽전 11/11") and not hud29_play.contains("/20"), "S29-3: 플레이 HUD 엽전 표시가 실제 한도를 반영 — '%s' (기존 11/20 표시 불일치 수정)" % hud29_play)
+	main.dropped_coins.clear()
+	main.banner_override_text = ""
+	main.banner_override_timer = 0.0
+	main.pouch_full_notice_cd = 0.0
+	main.king_x = 0.0
+	main._spawn_single_coin(0.0, 0.0, "burst", 0.0)
+	main.dropped_coins[0]["age"] = 2.0
+	main._update_dropped_coins(0.1)
+	_assert(main.dropped_coins.size() == 1 and main.king_coins == 11 and main.banner_override_text.contains("주머니가 가득") and main.pouch_full_notice_cd > 0.0, "S29-3: 주머니 가득으로 줍지 못할 때 — 엽전은 바닥에 남고 '주머니가 가득' 배너로 이유를 알린다 (기존: 아무 안내 없음)")
+	# 보상 엽전 자석: 흩어진 보상 엽전이 세자 근처(110px)로 끌려와 전부 획득
+	main.restart_game()
+	main.debug_mode = false
+	main.phase = main.Phase.DAY
+	main.phase_timer = 200.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wildlife.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 0
+	main.king_jades = 0
+	main.king_x = 0.0
+	main._spawn_coin_burst(8, 0.0, 110.0, "reward")
+	var far_before29 := false
+	for c29 in main.dropped_coins:
+		if absf(float(c29["x"])) > 44.0:
+			far_before29 = true
+	for _i29 in range(32):
+		main._update_dropped_coins(0.1)
+	_assert(far_before29 and main.dropped_coins.is_empty() and main.king_coins == 8, "S29-3: 보상 엽전 자석 — 44px 밖까지 흩어진 엽전 8닢이 110px 자석으로 끌려와 3.2초 안에 전부 주머니로 (기존: 반경 밖 3닢이 그대로 남음 · king_coins %d)" % main.king_coins)
+	# 밤 보상 풀: 성벽 앞 ±942에 떨어진 엽전이 그 자리에 서면 전부 회수됨
+	main.restart_game()
+	main.debug_mode = false
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wildlife.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 0
+	main.king_jades = 0
+	main.night_reward_pool = 4
+	var flushed29: int = main._flush_night_reward_pool("test")
+	for _i29b in range(25):
+		main._update_dropped_coins(0.1)
+	var remain_before29: int = main.dropped_coins.size()
+	main.king_x = -942.0
+	for _i29c in range(25):
+		main._update_dropped_coins(0.1)
+	var coins_after_l29: int = main.king_coins
+	var remain_after_l29: int = main.dropped_coins.size()
+	main.king_x = 942.0
+	for _i29d in range(25):
+		main._update_dropped_coins(0.1)
+	_assert(flushed29 == 4 and remain_before29 == 4 and coins_after_l29 == 2 and remain_after_l29 == 2 and main.king_coins == 4 and main.dropped_coins.is_empty(), "S29-3: 밤 보상 풀 4닢(성벽 앞 ±942) — 왼쪽 성벽 앞에 서면 왼쪽 2닢 전부(남은 %d), 오른쪽에 서면 나머지 2닢 전부 회수 (기존: 성벽 앞에 서도 48px 밖 1닢이 남아 3닢만)" % remain_after_l29)
+	# 탐험 보상 지급 경로: 자원 노드 완료 → 보상 엽전 생성 수 = 보상값 · 같은 자리에서 전부 획득
+	main.restart_game()
+	main.debug_mode = false
+	main.phase = main.Phase.DAY
+	main.phase_timer = 200.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wildlife.clear()
+	main.dropped_coins.clear()
+	main.king_jades = 0
+	var res29: Dictionary = {}
+	for ev29 in main.exploration_events:
+		if str(ev29.get("kind", "")) == "resource_node" and absf(float(ev29["x"])) > 10000.0:
+			res29 = ev29
+			break
+	var rw29: Dictionary = main.get_exploration_event_reward(res29)
+	var cost29 := int(res29.get("cost", 1))
+	main.king_coins = 20
+	main.king_x = float(res29["x"])
+	for _i29e in range(cost29):
+		main.drop_coin()
+	var spawned29 := 0
+	for c29b in main.dropped_coins:
+		if not bool(c29b.get("claimed", false)):
+			spawned29 += 1
+	main.king_coins = 0
+	for _i29f in range(40):
+		main._update_dropped_coins(0.1)
+	_assert(not res29.is_empty() and bool(res29.get("completed", false)) and spawned29 == int(rw29["coins"]) and main.king_coins == int(rw29["coins"]) and main.dropped_coins.is_empty(), "S29-3: 탐험 보상 지급 — 자원 노드 완료 시 엽전 %d닢이 바닥에 떨어지고(생성 %d) 같은 자리에서 4초 안에 전부 획득 (기존: 흩어져 일부만)" % [int(rw29["coins"]), spawned29])
+
+	# --- 29-4. 월드맵 완수 동선 재배치 (전 섬 POI 범위·간격·순서) ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var counts29: Dictionary = {}
+	var min_gap_all29: Dictionary = {}
+	var all_in_world29 := true
+	var land_ok29 := true
+	for ri29c in range(4):
+		main._init_world(ri29c, false)
+		main.game_started = true
+		var pts29: Array = main.get_layout_points()
+		counts29[ri29c] = pts29.size()
+		pts29.sort_custom(func(a, b): return float(a["x"]) < float(b["x"]))
+		var mg29 := INF
+		for i29 in range(1, pts29.size()):
+			if str(pts29[i29]["name"]) == "채석장" or str(pts29[i29 - 1]["name"]) == "채석장":
+				continue
+			mg29 = minf(mg29, float(pts29[i29]["x"]) - float(pts29[i29 - 1]["x"]))
+		min_gap_all29[ri29c] = mg29
+		for pp29 in pts29:
+			if float(pp29["x"]) < main.world_min_x or float(pp29["x"]) > main.world_max_x:
+				all_in_world29 = false
+		var lh29: float = float(main._get_landmark("lighthouse")["x"])
+		var tr29: float = float(main._get_landmark("treasure")["x"])
+		var sp29: float = float(main._get_landmark("spring")["x"])
+		if absf(sp29 - float(main.portals[0]["x"])) < 200.0 or absf(tr29 - float(main.portals[1]["x"])) < 200.0 or absf(tr29 - lh29) < 200.0:
+			land_ok29 = false
+	_assert(all_in_world29 and counts29[0] == 136 and counts29[1] == 139 and counts29[2] == 138 and counts29[3] == 139, "S29-4: 4개 섬 전체 POI가 각 섬의 확장 월드 범위 안 — 유배도 %d · 더 큰 섬 %d(±111,150 · 2섬 활 상점 복구 +1) · 강화도 %d(±92,462.5) · 한양 %d곳" % [counts29[0], counts29[1], counts29[2], counts29[3]])
+	_assert(float(min_gap_all29[0]) >= 200.0 and float(min_gap_all29[1]) >= 200.0 and float(min_gap_all29[2]) >= 200.0 and float(min_gap_all29[3]) >= 200.0, "S29-4: 4개 섬 POI 최소 간격 — 유배도 %.0f · 더 큰 섬 %.0f(기존 121~173px 겹침 3쌍 해소) · 강화도 %.0f · 한양 %.0f (채석장 제외)" % [float(min_gap_all29[0]), float(min_gap_all29[1]), float(min_gap_all29[2]), float(min_gap_all29[3])])
+	_assert(land_ok29, "S29-4: 중심 권역 랜드마크(약수터·봉화대·등대·보물)는 섬 스케일과 무관하게 고정 — 큰 귀문·서로 200px 이상 간격 유지 (기존 2섬: 약수터 173px·보물 121px)")
+	var order_ok29 := true
+	var order_txt29: Array = []
+	for ri29d in range(4):
+		main._init_world(ri29d, false)
+		var qx29: float = float(main.quarry["x"])
+		if not (absf(qx29 - (-3160.0)) < 1.0 and qx29 < float(main.walls[0]["x"]) and qx29 > float(main.small_gates[0]["x"]) and str(main.quarry["label"]).contains("서쪽 귀문 앞")):
+			order_ok29 = false
+		order_txt29.append("섬%d:%.0f" % [ri29d + 1, qx29])
+	_assert(order_ok29, "S29-4: 채석장은 4개 섬 모두 첫 번째 서쪽 귀문 바로 안쪽 x=-3160 (성벽 -1012 바깥 · 귀문 -3476 안쪽) — 기존 2~4섬은 큰 귀문 바깥(-10280/+13400/+10500)이라 동선이 꼬였음 [%s]" % ", ".join(PackedStringArray(order_txt29)))
+	main._init_world(1, false)
+	var gj29x := float(main.general_join_x)
+	var bow29x := 0.0
+	for sh29e in main.shops:
+		if str(sh29e.get("id", "")) == "shop_bow":
+			bow29x = float(sh29e["x"])
+	var chest29: Dictionary = {}
+	for jc29 in main.jade_chests:
+		if str(jc29.get("id", "")) == "chest_r1_near":
+			chest29 = jc29
+	_assert(bow29x > float(main.walls[1]["x"]) and bow29x < float(main.small_gates[1]["x"]) and gj29x > bow29x and gj29x < float(main.small_gates[1]["x"]) and absf(gj29x - float(main.hidden_shrine["x"])) >= 200.0, "S29-4: 2섬 완수 동선 — 활 상점(%.0f) → … → 궁장 합류(%.0f, 성황당 3289 옆) → 작은 귀문(3542) 순서 (기존 합류 5600은 귀문 뒤)" % [bow29x, gj29x])
+	_assert(not chest29.is_empty() and absf(float(chest29["x"]) - 6050.0) < 1.0 and absf(float(chest29["x"]) - bow29x) >= 200.0, "S29-4: 2섬 추가 옥 상자 1150 → %.0f 이동 (복구된 활 상점 1265와 115px·성벽 1012와 138px 겹침 해소 · 간격 %.0fpx)" % [float(chest29.get("x", 0.0)), absf(float(chest29.get("x", 0.0)) - bow29x)])
+	var dice_ok29 := true
+	for ri29e in range(4):
+		main._init_world(ri29e, false)
+		if not is_equal_approx(float(main.dice_board["x"]), 5800.0):
+			dice_ok29 = false
+	_assert(dice_ok29, "S29-4: 저잣거리 주사위 3036 → 5800 (전 섬 공통) — 보조 겜블을 동쪽 첫 귀문 뒤로 옮겨 성벽~귀문 사이 완수 동선 자리를 비움")
+
+	# --- 29-5. 플레이 모드 텍스트 최소화 + 적시 알림 (우선순위·1줄·쿨다운) ---
+	main.restart_game()
+	main.debug_mode = false
+	main.tutorial_step = 0
+	var hud29a: String = main.get_hud_summary_text()
+	main.debug_mode = true
+	var hud29b: String = main.get_hud_summary_text()
+	main.debug_mode = false
+	_assert(hud29a.contains("엽전") and not hud29a.contains("위협 x") and not hud29a.contains("초)") and not hud29a.contains("봄") and hud29a.length() < hud29b.length() and hud29b.contains("위협 x"), "S29-5: 플레이 HUD 1줄 요약(계절·타이머·위협 배수 없음) vs 개발자 HUD 전체 정보 — '%s'" % hud29a)
+	_assert(main._is_dev_nameplate_label("HP 30/30") and main._is_dev_nameplate_label("감속 x0.85 · 1닢→1닢") and main._is_dev_nameplate_label("보상: 엽1·옥1") and not main._is_dev_nameplate_label("활 상점(2)") and not main._is_dev_nameplate_label("작은 귀문"), "S29-5: 이름표 분류 — HP·감속·보상 같은 수치/개발용 이름표는 플레이 모드에서 숨기고 상점·귀문 등 게임 라벨은 유지")
+	main.king_x = 0.0
+	main._play_nameplate_count = 0
+	var near_ok29: bool = main._play_nameplate_allowed(300.0, "활 상점(2)")
+	var far_hide29: bool = not main._play_nameplate_allowed(900.0, "활 상점(2)")
+	var dev_hide29: bool = not main._play_nameplate_allowed(10.0, "HP 30/30")
+	main.debug_mode = true
+	var dev_show29: bool = main._play_nameplate_allowed(9000.0, "HP 30/30")
+	main.debug_mode = false
+	_assert(near_ok29 and far_hide29 and dev_hide29 and dev_show29, "S29-5: 플레이 모드 이름표 반경 480px — 가까운 이름표만(300px 표시 · 900px 숨김) · 개발용 라벨 숨김 · 개발자 모드에서는 거리 무관 표시")
+	# 적시 알림: 첫 목표 → 쓰러진 무관이 즉시 선점 → 쿨다운
+	main.restart_game()
+	main.debug_mode = false
+	main.intro_completed = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 60.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wildlife.clear()
+	main.king_x = 0.0
+	main.play_notify_current = {}
+	main.play_notify_last.clear()
+	main.play_notify_clock = 0.0
+	main.step_simulation(0.1)
+	var n1_29: String = main.get_play_notify_text()
+	main._spawn_unit(main.Job.OFFICER, 400.0)
+	main.units[0]["downed"] = true
+	main.units[0]["hp"] = 0.0
+	main.units[0]["officer_mode"] = "downed"
+	main.step_simulation(0.1)
+	var n2_29: String = main.get_play_notify_text()
+	var prio2_29 := int(main.play_notify_current.get("priority", 0))
+	_assert(n1_29.contains("목표") and n2_29.contains("쓰러진 무관") and n2_29.contains("엽전 1닢") and prio2_29 == 95, "S29-5: 적시 알림 — 첫 목표(56) 표시 중에도 쓰러진 무관(95) 알림이 즉시 선점 · 최대 동시 1줄 '%s' → '%s'" % [n1_29, n2_29])
+	var shown_before_cd: int = main.play_notify_shown_total
+	main.play_notify_current = {}
+	main._update_play_notify(0.1)
+	var cd_ok_29: bool = str(main.play_notify_current.get("key", "")) != "downed_officer" and main.play_notify_shown_total == shown_before_cd
+	main.play_notify_clock += 9.0
+	main._update_play_notify(0.1)
+	_assert(cd_ok_29 and str(main.play_notify_current.get("key", "")) == "downed_officer", "S29-5: 알림 쿨다운 — 같은 알림은 8초 안에 반복하지 않고 쿨다운이 지나면 다시 표시")
+	# 2섬 궁장 안내 → 근처 접근 알림
+	main._init_world(1, false)
+	main.game_started = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 60.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.king_x = 0.0
+	main.play_notify_current = {}
+	main.play_notify_last.clear()
+	main.play_notify_clock = 0.0
+	main._update_play_notify(0.1)
+	var n3_29: String = main.get_play_notify_text()
+	main.king_x = float(main.general_join_x)
+	main.play_notify_current = {}
+	main._update_play_notify(0.1)
+	var n4_29: String = main.get_play_notify_text()
+	_assert(n3_29.contains("궁장") and n4_29.contains("궁장") and n4_29.contains("돕고"), "S29-5: 2섬 도착 — 동쪽 궁장 안내(58) → 합류 지점 근처에서 '가까이 가서 돕고 합류시키세요'(86) — '%s' → '%s'" % [n3_29, n4_29])
+	# 상점 힌트 · 출항 가능 알림 · 설정 규칙
+	main._init_world(0, false)
+	main.game_started = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 60.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.king_x = 1265.0
+	main.play_notify_current = {}
+	main.play_notify_last.clear()
+	main.play_notify_clock = 0.0
+	main._update_play_notify(0.1)
+	var n5_29: String = main.get_play_notify_text()
+	main.cleared_regions = [0]
+	main.shipyard["stage"] = (main.shipyard.get("stages", []) as Array).size()
+	main.play_notify_current = {}
+	main.play_notify_last.clear()
+	main.play_notify_clock = 0.0
+	main._update_play_notify(0.1)
+	var n6_29: String = main.get_play_notify_text()
+	var pcfg29: Dictionary = main.balance.data.get("play_notify", {})
+	_assert(n5_29.contains("활 상점") and n6_29.contains("출항") and int(pcfg29.get("max_simultaneous", 0)) == 1 and float(main._play_notify_duration(95)) >= 3.5 and float(main._play_notify_duration(50)) <= 2.5 and int(pcfg29.get("nameplate_max", 0)) >= 8 and float(pcfg29.get("nameplate_radius", 0.0)) <= 600.0, "S29-5: 근처 활 상점 힌트(60) · 출항 가능(88) 알림 · 규칙 설정 — 동시 1줄 · 위험 3.5초/힌트 2.5초 · 이름표 반경 %.0fpx·최대 %d개 [%s / %s]" % [float(pcfg29.get("nameplate_radius", 0.0)), int(pcfg29.get("nameplate_max", 0)), n5_29, n6_29])
 
 	main.queue_free()
 
