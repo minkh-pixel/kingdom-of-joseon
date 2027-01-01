@@ -681,6 +681,7 @@ var intro_dim: ColorRect
 var btn_intro_skip: Button
 var pouch_canvas: CoinPouchCanvas
 var jade_panel: Panel
+var hud_top_bg: ColorRect
 var pouch_ui_timer := 0.0
 var pouch_ui_alpha := 0.0
 var pouch_ui_reason := ""
@@ -2548,12 +2549,12 @@ func _setup_camera_and_hud() -> void:
 	add_child(hud_layer)
 
 	# Top-left HUD backdrop for high contrast
-	var top_bg := ColorRect.new()
-	top_bg.position = Vector2(12, 10)
-	top_bg.size = Vector2(830, 120)
-	top_bg.color = Color(0.06, 0.07, 0.10, 0.62)
-	top_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud_layer.add_child(top_bg)
+	hud_top_bg = ColorRect.new()
+	hud_top_bg.position = Vector2(12, 10)
+	hud_top_bg.size = Vector2(830, 120)
+	hud_top_bg.color = Color(0.06, 0.07, 0.10, 0.62)
+	hud_top_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(hud_top_bg)
 
 	hud_label = Label.new()
 	hud_label.position = Vector2(22, 16)
@@ -10373,6 +10374,8 @@ func _opened_chests_count() -> int:
 func _update_hud() -> void:
 	if hud_label == null:
 		return
+	if intro_active:
+		return
 	hud_label.text = get_hud_summary_text()
 	if job_hud_label != null:
 		job_hud_label.text = get_job_hud_text()
@@ -10849,7 +10852,7 @@ func _setup_intro_ui() -> void:
 	# Sprint 24: 인트로 연출용 HUD (본진 시작 전 4단계 스토리 · 건너뛰기 버튼)
 	intro_dim = ColorRect.new()
 	intro_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	intro_dim.color = Color(0.03, 0.04, 0.07, 0.58)
+	intro_dim.color = Color(0.0, 0.0, 0.0, 0.0)
 	intro_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	intro_dim.visible = false
 	hud_layer.add_child(intro_dim)
@@ -10909,6 +10912,10 @@ func _setup_intro_ui() -> void:
 	panel.add_child(btn_intro_skip)
 
 
+func _intro_hud_nodes() -> Array:
+	return [hud_top_bg, hud_label, status_label, job_hud_label, stage_hud_label, guide_label, banner_label, seal_alert_label, pool_label, hidden_hud_label, drop_gesture_label, jade_panel, pouch_canvas, speed_label, stamina_bar, debug_label, explore_label, nearby_panel, btn_drop, btn_mute, btn_volume, btn_worldmap, btn_dev, btn_action, btn_promote, btn_squad, btn_special]
+
+
 func _show_intro_ui() -> void:
 	if intro_dim == null:
 		return
@@ -10916,9 +10923,11 @@ func _show_intro_ui() -> void:
 	var panel: Control = intro_dim.get_meta("panel") if intro_dim.has_meta("panel") else null
 	if panel != null:
 		panel.visible = true
-	for b in [btn_drop, btn_action, btn_promote, btn_squad, btn_special, btn_worldmap, btn_mute, btn_volume]:
-		if b != null:
-			b.disabled = true
+	for n in _intro_hud_nodes():
+		if n != null:
+			n.visible = false
+		if n is Button:
+			(n as Button).disabled = true
 
 
 func _hide_intro_ui() -> void:
@@ -10928,13 +10937,11 @@ func _hide_intro_ui() -> void:
 	var panel: Control = intro_dim.get_meta("panel") if intro_dim.has_meta("panel") else null
 	if panel != null:
 		panel.visible = false
-	for b in [btn_drop, btn_action, btn_promote, btn_squad, btn_special, btn_worldmap]:
-		if b != null:
-			b.disabled = false
-	if btn_mute != null:
-		btn_mute.disabled = false
-	if btn_volume != null:
-		btn_volume.disabled = false
+	for n in _intro_hud_nodes():
+		if n != null:
+			n.visible = true
+		if n is Button:
+			(n as Button).disabled = false
 
 
 func get_intro_steps() -> Array:
@@ -11917,10 +11924,10 @@ func _draw_intro_scene() -> void:
 	# ------ palette per scene ------
 	match scene:
 		"hanyang_ruins":
-			draw_rect(Rect2(view_l, -260.0, view_w, 720.0), Color(0.07, 0.05, 0.07, 0.78))
+			draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.07, 0.05, 0.07, 1.0))
 			for b in range(8):
 				var ft := float(b) / 7.0
-				draw_rect(Rect2(view_l, -260.0 + ft * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.16, 0.06, 0.08, 0.78).lerp(Color(0.72, 0.26, 0.12, 0.62), ft))
+				draw_rect(Rect2(view_l, -260.0 + ft * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.16, 0.06, 0.08, 1.0).lerp(Color(0.72, 0.26, 0.12, 1.0), ft))
 			# 불타는 궁궐 문 실루엣
 			var px := cam_x + 160.0
 			draw_rect(Rect2(px - 150.0, gy - 190.0, 26.0, 190.0), Color(0.10, 0.07, 0.08, 0.92))
@@ -11933,21 +11940,21 @@ func _draw_intro_scene() -> void:
 				var fh := 34.0 + 18.0 * sin(t * 6.0 + float(i) * 1.3) + float((i * 17) % 18)
 				draw_colored_polygon(PackedVector2Array([Vector2(fx - 14.0, gy - 190.0), Vector2(fx + sin(t * 5.0 + float(i)) * 5.0, gy - 190.0 - fh), Vector2(fx + 14.0, gy - 190.0)]), Color(1.0, 0.52, 0.18, 0.85))
 				draw_colored_polygon(PackedVector2Array([Vector2(fx - 6.0, gy - 190.0), Vector2(fx, gy - 190.0 - fh * 0.55), Vector2(fx + 6.0, gy - 190.0)]), Color(1.0, 0.84, 0.40, 0.9))
-			draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.10, 0.08, 0.08, 0.92))
+			draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.10, 0.08, 0.08, 1.0))
 			var ax := lerpf(cam_x - 520.0, cam_x - 220.0, prog)
 			_intro_sprite_archer(ax, gy, 1.0, true)
 			draw_circle(Vector2(ax - 12.0, gy - 30.0), 26.0, Color(1.0, 0.86, 0.30, 0.22 + 0.06 * sin(t * 5.0)))
 			_draw_nameplate(ax, gy - 78.0, "충신 활잡이 · 어보를 들고 유배도로", Color(1.0, 0.90, 0.62))
 		"exile_shore":
-			draw_rect(Rect2(view_l, -260.0, view_w, 720.0), Color(0.05, 0.07, 0.10, 0.72))
+			draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.05, 0.07, 0.10, 1.0))
 			for b in range(8):
 				var ft2 := float(b) / 7.0
-				draw_rect(Rect2(view_l, -260.0 + ft2 * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.10, 0.14, 0.24, 0.72).lerp(Color(0.44, 0.56, 0.62, 0.62), ft2))
-			draw_rect(Rect2(view_l, gy - 90.0, view_w, 90.0), Color(0.20, 0.34, 0.42, 0.65))
+				draw_rect(Rect2(view_l, -260.0 + ft2 * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.10, 0.14, 0.24, 1.0).lerp(Color(0.44, 0.56, 0.62, 1.0), ft2))
+			draw_rect(Rect2(view_l, gy - 90.0, view_w, 90.0), Color(0.20, 0.34, 0.42, 0.92))
 			for i in range(5):
 				var wx := view_l + fmod(float(i * 340) + t * 14.0, view_w)
 				draw_rect(Rect2(wx, gy - 70.0 + float(i % 3) * 16.0, 80.0, 3.0), Color(0.80, 0.90, 0.96, 0.20))
-			draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.20, 0.22, 0.18, 0.94))
+			draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.20, 0.22, 0.18, 1.0))
 			# 바위와 표석
 			draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 220.0, gy), Vector2(cam_x + 270.0, gy - 60.0), Vector2(cam_x + 340.0, gy)]), Color(0.30, 0.32, 0.34, 0.95))
 			draw_rect(Rect2(cam_x + 92.0, gy - 96.0, 30.0, 96.0), Color(0.34, 0.36, 0.38, 0.95))
@@ -11961,17 +11968,17 @@ func _draw_intro_scene() -> void:
 				var mfx := cam_x - 600.0 + fmod(float(i * 460) + t * 20.0, 1200.0)
 				draw_rect(Rect2(mfx, gy - 110.0 + float(i) * 26.0, 280.0, 10.0), Color(0.86, 0.92, 0.96, 0.14))
 		"peddler_road":
-			draw_rect(Rect2(view_l, -260.0, view_w, 720.0), Color(0.05, 0.07, 0.08, 0.74))
+			draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.05, 0.07, 0.08, 1.0))
 			for b in range(8):
 				var ft3 := float(b) / 7.0
-				draw_rect(Rect2(view_l, -260.0 + ft3 * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.08, 0.12, 0.14, 0.74).lerp(Color(0.34, 0.42, 0.32, 0.66), ft3))
+				draw_rect(Rect2(view_l, -260.0 + ft3 * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.08, 0.12, 0.14, 1.0).lerp(Color(0.34, 0.42, 0.32, 1.0), ft3))
 			# 숲 실루엣
 			for i in range(7):
 				var tx := view_l + float(i) * 240.0 + fmod(-t * 12.0, 240.0)
 				draw_rect(Rect2(tx - 5.0, gy - 70.0, 10.0, 70.0), Color(0.10, 0.14, 0.10, 0.9))
 				draw_circle(Vector2(tx, gy - 96.0), 44.0, Color(0.12, 0.22, 0.16, 0.9))
 				draw_circle(Vector2(tx - 28.0, gy - 76.0), 28.0, Color(0.10, 0.20, 0.14, 0.88))
-			draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.24, 0.20, 0.14, 0.95))
+			draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.24, 0.20, 0.14, 1.0))
 			draw_rect(Rect2(view_l, gy + 26.0, view_w, 16.0), Color(0.30, 0.25, 0.17, 0.9))
 			_intro_sprite_prince(cam_x - 260.0, gy)
 			_intro_sprite_archer(cam_x - 180.0, gy, 1.0, true)
@@ -11992,11 +11999,11 @@ func _draw_intro_scene() -> void:
 			draw_rect(Rect2(cam_x + 316.0, gy - 72.0, 34.0, 3.0), Color(0.36, 0.28, 0.18))
 			_draw_nameplate(cam_x + 330.0, gy - 92.0, "안내 팻말", Color(1.0, 0.94, 0.72))
 		_:  # base_enter
-			draw_rect(Rect2(view_l, -260.0, view_w, 720.0), Color(0.05, 0.06, 0.09, 0.72))
+			draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.05, 0.06, 0.09, 1.0))
 			for b in range(8):
 				var ft4 := float(b) / 7.0
-				draw_rect(Rect2(view_l, -260.0 + ft4 * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.08, 0.10, 0.18, 0.72).lerp(Color(0.72, 0.54, 0.40, 0.62), ft4))
-			draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.24, 0.22, 0.16, 0.95))
+				draw_rect(Rect2(view_l, -260.0 + ft4 * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.08, 0.10, 0.18, 1.0).lerp(Color(0.72, 0.54, 0.40, 1.0), ft4))
+			draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.24, 0.22, 0.16, 1.0))
 			# 본진 모닥불 + 말뚝 울타리 실루엣
 			var cxp := cam_x + 30.0
 			draw_circle(Vector2(cxp, gy - 30.0), 90.0, Color(1.0, 0.62, 0.24, 0.16 + 0.03 * sin(t * 8.0)))
