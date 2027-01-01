@@ -209,10 +209,10 @@ class WorldMapCanvas extends Control:
 
 		_draw_info_cards()
 
+		# Sprint 35B: 제목은 패널 상단 중앙 헤더(wm_title) 한 곳만 — 캔버스 좌상단 중복 제목 제거, 로드맵은 그 자리로
 		if font != null:
-			draw_string(font, Vector2(22.0, 32.0), "조선 팔도 뱃길 — 섬 월드맵", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1.0, 0.92, 0.70))
 			if roadmap_text != "":
-				draw_string(font, Vector2(22.0, 54.0), roadmap_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.98, 0.84, 0.52, 0.95))
+				draw_string(font, Vector2(22.0, 32.0), roadmap_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.98, 0.84, 0.52, 0.95))
 			draw_string(font, Vector2(w - 292.0, 32.0), "섬을 눌러 출항 · M 닫기", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.80, 0.86, 0.90, 0.85))
 
 	func _draw_dashed_route(a: Vector2, b: Vector2, col: Color, seed_i: int) -> void:
@@ -783,6 +783,7 @@ var gallop_ramp_sec := 0.9
 var gallop_mult := 1.28
 var world_map_overlay: Control
 var world_map_canvas: WorldMapCanvas
+var world_map_title_label: Label
 var world_map_summary_label: Label
 # Sprint 35: 이야기 조각 도감 + 섬 진입 안내
 var btn_codex: Button
@@ -5680,8 +5681,9 @@ func get_boarding_roster() -> Dictionary:
 
 
 func get_boarding_summary_text() -> String:
+	# Sprint 35B: 하단 승선 명단 — 의미 경계 3줄 고정(각 줄 폭 <= 371px < 라벨 560px)으로 단어 중간 자동 줄바꿈·우측 잘림 0
 	var r := get_boarding_roster()
-	return "승선 명단 — 목수 %d/%d · 활잡이 %d/%d · 무관 %d/%d분대\n%s · %s · 농민 %d명은 섬에 남아 농사 유지 (방랑자·백성 승선 제외)" % [
+	return "승선 명단 — 목수 %d/%d · 활잡이 %d/%d · 무관 %d/%d분대\n%s · %s\n농민 %d명은 섬에 남아 농사 유지 (방랑자·백성 승선 제외)" % [
 		int(r["builders"]["board"]), int(r["builders"]["cap"]), int(r["archers"]["board"]), int(r["archers"]["cap"]),
 		int(r["officers"]["board"]), int(r["officers"]["cap"]), str(r["hermit_label"]), str(r["sapsal_label"]), int(r["farmers"]["available"])]
 
@@ -14025,6 +14027,13 @@ func _setup_overlays() -> void:
 			unlock_audio()
 	)
 
+	_setup_world_map_ui()
+	_setup_story_codex_ui()
+	_setup_island_entry_ui()
+	_setup_intro_ui()
+
+
+func _setup_world_map_ui() -> void:
 	# ---------- Sprint 13: 섬 월드맵 오버레이 ----------
 	world_map_overlay = Control.new()
 	world_map_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -14057,11 +14066,11 @@ func _setup_overlays() -> void:
 	wm_sb.corner_radius_bottom_right = 18
 	wm_panel.add_theme_stylebox_override("panel", wm_sb)
 	world_map_overlay.add_child(wm_panel)
-	var wm_title := _make_label("조선 팔도 뱃길 — 섬 월드맵", 26, Color(1.0, 0.92, 0.70))
-	wm_title.position = Vector2(0, 12)
-	wm_title.size = Vector2(1180, 34)
-	wm_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wm_panel.add_child(wm_title)
+	world_map_title_label = _make_label("조선 팔도 뱃길 — 섬 월드맵", 26, Color(1.0, 0.92, 0.70))
+	world_map_title_label.position = Vector2(0, 12)
+	world_map_title_label.size = Vector2(1180, 34)
+	world_map_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wm_panel.add_child(world_map_title_label)
 	world_map_canvas = WorldMapCanvas.new()
 	world_map_canvas.position = Vector2(30, 54)
 	world_map_canvas.size = Vector2(1120, 520)
@@ -14092,9 +14101,6 @@ func _setup_overlays() -> void:
 	wm_close.pressed.connect(close_world_map)
 	wm_panel.add_child(wm_close)
 	world_map_overlay.visible = false
-	_setup_story_codex_ui()
-	_setup_island_entry_ui()
-	_setup_intro_ui()
 
 
 func _setup_story_codex_ui() -> void:

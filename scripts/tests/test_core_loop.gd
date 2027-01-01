@@ -9213,6 +9213,60 @@ func _init() -> void:
 	var cdx_ref_after: int = main.story_codex_refresh_count
 	_assert(cdx_closed_ok and cdx_ref_after == cdx_ref_before, "S35-2: 도감 닫힘(Esc) — 평상시 플레이에서 도감 갱신 %d회 그대로(비용 0) · 오버레이 숨김" % (cdx_ref_after - cdx_ref_before))
 
+	# --- S35B-1. 월드맵 제목 1회만 표시(패널 상단 헤더) — 캔버스 좌상단 중복 제목 제거 ---
+	var title_str35b := "조선 팔도 뱃길 — 섬 월드맵"
+	if main.hud_layer == null:
+		var cl35b := CanvasLayer.new()
+		main.add_child(cl35b)
+		main.hud_layer = cl35b
+	if main.world_map_overlay == null:
+		main._setup_world_map_ui()
+	main.open_world_map()
+	for _i35b in range(2):
+		await process_frame
+	var title_labels35b := 0
+	var title_header35b := false
+	for ch35b in main.world_map_overlay.find_children("*", "Label", true, false):
+		var lb35b: Label = ch35b
+		if lb35b.text.contains(title_str35b):
+			title_labels35b += 1
+			if lb35b.text == title_str35b and lb35b.get_theme_font_size("font_size") == 26 and lb35b.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER:
+				title_header35b = true
+	var src35b := FileAccess.get_file_as_string("res://scripts/main.gd")
+	var title_occ35b := src35b.count(title_str35b)
+	var cvs_end35b := src35b.find("class CoinPouchCanvas")
+	var canvas_src35b := src35b.substr(0, cvs_end35b) if cvs_end35b > 0 else ""
+	var canvas_title_occ35b := canvas_src35b.count(title_str35b)
+	var cvs_draw_ok35b: bool = main.world_map_canvas != null and main.world_map_canvas.roadmap_text != "" and main.world_map_canvas.visible
+	# --- S35B-2. 하단 승선 명단 — 라벨 경계 안 수용 · 단어 중간 자동 줄바꿈/우측 잘림 0 ---
+	for _i35b2 in range(3):
+		await process_frame
+	var bl35b: Label = main.boarding_label
+	var btxt35b: String = bl35b.text
+	var blines35b: PackedStringArray = btxt35b.split("\n")
+	var bw35b: float = bl35b.size.x
+	var bmaxw35b := 0.0
+	var bline_ok35b := blines35b.size() == 3
+	for ln35b in blines35b:
+		if str(ln35b).strip_edges() == "":
+			bline_ok35b = false
+		var wln35b: float = main.KOREAN_FONT.get_string_size(str(ln35b), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		bmaxw35b = maxf(bmaxw35b, wln35b)
+		if str(ln35b).count("(") != str(ln35b).count(")"):
+			bline_ok35b = false
+	var bparen_intact35b := false
+	for ln35b2 in blines35b:
+		if str(ln35b2).contains("(방랑자·백성 승선 제외)"):
+			bparen_intact35b = true
+	var blinecount35b: int = bl35b.get_line_count()
+	var bvislines35b: int = bl35b.get_visible_line_count()
+	var blh35b: float = bl35b.get_line_height()
+	var bfit35b: bool = blinecount35b == 3 and bvislines35b == 3 and float(blinecount35b) * blh35b <= bl35b.size.y + 0.01
+	var btext_ok35b: bool = btxt35b.contains("승선 명단") and btxt35b.contains("목수") and btxt35b.contains("활잡이") and btxt35b.contains("무관") and btxt35b.contains("농민")
+	main.close_world_map()
+	_assert(title_labels35b == 1 and title_header35b and title_occ35b == 1 and canvas_title_occ35b == 0 and cvs_draw_ok35b, "S35B-1: 월드맵 제목 1회 표시 — 패널 상단 헤더 라벨 %d개(중앙 26px %s) · main.gd 제목 리터럴 %d회 · WorldMapCanvas 내 중복 %d회 · 캔버스 로드맵/표시 %s" % [title_labels35b, str(title_header35b), title_occ35b, canvas_title_occ35b, str(cvs_draw_ok35b)])
+	_assert(bline_ok35b and bparen_intact35b and btext_ok35b and bmaxw35b <= bw35b and bfit35b, "S35B-2: 승선 명단 문구 — 3줄 고정 · 최대 줄폭 %.0fpx <= 라벨 %.0fpx · 괄호 문구 줄내 유지 %s · 자동 줄바꿈 후 %d줄(표시 %d줄, 줄높이 %.1f × %d <= %.0f) · 우측 잘림/단어 중간 끊김 0" % [bmaxw35b, bw35b, str(bparen_intact35b), blinecount35b, bvislines35b, blh35b, blinecount35b, bl35b.size.y])
+
 	# --- S35-3. world_map.island_desc · unlock_features — 월드맵 카드 4장 · 섬 진입 안내 · 누락 0 ---
 	var cvs35 = main.WorldMapCanvas.new()
 	cvs35.size = Vector2(1120, 520)
