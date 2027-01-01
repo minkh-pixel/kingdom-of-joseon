@@ -581,9 +581,9 @@ const READ_PINE_FOG_DAWN := Color(0.88, 0.82, 0.94, 0.18)
 const READ_PINE_FOG_TOP := 372.0        # 안개 띠 시작(y) — 소나무숲 아래쪽 허리~지면
 const READ_PINE_FOG_BOTTOM := 536.0
 # 밤 물 반사 줄기 (달빛 청백 · 등불 금빛)
-const READ_WATER_STREAK_MOON := Color(0.78, 0.87, 1.0, 0.44)
-const READ_WATER_STREAK_LAMP := Color(1.0, 0.78, 0.42, 0.46)
-const READ_WATER_STREAK_REACH := 118.0
+const READ_WATER_STREAK_MOON := Color(0.80, 0.89, 1.0, 0.52)
+const READ_WATER_STREAK_LAMP := Color(1.0, 0.78, 0.42, 0.52)
+const READ_WATER_STREAK_REACH := 130.0
 # 밤 등불 광원 풀 (지면에 떨어지는 따뜻한 빛 풀)
 const READ_NIGHT_POOL_COL := Color(1.0, 0.72, 0.36, 0.13)
 const READ_NIGHT_POOL_RADIUS := 120.0
@@ -7266,7 +7266,7 @@ func apply_debug_action(action: String) -> bool:
 			return false
 		"lineup_demo":
 			# Sprint 33 가독성 검수: 세자·방랑자·백성·활잡이·목수·농민·무관·도깨비를 한 줄로 세운다 (개발자 모드 전용)
-			king_x = -480.0
+			king_x = -600.0
 			king_facing = 1.0
 			dokkaebis.clear()
 			wave_spawn_queue = 0
@@ -7275,24 +7275,24 @@ func apply_debug_action(action: String) -> bool:
 			tonight_wave_plan.clear()
 			for ui_ld in range(units.size() - 1, -1, -1):
 				units.remove_at(ui_ld)
-			_spawn_unit(Job.VAGRANT, -900.0)
-			_spawn_unit(Job.PEASANT, -830.0)
-			_spawn_unit(Job.ARCHER, -760.0)
-			_spawn_unit(Job.BUILDER, -690.0)
-			_spawn_unit(Job.FARMER, -620.0)
-			_spawn_unit(Job.OFFICER, -360.0)
-			_spawn_unit(Job.OFFICER, -300.0)
+			_spawn_unit(Job.VAGRANT, -1150.0)
+			_spawn_unit(Job.PEASANT, -1080.0)
+			_spawn_unit(Job.ARCHER, -1010.0)
+			_spawn_unit(Job.BUILDER, -940.0)
+			_spawn_unit(Job.FARMER, -870.0)
+			_spawn_unit(Job.OFFICER, -470.0)
+			_spawn_unit(Job.OFFICER, -350.0)
 			var off_ld_i := 0
 			for u_ld in units:
 				var jb_ld := int(u_ld.get("job", -1))
 				if jb_ld == Job.ARCHER:
 					u_ld["attack_timer"] = 0.0
-					u_ld["x"] = -760.0
+					u_ld["x"] = -1010.0
 				elif jb_ld == Job.OFFICER:
 					u_ld["attack_timer"] = 0.0
-					u_ld["x"] = -360.0 if off_ld_i == 0 else -300.0
+					u_ld["x"] = -470.0 if off_ld_i == 0 else -350.0
 					off_ld_i += 1
-			var lineup_de := [["weak", -230.0], ["normal", -160.0], ["swift", -90.0], ["flyer", 70.0]]
+			var lineup_de := [["weak", -270.0], ["normal", -190.0], ["swift", -120.0], ["flyer", -1260.0]]
 			for lv in lineup_de:
 				_spawn_dokkaebi(1, str(lv[0]))
 				if not dokkaebis.is_empty():
@@ -18013,7 +18013,7 @@ func get_water_night_streak_sources(cam_x: float, view_l: float, view_r: float) 
 	var out: Array = []
 	var wx := cam_x + float(BG_V2_CELESTIAL["moon"].x)
 	if wx >= view_l - 80.0 and wx <= view_r + 80.0:
-		out.append({"kind": "moon", "x": wx, "width": 58.0, "color": READ_WATER_STREAK_MOON})
+		out.append({"kind": "moon", "x": wx, "width": 74.0, "color": READ_WATER_STREAK_MOON})
 	if phase == Phase.NIGHT:
 		var tl := get_torches()
 		var lamp_n := 0
@@ -18027,7 +18027,7 @@ func get_water_night_streak_sources(cam_x: float, view_l: float, view_r: float) 
 				continue
 			if absf(tx - wx) < 70.0:
 				continue
-			out.append({"kind": "lamp", "x": tx, "width": 26.0, "color": READ_WATER_STREAK_LAMP, "idx": i})
+			out.append({"kind": "lamp", "x": tx, "width": 32.0, "color": READ_WATER_STREAK_LAMP, "idx": i})
 			lamp_n += 1
 			if lamp_n >= 4:
 				break
