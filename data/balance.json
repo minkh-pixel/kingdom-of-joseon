@@ -17,7 +17,7 @@
     "hit_drop_fallback": 2,
     "coin_magnet_radius": 110.0,
     "coin_magnet_speed": 320.0,
-    "note": "엽전은 바닥에 떨어져 1.5초 뒤부터 획득 가능 · coin_pickup_radius 44px 안이면 주머니로 들어가고, coin_magnet_radius 110px 안의 비-미끼 엽전은 세자 쪽으로 천천히 끌려온다 (미끼=bait 제외)"
+    "note": "엽전은 바닥에 떨어져 1.5초 뒤부터 획득 가능 · coin_pickup_radius 44px 안이면 주머니로 들어가고, coin_magnet_radius 110px 안의 비-미끼 엽전은 세자 쪽으로 천천히 끌려온다 (미끼=bait 제외 · Sprint 34 Fix: 주머니 가득 king_coins >= get_coin_capacity()이면 자석 정지, 엽전은 그 자리에 그대로)"
   },
   "pouch": {
     "capacities": [
@@ -113,9 +113,11 @@
   },
   "fire_cart": {
     "sites": [
-      -825.0,
+      -902.0,
       902.0
     ],
+    "wall_inside_margin": 110.0,
+    "note": "Sprint 34 Fix: 화차 터를 성벽(±1012) 안쪽 110px(±902)까지 전진 배치 — 사거리 520/620으로 성벽 밖 410/510px까지 타격, 성벽 밖으로 나가지 않아 안전",
     "tier_costs": [
       0,
       9,
@@ -334,10 +336,26 @@
     "archers_per_officer": 1,
     "archers_max": 2,
     "archer_defense_offset": 70.0,
-    "archer_defense_slot_spacing": 26.0,
+    "archer_defense_slot_spacing": 21.0,
+    "archer_defense_slot_jitter": [
+      0.0,
+      2.0,
+      -1.5,
+      1.0,
+      -2.0,
+      1.5
+    ],
+    "archer_defense_slot_depth": [
+      0.0,
+      2.0,
+      1.0,
+      3.0,
+      1.5,
+      2.5
+    ],
     "archer_rear_offset": 44.0,
     "archer_rear_spacing": 22.0,
-    "note": "Sprint 26 — 귀문 공략 파티(무관 1명당 궁수 1명 · 최대 2명)와 궁수 동·서 균등 배치(성벽 안쪽 70px부터 26px 간격). Sprint 27 (22번) — 활잡이 슬롯은 야간 전투 시작 시 고정(side+slot_index)되고 신규 고용·강등·귀문 복귀 때도 기존 활잡이는 이동하지 않으며 재균형은 낮·새벽 등 안전한 시점에만 한다 Sprint 33 (seq 200): 궁병 동행 — 지원 궁수 k=min(활성 무관 수×archers_per_officer, archers_max, 보유 궁수, 활성 무관 수)로 무관 수를 넘지 않으며, 후열 자리 = 무관 대열 맨 뒤 + archer_rear_offset 44px + 후열 순번×archer_rear_spacing 22px. 무관 전멸·후퇴 시 본진 방어 슬롯으로 복귀"
+    "note": "Sprint 26 — 귀문 공략 파티(무관 1명당 궁수 1명 · 최대 2명)와 궁수 동·서 균등 배치(성벽 안쪽 70px부터 26px 간격). Sprint 34 Fix — 방어선 활잡이 대열은 등거리 26px 대신 간격 21px + 슬롯별 고정 불규칙 오프셋(jitter [0, 2, -1.5, 1, -2, 1.5]) + 깊이 y 오프셋(depth [0, 2, 1, 3, 1.5, 2.5]px, 그리기 전용)로 살짝 겹친 자연스러운 대열(동·서 거울 대칭·야간 고정 유지). Sprint 27 (22번) — 활잡이 슬롯은 야간 전투 시작 시 고정(side+slot_index)되고 신규 고용·강등·귀문 복귀 때도 기존 활잡이는 이동하지 않으며 재균형은 낮·새벽 등 안전한 시점에만 한다 Sprint 33 (seq 200): 궁병 동행 — 지원 궁수 k=min(활성 무관 수×archers_per_officer, archers_max, 보유 궁수, 활성 무관 수)로 무관 수를 넘지 않으며, 후열 자리 = 무관 대열 맨 뒤 + archer_rear_offset 44px + 후열 순번×archer_rear_spacing 22px. 무관 전멸·후퇴 시 본진 방어 슬롯으로 복귀"
   },
   "fire_master": {
     "name": "화포장",
@@ -1593,8 +1611,8 @@
       }
     ],
     "fire_cart_sites": [
-      -506.0,
-      506.0
+      -902.0,
+      902.0
     ],
     "hidden_tree_x": -2783.0,
     "hidden_shrine_x": 3289.0,

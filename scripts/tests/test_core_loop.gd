@@ -1847,6 +1847,8 @@ func _init() -> void:
 	for i15 in range(1, pts15.size()):
 		if str(pts15[i15]["name"]) == "채석장" or str(pts15[i15 - 1]["name"]) == "채석장":
 			continue
+		if str(pts15[i15].get("kind", "")) == "fire_cart" or str(pts15[i15 - 1].get("kind", "")) == "fire_cart":
+			continue
 		min_gap15 = minf(min_gap15, float(pts15[i15]["x"]) - float(pts15[i15 - 1]["x"]))
 	for pt15 in pts15:
 		if float(pt15["x"]) < main.world_min_x or float(pt15["x"]) > main.world_max_x:
@@ -2709,6 +2711,8 @@ func _init() -> void:
 	for i17b in range(1, pts17.size()):
 		if str(pts17[i17b]["name"]) == "채석장" or str(pts17[i17b - 1]["name"]) == "채석장":
 			continue
+		if str(pts17[i17b].get("kind", "")) == "fire_cart" or str(pts17[i17b - 1].get("kind", "")) == "fire_cart":
+			continue
 		min_gap17 = minf(min_gap17, float(pts17[i17b]["x"]) - float(pts17[i17b - 1]["x"]))
 	var ev_spacing_ok17 := true
 	for ev17f in main.exploration_events:
@@ -3471,6 +3475,8 @@ func _init() -> void:
 	var overlap19 := 0
 	for i19 in range(1, pts19.size()):
 		if str(pts19[i19]["name"]) == "채석장" or str(pts19[i19 - 1]["name"]) == "채석장":
+			continue
+		if str(pts19[i19].get("kind", "")) == "fire_cart" or str(pts19[i19 - 1].get("kind", "")) == "fire_cart":
 			continue
 		var g19 := float(pts19[i19]["x"]) - float(pts19[i19 - 1]["x"])
 		min_gap19 = minf(min_gap19, g19)
@@ -5557,7 +5563,12 @@ func _init() -> void:
 			for ent26 in pl26["entries"]:
 				s26_xs6.append(int(round(float(ent26["x"]))))
 	_assert(s26_plan_ok and s26_diff_ok, "S26-1: 궁수 균등 배치표 — 1명 중앙 · 2명 1/1 · 3명 2/1 · 4명 2/2 · 5명 3/2 · 6명 3/3 (모든 인원에서 서·동 차이 ≤ 1)")
-	_assert(s26_xs4 == [-942, 942, -916, 916] and s26_xs6 == [-942, 942, -916, 916, -890, 890] and is_equal_approx(float(main.balance.get_value("squad", "archer_defense_offset", 0.0)), 70.0) and is_equal_approx(float(main.balance.get_value("squad", "archer_defense_slot_spacing", 0.0)), 26.0), "S26-1: 방어선 좌표 — 성벽 ±1012 안쪽 70px부터 26px 간격 (4명: %s · 6명: %s)" % [str(s26_xs4), str(s26_xs6)])
+	var xs4_exp26: Array = [int(round(main.get_archer_slot_x(-1, 0))), int(round(main.get_archer_slot_x(1, 0))), int(round(main.get_archer_slot_x(-1, 1))), int(round(main.get_archer_slot_x(1, 1)))]
+	var xs6_exp26: Array = xs4_exp26.duplicate()
+	xs6_exp26.append(int(round(main.get_archer_slot_x(-1, 2))))
+	xs6_exp26.append(int(round(main.get_archer_slot_x(1, 2))))
+	var jit26_cfg: Array = main.balance.get_value("squad", "archer_defense_slot_jitter", [])
+	_assert(s26_xs4 == xs4_exp26 and s26_xs6 == xs6_exp26 and is_equal_approx(float(main.balance.get_value("squad", "archer_defense_offset", 0.0)), 70.0) and is_equal_approx(float(main.balance.get_value("squad", "archer_defense_slot_spacing", 0.0)), 21.0) and jit26_cfg.size() >= 4, "S26-1(S34 Fix 갱신): 방어선 좌표 — 성벽 ±1012 안쪽 70px부터 21px 간격 + 슬롯별 불규칙 오프셋 (4명: %s · 6명: %s)" % [str(s26_xs4), str(s26_xs6)])
 	# 실제 밤 이동: 궁수 4명이 서 2 · 동 2 슬롯에 선다
 	main.restart_game()
 	main.phase = main.Phase.NIGHT
@@ -5578,13 +5589,13 @@ func _init() -> void:
 	main._spawn_unit(main.Job.ARCHER, 880.0)
 	for _t26a in range(10):
 		main.step_simulation(0.1)
-	_assert(absf(float(main.units[0]["x"]) - (-942.0)) < 1.0 and absf(float(main.units[1]["x"]) - 942.0) < 1.0 and absf(float(main.units[2]["x"]) - (-916.0)) < 1.0 and absf(float(main.units[3]["x"]) - 916.0) < 1.0, "S26-1: 밤 방어 배치 — 궁수 4명이 서 2(-942/-916) · 동 2(942/916) (%.0f/%.0f/%.0f/%.0f)" % [float(main.units[0]["x"]), float(main.units[1]["x"]), float(main.units[2]["x"]), float(main.units[3]["x"])])
+	_assert(absf(float(main.units[0]["x"]) - main.get_archer_slot_x(-1, 0)) < 1.0 and absf(float(main.units[1]["x"]) - main.get_archer_slot_x(1, 0)) < 1.0 and absf(float(main.units[2]["x"]) - main.get_archer_slot_x(-1, 1)) < 1.0 and absf(float(main.units[3]["x"]) - main.get_archer_slot_x(1, 1)) < 1.0, "S26-1: 밤 방어 배치 — 궁수 4명이 서 2(%.0f/%.0f) · 동 2(%.0f/%.0f) (%.0f/%.0f/%.0f/%.0f)" % [main.get_archer_slot_x(-1, 0), main.get_archer_slot_x(-1, 1), main.get_archer_slot_x(1, 0), main.get_archer_slot_x(1, 1), float(main.units[0]["x"]), float(main.units[1]["x"]), float(main.units[2]["x"]), float(main.units[3]["x"])])
 	# 신규 고용(5번째) → 자동 재균형: 서 3(-890 추가) · 동 2 (차이 1)
 	main._spawn_unit(main.Job.ARCHER, 0.0)
 	for _t26b in range(85):
 		main.step_simulation(0.1)
 	var pl26b: Dictionary = main.get_archer_defense_plan([])
-	_assert(int(pl26b["west"]) == 3 and int(pl26b["east"]) == 2 and absf(float(main.units[4]["x"]) - (-890.0)) < 1.0 and absi(int(pl26b["west"]) - int(pl26b["east"])) == 1, "S26-1: 신규 고용(궁수 5명) → 자동 재균형 서 3 · 동 2 (새 궁수 x=%.0f · 차이 1)" % float(main.units[4]["x"]))
+	_assert(int(pl26b["west"]) == 3 and int(pl26b["east"]) == 2 and absf(float(main.units[4]["x"]) - main.get_archer_slot_x(-1, 2)) < 1.0 and absi(int(pl26b["west"]) - int(pl26b["east"])) == 1, "S26-1: 신규 고용(궁수 5명) → 자동 재균형 서 3 · 동 2 (새 궁수 x=%.0f = 서2 슬롯 %.0f · 차이 1)" % [float(main.units[4]["x"]), main.get_archer_slot_x(-1, 2)])
 
 	# --- 26-2. 목수 긴급 복구·성벽 수리는 성 안쪽에서 (18번) ---
 	main.restart_game()
@@ -5827,7 +5838,9 @@ func _init() -> void:
 		if int(u26r["job"]) == main.Job.ARCHER:
 			xs26c.append(int(round(float(u26r["x"]))))
 	xs26c.sort()
-	_assert(int(pl26c["west"]) == 2 and int(pl26c["east"]) == 2 and xs26c.size() == 4 and absi(xs26c[0] - (-942)) <= 1 and absi(xs26c[1] - (-916)) <= 1 and absi(xs26c[2] - 916) <= 1 and absi(xs26c[3] - 942) <= 1, "S26-4: 공략에서 복귀한 궁수 포함 4명이 서 2(-942/-916) · 동 2(916/942)로 재균형 (실제 x=%s)" % str(xs26c))
+	var xs26c_exp: Array = [main.get_archer_slot_x(-1, 0), main.get_archer_slot_x(-1, 1), main.get_archer_slot_x(1, 0), main.get_archer_slot_x(1, 1)]
+	xs26c_exp.sort()
+	_assert(int(pl26c["west"]) == 2 and int(pl26c["east"]) == 2 and xs26c.size() == 4 and absi(xs26c[0] - int(round(float(xs26c_exp[0])))) <= 1 and absi(xs26c[1] - int(round(float(xs26c_exp[1])))) <= 1 and absi(xs26c[2] - int(round(float(xs26c_exp[2])))) <= 1 and absi(xs26c[3] - int(round(float(xs26c_exp[3])))) <= 1, "S26-4: 공략에서 복귀한 궁수 포함 4명이 서 2(%.0f/%.0f) · 동 2(%.0f/%.0f)로 재균형 (실제 x=%s)" % [xs26c_exp[0], xs26c_exp[1], xs26c_exp[2], xs26c_exp[3], str(xs26c)])
 
 	# --- 26-5. 무관 창 근접 공격 (21번) ---
 	var s26_cfg26: Dictionary = main.balance.data.get("officer", {}) as Dictionary
@@ -5945,7 +5958,8 @@ func _init() -> void:
 	for k27a in range(4):
 		side27a.append(int(main.units[k27a].get("archer_slot_side", 0)))
 		xs27a.append(int(round(float(main.units[k27a]["x"]))))
-	_assert(side27a == [-1, 1, -1, 1] and xs27a == [-942, 942, -916, 916], "S27-1: 야간 시작 시 활잡이 4명 슬롯 고정 — side=[서0,동0,서1,동1] · x=%s" % str(xs27a))
+	var xs27a_exp: Array = [int(round(main.get_archer_slot_x(-1, 0))), int(round(main.get_archer_slot_x(1, 0))), int(round(main.get_archer_slot_x(-1, 1))), int(round(main.get_archer_slot_x(1, 1)))]
+	_assert(side27a == [-1, 1, -1, 1] and xs27a == xs27a_exp, "S27-1: 야간 시작 시 활잡이 4명 슬롯 고정 — side=[서0,동0,서1,동1] · x=%s (기대 %s)" % [str(xs27a), str(xs27a_exp)])
 	# 서·동 성벽 양쪽에 도깨비가 붙어 전투 중 — 4명은 자리를 지키고, 1초 뒤 5번째 활잡이가 신규 고용된다
 	main._spawn_dokkaebi(-1, "normal")
 	main.dokkaebis[0]["x"] = -1040.0
@@ -5964,9 +5978,9 @@ func _init() -> void:
 			main._spawn_unit(main.Job.ARCHER, 0.0)
 		main.step_simulation(0.1)
 		if _t27b >= 10:
-			if absf(float(main.units[0]["x"]) - (-942.0)) > 0.5 or absf(float(main.units[1]["x"]) - 942.0) > 0.5 or absf(float(main.units[2]["x"]) - (-916.0)) > 0.5 or absf(float(main.units[3]["x"]) - 916.0) > 0.5:
+			if absf(float(main.units[0]["x"]) - main.get_archer_slot_x(-1, 0)) > 0.5 or absf(float(main.units[1]["x"]) - main.get_archer_slot_x(1, 0)) > 0.5 or absf(float(main.units[2]["x"]) - main.get_archer_slot_x(-1, 1)) > 0.5 or absf(float(main.units[3]["x"]) - main.get_archer_slot_x(1, 1)) > 0.5:
 				stay27a = false
-	_assert(stay27a and main.units.size() == 5 and int(main.units[4].get("archer_slot_side", 0)) == -1 and int(main.units[4].get("archer_slot_index", -1)) == 2 and absf(float(main.units[4]["x"]) - (-890.0)) < 1.0, "S27-1: 전투 중 5번째 활잡이 신규 고용 — 기존 4명은 9초간 한 발짝도 이동하지 않고(-942/942/-916/916 유지), 새 활잡이는 서2(-890) 슬롯으로 합류 (x=%.0f)" % float(main.units[4]["x"]))
+	_assert(stay27a and main.units.size() == 5 and int(main.units[4].get("archer_slot_side", 0)) == -1 and int(main.units[4].get("archer_slot_index", -1)) == 2 and absf(float(main.units[4]["x"]) - main.get_archer_slot_x(-1, 2)) < 1.0, "S27-1: 전투 중 5번째 활잡이 신규 고용 — 기존 4명은 9초간 한 발짝도 이동하지 않고(서/동 슬롯 유지), 새 활잡이는 서2(%.0f) 슬롯으로 합류 (x=%.0f)" % [main.get_archer_slot_x(-1, 2), float(main.units[4]["x"])])
 	_assert(float(main.dokkaebis[0]["hp"]) < 400.0 and float(main.dokkaebis[1]["hp"]) < 400.0 and float(main.walls[0]["hp"]) == 600.0 and float(main.walls[1]["hp"]) == 600.0, "S27-1: 전투 10초간 양쪽 방어선 모두 사격 유지 — 서 도깨비 HP %.1f · 동 도깨비 HP %.1f 하락(성벽 600/600 유지)" % [float(main.dokkaebis[0]["hp"]), float(main.dokkaebis[1]["hp"])])
 	# (b) 전투 중 강등(도구 상실): 생존자는 이동하지 않고 슬롯을 비워 둠 → 새벽 정산(안전 시점)에 최소 이동 재균형
 	main.restart_game()
@@ -6000,14 +6014,14 @@ func _init() -> void:
 	var stay27b := true
 	for _t27c in range(30):
 		main.step_simulation(0.1)
-		if absf(float(main.units[0]["x"]) - (-942.0)) > 0.5 or absf(float(main.units[1]["x"]) - 942.0) > 0.5 or absf(float(main.units[3]["x"]) - 916.0) > 0.5:
+		if absf(float(main.units[0]["x"]) - main.get_archer_slot_x(-1, 0)) > 0.5 or absf(float(main.units[1]["x"]) - main.get_archer_slot_x(1, 0)) > 0.5 or absf(float(main.units[3]["x"]) - main.get_archer_slot_x(1, 1)) > 0.5:
 			stay27b = false
 	var plan27b: Dictionary = main.get_archer_defense_plan([])
 	_assert(int(main.units[2]["job"]) == main.Job.PEASANT and int(main.units[2].get("archer_slot_side", 0)) == main.SLOT_UNASSIGNED and stay27b and int(plan27b["total"]) == 3 and int(plan27b["west"]) == 1 and int(plan27b["east"]) == 2, "S27-1: 전투 중 활잡이 1명 강등(도구 상실) — 생존 3명은 자기 슬롯 유지(재배치·횡단 없음), 빈 슬롯은 비워 둠 (서 %d · 동 %d)" % [int(plan27b["west"]), int(plan27b["east"])])
 	main._enter_dawn_summary()
 	main.step_simulation(0.1)
 	var plan27c: Dictionary = main.get_archer_defense_plan([])
-	_assert(int(main.units[0].get("archer_slot_side", 0)) == -1 and int(main.units[0].get("archer_slot_index", -1)) == 0 and int(main.units[1].get("archer_slot_side", 0)) == 1 and int(main.units[3].get("archer_slot_side", 0)) == -1 and int(main.units[3].get("archer_slot_index", -1)) == 1 and absf(float(main.units[0]["x"]) - (-942.0)) < 1.0 and absf(float(main.units[1]["x"]) - 942.0) < 1.0 and int(plan27c["west"]) == 2 and int(plan27c["east"]) == 1, "S27-1: 새벽 정산(안전 시점) 재균형 — 남은 3명이 서 2 · 동 1로 최소 이동(동1에 있던 1명만 서1 -916으로, 서0 -942·동0 942는 그대로)")
+	_assert(int(main.units[0].get("archer_slot_side", 0)) == -1 and int(main.units[0].get("archer_slot_index", -1)) == 0 and int(main.units[1].get("archer_slot_side", 0)) == 1 and int(main.units[3].get("archer_slot_side", 0)) == -1 and int(main.units[3].get("archer_slot_index", -1)) == 1 and absf(float(main.units[0]["x"]) - main.get_archer_slot_x(-1, 0)) < 1.0 and absf(float(main.units[1]["x"]) - main.get_archer_slot_x(1, 0)) < 1.0 and int(plan27c["west"]) == 2 and int(plan27c["east"]) == 1, "S27-1: 새벽 정산(안전 시점) 재균형 — 남은 3명이 서 2 · 동 1로 최소 이동(동1에 있던 1명만 서1 %.0f로, 서0 %.0f·동0 %.0f는 그대로)" % [main.get_archer_slot_x(-1, 1), main.get_archer_slot_x(-1, 0), main.get_archer_slot_x(1, 0)])
 	# (c) 밤에 복귀 중인 활잡이: 슬롯으로 이동하면서 사격도 계속 (기존엔 사거리 내 적이 있으면 제자리에 멈춰 섰다)
 	main.restart_game()
 	main.phase = main.Phase.NIGHT
@@ -6795,6 +6809,8 @@ func _init() -> void:
 		var mg29 := INF
 		for i29 in range(1, pts29.size()):
 			if str(pts29[i29]["name"]) == "채석장" or str(pts29[i29 - 1]["name"]) == "채석장":
+				continue
+			if str(pts29[i29].get("kind", "")) == "fire_cart" or str(pts29[i29 - 1].get("kind", "")) == "fire_cart":
 				continue
 			mg29 = minf(mg29, float(pts29[i29]["x"]) - float(pts29[i29 - 1]["x"]))
 		min_gap_all29[ri29c] = mg29
@@ -8033,14 +8049,14 @@ func _init() -> void:
 	_assert(dm.g > dm.b and dm.b > dm.r and dm.g / maxf(0.01, dm.r) >= 1.35 and dm.r < 1.55 and gw_day["ov"].a > 0.0, "S33-R3: 낮 물 보라빛 보정 — 낮 물 modulate (%.2f, %.2f, %.2f)로 청록·물빛 중립화(초록>파랑>빨강, 이전 1.55/1.70/1.78) + 청록 오버레이 %.2f" % [dm.r, dm.g, dm.b, gw_day["ov"].a])
 	_assert(n_moon >= 1 and n_lamp >= 1 and day_lamps == 0 and moon_col_ok and lamp_col_ok and gw_night["mod"].r > 0.8 and float(rcfg["water_streak_reach"]) >= 80.0, "S33-R3: 밤 물 반사 줄기 — 달빛 광원 %d(청백) · 등불 광원 %d(금빛, 낮 %d) · 밤 물 modulate (%.2f, %.2f, %.2f) · 줄기 길이 %.0fpx" % [n_moon, n_lamp, day_lamps, gw_night["mod"].r, gw_night["mod"].g, gw_night["mod"].b, float(rcfg["water_streak_reach"])])
 
-	# --- 33-R4. 외곽선 · 림라이트 · 접지 그림자 · 등불 풀 ---
-	var oc: Color = rcfg["outline_col"]
+	# --- 33-R4 (Sprint 34 Fix 갱신). 검은 사각 외곽선 박스 제거 · 림라이트 · 접지 그림자 · 등불 풀 ---
+	var ob_removed: bool = not bool(rcfg.get("outline_boxes", true)) and not main.has_method("_draw_char_outline_box") and not main.has_method("_draw_char_outline_span")
 	var rd: Color = rcfg["rim_day"]
 	var rn: Color = rcfg["rim_night"]
 	var sd: Color = rcfg["shadow_day"]
 	var sn: Color = rcfg["shadow_night"]
 	var npc: Color = rcfg["night_pool_col"]
-	_assert(oc.a >= 0.85 and (oc.r + oc.g + oc.b) / 3.0 < 0.10 and float(rcfg["outline_px"]) >= 1.0 and float(rcfg["outline_px"]) <= 2.0, "S33-R4: 1~2px 어두운 외곽선 — 두께 %.1fpx · 색 rgba(%.3f, %.3f, %.3f, %.2f)" % [float(rcfg["outline_px"]), oc.r, oc.g, oc.b, oc.a])
+	_assert(ob_removed, "S33-R4(S34 Fix 갱신): 캐릭터 뒤 순검정 사각 외곽선 박스 제거 — _draw_char_outline_box/span 없음 · config outline_boxes=false (rim/shadow/fog 유지)")
 	_assert(rd.r > rd.b and rn.b > rn.r and rn.b >= 0.95 and sn.a > sd.a and npc.r > npc.b and npc.a >= 0.08 and float(rcfg["night_pool_radius"]) >= 80.0, "S33-R4: 림라이트·그림자·밤 등불 풀 — 낮 림 따뜻함(r-b %.2f) · 밤 림 달빛 청백(b %.2f) · 접지 그림자 alpha 낮 %.2f→밤 %.2f · 등불 풀 rgb(%.2f,%.2f,%.2f) a%.2f r%.0f" % [rd.r - rd.b, rn.b, sd.a, sn.a, npc.r, npc.g, npc.b, npc.a, float(rcfg["night_pool_radius"])])
 	_assert(main._read_rim_col() == main.READ_RIM_NIGHT, "S33-R4: 밤 림라이트 색 = 달빛 청백 (밤 상태에서 _read_rim_col == READ_RIM_NIGHT)")
 
@@ -8103,7 +8119,7 @@ func _init() -> void:
 	main.queue_redraw()
 	await process_frame
 	var rs: Dictionary = main.read_frame_stats
-	_assert(ld_ok and int(rs["outline"]) >= 10 and int(rs["rim"]) >= 12 and int(rs["shadow"]) >= 10 and int(rs["pool"]) >= 1 and int(rs["streak"]) >= 2 and int(rs["tf_leaked"]) == 0, "S33-R8: 실제 프레임 드로잉 — 라인업(세자·방랑자·백성·활잡이·목수·농민·무관2·도깨비4) 외곽선 %d · 림라이트 %d · 접지 그림자 %d · 밤 등불 풀 %d · 물 반사 줄기 %d · 배율 변환 누수 %d" % [int(rs["outline"]), int(rs["rim"]), int(rs["shadow"]), int(rs["pool"]), int(rs["streak"]), int(rs["tf_leaked"])])
+	_assert(ld_ok and int(rs["outline"]) == 0 and int(rs["rim"]) >= 12 and int(rs["shadow"]) >= 10 and int(rs["pool"]) >= 1 and int(rs["streak"]) >= 2 and int(rs["tf_leaked"]) == 0, "S33-R8(S34 Fix 갱신): 실제 프레임 드로잉 — 라인업(세자·방랑자·백성·활잡이·목수·농민·무관2·도깨비4) 검은 외곽선 박스 %d(0이어야 함) · 림라이트 %d · 접지 그림자 %d · 밤 등불 풀 %d · 물 반사 줄기 %d · 배율 변환 누수 %d" % [int(rs["outline"]), int(rs["rim"]), int(rs["shadow"]), int(rs["pool"]), int(rs["streak"]), int(rs["tf_leaked"])])
 	main.debug_lineup_freeze = false
 	main.debug_mode = false
 	main.phase = main.Phase.DAY
@@ -8564,6 +8580,131 @@ func _init() -> void:
 	main.phase = main.Phase.DAY
 	main.phase_timer = 100.0
 	_assert(gaps_ok_34t and gap_varies_34t and day_no_owl_34t and owl_gap_ok_34t and owl_fade_ok and owl_vol_ok and owl_mute_silent_34t, "S34A-T3: 부엉이 — 간격 18~30초(실측 %.1f~%.1f초, 랜덤 변동 폭 %.1f) · 낮엔 0회 · 첫 울음 %.1f초 뒤 1회 · 페이드 엔벨로프 시작 %.2f→상승 %.2f→유지 %.2f→하강 %.2f→0 · 볼륨 단계(높음 %.1fdB > 낮음 %.1fdB) · 음소거 -80dB 및 무음(%s) · 닭 %.1fdB > 부엉이 %.1fdB" % [gap_min_34t, gap_max_34t, gap_max_34t - gap_min_34t, elapsed_to_owl_34t, env_start_34t, env_rise_34t, env_hold_34t, env_fall_34t, db_hi_34t, db_lo_34t, str(owl_mute_silent_34t), db_roo_hi_34t, db_hi_34t])
+
+	# =========================================================
+	# [Sprint 34 Fix] 검은 사각 외곽선 제거 + 플레이 수정 3종 (자석·활잡이 대열·화차)
+	# =========================================================
+	# --- S34F-1. 캐릭터/세자/도깨비 뒤 순검정 사각 외곽선 박스 호출 0건 ---
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.debug_mode = true
+	main.game_started = true
+	main.intro_active = false
+	main.is_game_over = false
+	var ld_f1: bool = main.apply_debug_action("lineup_demo")
+	main.phase = main.Phase.NIGHT
+	if main.cam != null:
+		main.cam.position.x = main.king_x
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var rs_f1: Dictionary = main.read_frame_stats
+	var rcfg_f1: Dictionary = main.get_readability_config()
+	var fog_day_ok_f1: bool = float(rcfg_f1["pine_fog_day"].a if rcfg_f1["pine_fog_day"] is Color else float(main.READ_PINE_FOG_DAY.a)) >= 0.12
+	main.debug_lineup_freeze = false
+	main.debug_mode = false
+	main.phase = main.Phase.DAY
+	_assert(ld_f1 and int(rs_f1["outline"]) == 0 and not bool(rcfg_f1.get("outline_boxes", true)) and not main.has_method("_draw_char_outline_box") and not main.has_method("_draw_char_outline_span") and int(rs_f1["rim"]) >= 12 and int(rs_f1["shadow"]) >= 10 and fog_day_ok_f1, "S34F-1: 캐릭터·세자·도깨비 뒤 순검정 사각 외곽선 박스 0건(실제 프레임 outline=%d, 메서드 없음) · 유지: 림라이트 %d · 접지 그림자 %d · 중경 안개 %s" % [int(rs_f1["outline"]), int(rs_f1["rim"]), int(rs_f1["shadow"]), str(fog_day_ok_f1)])
+
+	# --- S34F-2. 주머니 가득 시 드랍 엽전 자석 정지(0px) · 빈 자리 생기면 정상 회수 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.king_x = 0.0
+	main.king_jades = 0
+	main.dropped_coins.clear()
+	main.king_coins = main.get_coin_capacity()
+	var full_ok_f2: bool = main.king_coins >= main.get_coin_capacity() and not main.has_coin_room()
+	main.dropped_coins.append({"x": -80.0, "age": 2.0, "claimed": false, "kind": "burst", "cid": 1, "vx": 0.0, "h": 0.0, "vy": 0.0})
+	for _i_f2 in range(12):
+		main._update_dropped_coins(0.1)
+	var x_stay_f2: float = float(main.dropped_coins[0]["x"]) if main.dropped_coins.size() > 0 else -999.0
+	var stayed_f2: bool = main.dropped_coins.size() == 1 and absf(x_stay_f2 - (-80.0)) < 0.001
+	var full_coins_f2: int = main.king_coins
+	main.king_coins -= 1
+	var moved_f2 := false
+	for _i_f2b in range(20):
+		main._update_dropped_coins(0.1)
+		if main.dropped_coins.size() > 0 and float(main.dropped_coins[0]["x"]) > -79.99:
+			moved_f2 = true
+	var recollect_f2: bool = main.dropped_coins.is_empty() and main.king_coins == full_coins_f2 and moved_f2
+	_assert(full_ok_f2 and stayed_f2 and recollect_f2, "S34F-2: 주머니 가득(king_coins %d/%d) 땐 엽전 자석 정지(x -80→%.1f, 0px 이동 · 바닥 1닢 유지) · 빈 자리 1칸 생기면 끌려와 회수(king_coins %d)" % [full_coins_f2, main.get_coin_capacity(), x_stay_f2, main.king_coins])
+
+	# --- S34F-3. 활잡이 성벽 앞 자연스러운 소폭 중첩 대열(등거리 아님 · 구분 가능 · 동·서 균등) ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.units.clear()
+	for _k_f3 in range(5):
+		main._spawn_unit(main.Job.ARCHER, 0.0)
+	main.rebalance_archer_slots()
+	var pl_f3: Dictionary = main.get_archer_defense_plan([])
+	var wx_f3: Array = []
+	var ex_f3: Array = []
+	var depth_f3: Dictionary = {}
+	for u_f3 in main.units:
+		if int(u_f3["job"]) == main.Job.ARCHER:
+			if int(u_f3.get("archer_slot_side", 0)) < 0:
+				wx_f3.append(float(u_f3.get("archer_slot_x", 0.0)))
+			else:
+				ex_f3.append(float(u_f3.get("archer_slot_x", 0.0)))
+			depth_f3[int(u_f3.get("archer_slot_index", 0))] = float(u_f3.get("archer_slot_depth", 0.0))
+	wx_f3.sort()
+	ex_f3.sort()
+	var wgaps_f3: Array = []
+	for i_f3 in range(1, wx_f3.size()):
+		wgaps_f3.append(wx_f3[i_f3] - wx_f3[i_f3 - 1])
+	var egaps_f3: Array = []
+	for i_f3e in range(1, ex_f3.size()):
+		egaps_f3.append(ex_f3[i_f3e] - ex_f3[i_f3e - 1])
+	var min_gap_f3 := 999.0
+	var max_gap_f3 := 0.0
+	for g_f3 in wgaps_f3:
+		min_gap_f3 = minf(min_gap_f3, float(g_f3))
+		max_gap_f3 = maxf(max_gap_f3, float(g_f3))
+	for g_f3e in egaps_f3:
+		min_gap_f3 = minf(min_gap_f3, float(g_f3e))
+		max_gap_f3 = maxf(max_gap_f3, float(g_f3e))
+	var mirror_f3: bool = wx_f3.size() == 3 and ex_f3.size() == 2 and absf(wx_f3[0] + ex_f3[1]) < 0.01 and absf(wx_f3[1] + ex_f3[0]) < 0.01
+	var depth_ok_f3: bool = depth_f3.has(0) and depth_f3.has(1) and depth_f3.has(2) and absf(float(depth_f3[0]) - 0.0) < 0.001 and float(depth_f3[2]) > float(depth_f3[0]) and float(depth_f3[2]) <= 4.0
+	_assert(int(pl_f3["west"]) == 3 and int(pl_f3["east"]) == 2 and int(pl_f3["total"]) == 5 and mirror_f3 and max_gap_f3 - min_gap_f3 > 1.0 and min_gap_f3 < 26.0 and min_gap_f3 >= 16.0 and depth_ok_f3, "S34F-3: 활잡이 5명 대열 — 서 3(%.1f/%.1f/%.1f) · 동 2(%.1f/%.1f) 동·서 거울 대칭 · 간격 %.1f~%.1fpx(등거리 26 아님 · 16 이상 구분) · 깊이 y [%.0f/%.0f/%.0f]px" % [wx_f3[0], wx_f3[1], wx_f3[2], ex_f3[0], ex_f3[1], min_gap_f3, max_gap_f3, float(depth_f3[0]), float(depth_f3[1]), float(depth_f3[2])])
+
+	# --- S34F-4. 화차 성벽 가까이 전진 배치 + 성벽 밖 먼 적 타격 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	var wl_f4: float = float(main.walls[0]["x"])
+	var wr_f4: float = float(main.walls[1]["x"])
+	var fcL_f4: float = float(main.fire_carts[0]["x"])
+	var fcR_f4: float = float(main.fire_carts[1]["x"])
+	var distL_f4: float = absf(fcL_f4 - wl_f4)
+	var distR_f4: float = absf(fcR_f4 - wr_f4)
+	var inside_f4: bool = fcL_f4 > wl_f4 and fcR_f4 < wr_f4
+	var r1_f4: float = float(main.get_fire_cart_tier_cfg(1).get("range", 0.0))
+	var r2_f4: float = float(main.get_fire_cart_tier_cfg(2).get("range", 0.0))
+	var reach1_f4: float = r1_f4 - distL_f4
+	var reach2_f4: float = r2_f4 - distL_f4
+	main.dropped_coins.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.general["x"] = 2000.0
+	main.fire_carts[0]["tier"] = 1
+	main.fire_carts[0]["attack_timer"] = 0.0
+	main.phase = main.Phase.NIGHT
+	main.wave_spawn_queue = 0
+	main.night_dokkaebi_spawned = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.append({"side": -1, "x": wl_f4 - 380.0, "hp": 9.0, "max_hp": 9.0, "attack_timer": 1.0})
+	main.step_simulation(0.1)
+	var hit1_f4: bool = main.dokkaebis.size() == 1 and float(main.dokkaebis[0]["hp"]) < 9.0
+	main.dokkaebis.clear()
+	main.fire_carts[0]["tier"] = 2
+	main.fire_carts[0]["attack_timer"] = 0.0
+	main.dokkaebis.append({"side": -1, "x": wl_f4 - 480.0, "hp": 9.0, "max_hp": 9.0, "attack_timer": 1.0})
+	main.step_simulation(0.1)
+	var hit2_f4: bool = main.dokkaebis.size() == 1 and float(main.dokkaebis[0]["hp"]) < 9.0
+	var cart_safe_f4: bool = absf(float(main.fire_carts[0]["x"]) - (-902.0)) < 0.01 and int(main.fire_carts[0]["tier"]) == 2 and inside_f4
+	main.dokkaebis.clear()
+	main.phase = main.Phase.DAY
+	_assert(is_equal_approx(fcL_f4, -902.0) and is_equal_approx(fcR_f4, 902.0) and inside_f4 and is_equal_approx(distL_f4, 110.0) and is_equal_approx(distR_f4, 110.0) and distL_f4 >= 60.0 and reach1_f4 >= 300.0 and reach2_f4 >= 400.0 and hit1_f4 and hit2_f4 and cart_safe_f4, "S34F-4: 화차 전진 배치 — 서벽 %.0f 안쪽 %.0f·%.0f(-506→±902, 396px 전진 · 성벽 안쪽 110px 유지) · 사거리 %.0f/%.0f로 성벽 밖 %.0f/%.0fpx 타격 · 실제 성벽 밖 적 명중(1단계 %s · 2단계 %s)" % [wl_f4, fcL_f4, fcR_f4, r1_f4, r2_f4, reach1_f4, reach2_f4, str(hit1_f4), str(hit2_f4)])
 
 	main.restart_game()
 

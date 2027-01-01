@@ -574,9 +574,10 @@ const READ_CHAR_SCALE := 1.20          # 백성·방랑자·활잡이·목수·�
 const READ_DOKKAEBI_SCALE := 1.18      # 도깨비 (뿔·방망이 실루엣)
 const READ_PRINCE_SCALE := 1.15        # 세자·탈것
 const READ_GENERAL_SCALE := 1.15       # 장군
-# 1~2px 어두운 외곽선 · 림라이트(낮 따뜻한 빛 / 밤 달빛 청백) · 접지 그림자
+# 림라이트(낮 따뜻한 빛 / 밤 달빛 청백) · 접지 그림자
+# Sprint 34 Fix: 캐릭터 뒤 순검정 사각형 외곽선 박스(_draw_char_outline_box/span)는 제거 — READ_OUTLINE_COL은 활·창·깃발의 얇은 밑선에만 남는다
 const READ_OUTLINE_COL := Color(0.045, 0.04, 0.065, 0.94)
-const READ_OUTLINE_PX := 1.6
+const READ_DETAIL_OUTLINE_PX := 1.1
 const READ_RIM_DAY := Color(1.0, 0.93, 0.74, 0.90)
 const READ_RIM_NIGHT := Color(0.70, 0.84, 1.0, 0.95)
 const READ_RIM_DUSK := Color(1.0, 0.80, 0.62, 0.90)
@@ -8576,6 +8577,7 @@ func promote_officer() -> bool:
 	units[archer_idx]["archer_slot_side"] = SLOT_UNASSIGNED
 	units[archer_idx]["archer_slot_index"] = 0
 	units[archer_idx]["archer_slot_x"] = 0.0
+	units[archer_idx]["archer_slot_depth"] = 0.0
 	units[archer_idx]["officer_slot_side"] = SLOT_UNASSIGNED
 	units[archer_idx]["officer_slot_index"] = 0
 	units[archer_idx]["officer_commit_side"] = 0
@@ -8909,6 +8911,11 @@ func is_pouch_full() -> bool:
 	return get_pouch_free() <= 0
 
 
+func has_coin_room() -> bool:
+	# Sprint 34 Fix: 주머니에 엽전이 들어갈 빈 자리가 있는가 — 가득 차면(king_coins >= get_coin_capacity()) 엽전 자석이 멈춘다
+	return king_coins < get_coin_capacity()
+
+
 # =========================================================
 # Sprint 24: 12) 엽전 주머니 UI — 평소 숨김 · 동전 입출 때 오른쪽 그래픽 출현
 # =========================================================
@@ -9057,8 +9064,9 @@ func _update_dropped_coins(delta: float) -> void:
 			continue
 		# Sprint 29 (27): 보상·드랍 엽전 자석 — 세자 110px 안의 비-미끼 엽전은 세자 쪽으로 끌려온다
 		# (미끼=bait 제외: 직접 떨어뜨린 지불·뇌물 엽전은 제자리에 있어야 한다)
+		# Sprint 34 Fix: 주머니가 가득 차면(빈 자리 0) 자석도 멈춰 엽전이 그 자리에 그대로 남는다
 		var dcx := float(c["x"])
-		if str(c.get("kind", "burst")) != "bait" and not c.get("claimed", false):
+		if has_coin_room() and str(c.get("kind", "burst")) != "bait" and not c.get("claimed", false):
 			var magnet_r := float(balance.get_value("king", "coin_magnet_radius", 110.0))
 			var dxk := king_x - dcx
 			if absf(dxk) <= magnet_r and absf(dxk) > 0.5:
@@ -9540,6 +9548,7 @@ func _assign_shop_tools() -> void:
 			units[peasant_idx]["archer_slot_side"] = SLOT_UNASSIGNED
 			units[peasant_idx]["archer_slot_index"] = 0
 			units[peasant_idx]["archer_slot_x"] = 0.0
+			units[peasant_idx]["archer_slot_depth"] = 0.0
 			units[peasant_idx]["officer_slot_side"] = SLOT_UNASSIGNED
 			units[peasant_idx]["officer_slot_index"] = 0
 			units[peasant_idx]["officer_commit_side"] = 0
@@ -9628,12 +9637,25 @@ func _archer_slot_side_targets(n: int) -> Vector2i:
 	return Vector2i((n + 1) / 2, n / 2)
 
 
+func get_archer_slot_depth(index: int) -> float:
+	# Sprint 34 Fix: 활잡이 대열 깊이(y) 오프셋 — 슬롯 번호별 고정값(야간 고정 유지, 렌덤 없음)
+	var arr: Array = balance.get_value("squad", "archer_defense_slot_depth", [0.0, 2.0, 1.0, 3.0, 1.5, 2.5])
+	if arr.is_empty():
+		return 0.0
+	return float(arr[index % arr.size()])
+
+
 func get_archer_slot_x(side: int, index: int) -> float:
 	if side == 0:
 		return 0.0
 	var off := float(balance.get_value("squad", "archer_defense_offset", 70.0))
-	var spacing := float(balance.get_value("squad", "archer_defense_slot_spacing", 26.0))
-	return _inner_wall_x_for_side(float(side)) - float(side) * (off + float(index) * spacing)
+	var spacing := float(balance.get_value("squad", "archer_defense_slot_spacing", 21.0))
+	# Sprint 34 Fix: 슬롯별 소폭 불규칙 오프셋 — 등거리 일렬 대신 살짝 겹치는 자연스러운 대열 (동·서 거울 대칭 유지)
+	var jit := 0.0
+	var jit_arr: Array = balance.get_value("squad", "archer_defense_slot_jitter", [])
+	if jit_arr is Array and jit_arr.size() > 0:
+		jit = float(jit_arr[index % jit_arr.size()])
+	return _inner_wall_x_for_side(float(side)) - float(side) * (off + float(index) * spacing + jit)
 
 
 func _archer_slot_valid(u: Dictionary, wt: int, et: int) -> bool:
@@ -9650,6 +9672,7 @@ func _set_archer_slot(u: Dictionary, side: int, index: int) -> void:
 	u["archer_slot_side"] = side
 	u["archer_slot_index"] = index
 	u["archer_slot_x"] = get_archer_slot_x(side, index)
+	u["archer_slot_depth"] = get_archer_slot_depth(index) if side != 0 else 0.0
 
 
 func _count_live_threats() -> int:
@@ -9832,7 +9855,7 @@ func get_archer_defense_plan(excluded_unit_indices: Array = []) -> Dictionary:
 			continue
 		var side := -1.0 if rank % 2 == 0 else 1.0
 		var slot := rank / 2
-		var x := _inner_wall_x_for_side(side) - side * (off + float(slot) * spacing)
+		var x := get_archer_slot_x(int(side), slot)
 		entries.append({"unit_idx": ui2, "side": int(side), "x": x})
 		if side < 0.0:
 			west += 1
@@ -11506,6 +11529,7 @@ func _dokkaebi_hit_unit(ui: int, e: Dictionary, flying: bool = false) -> void:
 			u["archer_slot_side"] = SLOT_UNASSIGNED
 			u["archer_slot_index"] = 0
 			u["archer_slot_x"] = 0.0
+			u["archer_slot_depth"] = 0.0
 		tools_stolen += 1
 		tools_lost_events += 1
 		job_loss_flash_timer = 2.0
@@ -12666,6 +12690,7 @@ func load_game() -> bool:
 				"archer_slot_side": int(u.get("archer_slot_side", SLOT_UNASSIGNED)),
 				"archer_slot_index": int(u.get("archer_slot_index", 0)),
 				"archer_slot_x": float(u.get("archer_slot_x", 0.0)),
+				"archer_slot_depth": get_archer_slot_depth(int(u.get("archer_slot_index", 0))),
 				"officer_slot_side": int(u.get("officer_slot_side", SLOT_UNASSIGNED)),
 				"officer_slot_index": int(u.get("officer_slot_index", 0)),
 				"officer_commit_side": int(u.get("officer_commit_side", 0)),
@@ -12891,6 +12916,7 @@ func _spawn_unit(job: Job, x_pos: float) -> void:
 		"archer_slot_side": SLOT_UNASSIGNED,
 		"archer_slot_index": 0,
 		"archer_slot_x": 0.0,
+		"archer_slot_depth": 0.0,
 		"officer_slot_side": SLOT_UNASSIGNED,
 		"officer_slot_index": 0,
 		"officer_commit_side": 0,
@@ -14209,7 +14235,7 @@ func _draw_jade_pips(x: float, y: float, paid: int, total: int) -> void:
 
 
 # =========================================================
-# Sprint 33 (디자인 v2 가독성 패스): 외곽선·림라이트·접지 그림자·야간 밝기·반사 줄기
+# Sprint 33 (디자인 v2 가독성 패스): 림라이트·접지 그림자·야간 밝기·반사 줄기 (Sprint 34 Fix: 캐릭터 뒤 검은 사각 외곽선 박스 제거)
 # =========================================================
 func _read_rim_col() -> Color:
 	if phase == Phase.NIGHT:
@@ -14281,18 +14307,6 @@ func _draw_char_shadow(cx: float, half_w: float, gy: float, h: float = 3.2) -> v
 	var sc := _read_shadow_col()
 	draw_rect(Rect2(cx - half_w, gy - 2.4, half_w * 2.0, h), sc)
 	draw_rect(Rect2(cx - half_w * 0.62, gy - 0.8, half_w * 1.24, h * 0.75), Color(sc.r, sc.g, sc.b, sc.a * 0.78))
-
-
-func _draw_char_outline_span(cx: float, top_y: float, half_w: float, bottom_y: float) -> void:
-	_read_stats_inc("outline")
-	var o := READ_OUTLINE_PX
-	draw_rect(Rect2(cx - half_w - o, top_y - o, (half_w + o) * 2.0, (bottom_y - top_y) + o * 2.0), READ_OUTLINE_COL)
-
-
-func _draw_char_outline_box(cx: float, top_y: float, half_w: float, gy: float) -> void:
-	_read_stats_inc("outline")
-	var o := READ_OUTLINE_PX
-	draw_rect(Rect2(cx - half_w - o, top_y - o, (half_w + o) * 2.0, (gy - top_y) + o), READ_OUTLINE_COL)
 
 
 func _draw_char_rim(cx: float, top_y: float, half_w: float) -> void:
@@ -14367,7 +14381,7 @@ func get_readability_config() -> Dictionary:
 	return {
 		"char_scale": READ_CHAR_SCALE, "dokkaebi_scale": READ_DOKKAEBI_SCALE,
 		"prince_scale": READ_PRINCE_SCALE, "general_scale": READ_GENERAL_SCALE,
-		"outline_col": READ_OUTLINE_COL, "outline_px": READ_OUTLINE_PX,
+		"outline_boxes": false,
 		"rim_day": READ_RIM_DAY, "rim_night": READ_RIM_NIGHT, "rim_dusk": READ_RIM_DUSK,
 		"shadow_day": READ_SHADOW_DAY, "shadow_night": READ_SHADOW_NIGHT,
 		"night_min_luma": READ_NIGHT_MIN_LUMA,
@@ -14713,7 +14727,6 @@ func _draw() -> void:
 			# Sprint 33: 큰 귀문 — 외곽선 + 기둥·상인방·문 3단 명암 분리 + 보랏빛 림라이트
 			_draw_char_shadow(px, 40.0, ground_y, 3.6)
 			draw_circle(Vector2(px, ground_y - 60.0), 52.0, Color(0.56, 0.18, 0.68, 0.10))
-			_draw_char_outline_box(px, ground_y - 130.0, 36.0, ground_y)
 			draw_rect(Rect2(px - 28.0, ground_y - 118.0, 12.0, 118.0), Color(0.22, 0.08, 0.26))
 			draw_rect(Rect2(px - 28.0, ground_y - 118.0, 4.0, 118.0), Color(0.46, 0.20, 0.54))
 			draw_rect(Rect2(px + 16.0, ground_y - 118.0, 12.0, 118.0), Color(0.34, 0.13, 0.40))
@@ -14745,7 +14758,6 @@ func _draw() -> void:
 			# Sprint 33: 작은 귀문 — 외곽선 + 기둥·상인방·문 명암 분리 + 림라이트
 			_draw_char_shadow(sgx, 28.0, ground_y, 3.2)
 			draw_circle(Vector2(sgx, ground_y - 42.0), 34.0, Color(0.56, 0.18, 0.68, 0.10))
-			_draw_char_outline_box(sgx, ground_y - 88.0, 26.0, ground_y)
 			draw_rect(Rect2(sgx - 20.0, ground_y - 78.0, 8.0, 78.0), Color(0.24, 0.09, 0.28))
 			draw_rect(Rect2(sgx - 20.0, ground_y - 78.0, 3.0, 78.0), Color(0.46, 0.20, 0.54))
 			draw_rect(Rect2(sgx + 12.0, ground_y - 78.0, 8.0, 78.0), Color(0.34, 0.14, 0.40))
@@ -14768,7 +14780,6 @@ func _draw() -> void:
 
 	# 3c. Hojo Treasury Vault Keeper (호조 금고지기) — Sprint 33: 외곽선·그림자·금고 명암 분리
 	_draw_char_shadow(vault_x, 19.0, ground_y, 3.0)
-	_draw_char_outline_box(vault_x, ground_y - 45.0, 18.0, ground_y)
 	draw_rect(Rect2(vault_x - 14.0, ground_y - 36.0, 28.0, 36.0), Color(0.34, 0.40, 0.54))
 	draw_rect(Rect2(vault_x - 14.0, ground_y - 36.0, 7.0, 36.0), Color(0.20, 0.24, 0.36))
 	draw_rect(Rect2(vault_x + 8.0, ground_y - 34.0, 6.0, 32.0), Color(0.46, 0.54, 0.70))
@@ -14784,7 +14795,6 @@ func _draw() -> void:
 	var tree_x := float(hidden_tree["x"])
 	var tree_canopy := Color(0.18, 0.58, 0.42) if hidden_tree.get("opened", false) else (Color(0.42, 0.36, 0.20) if season_idx == 2 else (Color(0.72, 0.76, 0.80) if winter else Color(0.24, 0.38, 0.22)))
 	_draw_char_shadow(tree_x, 34.0, ground_y, 3.4)
-	_draw_char_outline_box(tree_x, ground_y - 156.0, 44.0, ground_y)
 	draw_rect(Rect2(tree_x - 16.0, ground_y - 96.0, 32.0, 96.0), Color(0.38, 0.26, 0.15))
 	draw_rect(Rect2(tree_x - 16.0, ground_y - 96.0, 8.0, 96.0), Color(0.24, 0.16, 0.09))
 	draw_rect(Rect2(tree_x + 8.0, ground_y - 94.0, 6.0, 94.0), Color(0.48, 0.34, 0.20))
@@ -14805,7 +14815,6 @@ func _draw() -> void:
 	for s in shops:
 		var sx := float(s["x"])
 		_draw_char_shadow(sx, 28.0, ground_y, 3.2)
-		_draw_char_outline_box(sx, ground_y - 60.0, 26.0, ground_y)
 		# 벽(밝은 흙벽) · 기둥(어두운 목재) · 문(어두운 개구부 + 금빛 문틀)
 		draw_rect(Rect2(sx - 24.0, ground_y - 44.0, 48.0, 44.0), Color(0.62, 0.48, 0.32))
 		draw_rect(Rect2(sx - 24.0, ground_y - 44.0, 9.0, 44.0), Color(0.38, 0.26, 0.14))
@@ -14870,7 +14879,6 @@ func _draw() -> void:
 		if tier == 1:
 			# Sprint 33: 목책 — 접지 그림자 + 외곽선 + 기둥 밝은/어두운 면 + 가로대
 			_draw_char_shadow(wx, 21.0, ground_y, 3.0)
-			_draw_char_outline_box(wx, ground_y - 52.0, 15.0, ground_y)
 			for px in [-12, -4, 4, 12]:
 				draw_rect(Rect2(wx + float(px) - 3.0, ground_y - 52.0, 6.0, 52.0), Color(0.56, 0.38, 0.18))
 				draw_rect(Rect2(wx + float(px) - 3.0, ground_y - 52.0, 2.0, 52.0), Color(0.82, 0.62, 0.32))
@@ -14889,7 +14897,6 @@ func _draw() -> void:
 			var h := 74.0 if tier == 2 else 98.0
 			# Sprint 33: 석벽 — 외곽선 + 밝은 면/왼쪽 그늘/오른쪽 하이라이트 + 줄눈 + 총안(밝은 상단·어두운 옆면)
 			_draw_char_shadow(wx, 22.0, ground_y, 3.4)
-			_draw_char_outline_box(wx, ground_y - h - 8.0, 18.0, ground_y)
 			draw_rect(Rect2(wx - 18.0, ground_y - h, 36.0, h), Color(0.60, 0.62, 0.67))
 			draw_rect(Rect2(wx - 18.0, ground_y - h, 10.0, h), Color(0.36, 0.38, 0.44))
 			draw_rect(Rect2(wx + 10.0, ground_y - h, 8.0, h), Color(0.76, 0.78, 0.82))
@@ -14927,7 +14934,6 @@ func _draw() -> void:
 			var th := 96.0 if ttier == 1 else 112.0
 			# Sprint 33: 망루 — 접지 그림자 + 외곽선 + 기둥·가새·지붕 명암 분리 + 림라이트
 			_draw_char_shadow(tx2, 27.0, ground_y, 3.2)
-			_draw_char_outline_box(tx2, ground_y - th - 26.0, 26.0, ground_y)
 			draw_rect(Rect2(tx2 - 14.0, ground_y - th, 8.0, th), Color(0.40, 0.27, 0.14))
 			draw_rect(Rect2(tx2 + 6.0, ground_y - th, 8.0, th), Color(0.66, 0.47, 0.25))
 			draw_line(Vector2(tx2 - 10.0, ground_y - th + 16.0), Vector2(tx2 + 10.0, ground_y - 14.0), Color(0.44, 0.30, 0.16), 2.4)
@@ -14975,7 +14981,6 @@ func _draw() -> void:
 	var ped_x := float(peddler["x"])
 	if get_peddler_active():
 		_draw_char_shadow(ped_x, 20.0, ground_y, 3.0)
-		_draw_char_outline_box(ped_x, ground_y - 52.0, 19.0, ground_y)
 		_draw_interact_pulse(ped_x, ground_y - 2.0, 22.0, Color(1.0, 0.82, 1.0))
 		draw_rect(Rect2(ped_x - 10.0, ground_y - 36.0, 20.0, 28.0), Color(0.56, 0.32, 0.62))
 		draw_rect(Rect2(ped_x - 6.0, ground_y - 46.0, 12.0, 10.0), Color(0.96, 0.82, 0.68))
@@ -15103,7 +15108,6 @@ func _draw() -> void:
 		# Sprint 33 가독성: 접지 그림자 · 외곽선 · 표시 배율 115% · 붉은/청록 두 자락 깃발
 		_draw_char_shadow(gx, 13.0 * READ_GENERAL_SCALE, ground_y, 3.4)
 		_char_tf_begin(gx, ground_y, READ_GENERAL_SCALE)
-		_draw_char_outline_box(gx, ground_y - 104.0, 12.0, ground_y)
 		var gen_teal := _read_char_col(Color(0.14, 0.56, 0.66))
 		var gen_teal_d := _read_char_col(Color(0.08, 0.36, 0.44))
 		var gen_teal_hi := _read_char_col(Color(0.32, 0.80, 0.86))
@@ -16169,7 +16173,6 @@ func _draw_town_center() -> void:
 	# Sprint 33 가독성: 접지 그림자 + 외곽선 + 지붕/벽/문 명암 분리 + 처마·용마루 림라이트
 	if tier >= 2:
 		_draw_char_shadow(tx, 66.0, gy, 4.0)
-		_draw_char_outline_box(tx, gy - 115.0, 73.0, gy)
 		# stone base (위 밝은 단 + 아래 그늘)
 		draw_rect(Rect2(tx - 60.0, gy - 14.0, 120.0, 14.0), Color(0.34, 0.34, 0.40))
 		draw_rect(Rect2(tx - 60.0, gy - 14.0, 120.0, 3.0), Color(0.62, 0.62, 0.68))
@@ -16315,31 +16318,16 @@ func _draw_unit(u: Dictionary, ui: int) -> void:
 	var atk_swing := sin(t * (11.0 if atk_left > 0.0 else 3.0)) * (8.0 if atk_left > 0.0 else 2.0)
 	var skin := _read_char_col(Color(0.95, 0.82, 0.68))
 	var skin_d := _read_char_col(Color(0.78, 0.64, 0.52))
-	var y0 := gy - bob
 	var downed := job == Job.OFFICER and bool(u.get("downed", false))
+	# Sprint 34 Fix: 활잡이 대열 깊이 오프셋 — 슬롯별로 발밑을 0~3px 살짝 어긋나게 그려 자연스러운 소폭 중첩 대열로 보이게 한다
+	if job == Job.ARCHER and not downed:
+		gy += float(u.get("archer_slot_depth", 0.0))
+	var y0 := gy - bob
 	var sc := 1.0 if downed else READ_CHAR_SCALE
 	# 접지 그림자 (가독성 패스: 발밑이 지면에 붙어 보이게)
 	_draw_char_shadow(ux, 11.0 * sc, gy, 3.2)
 	# 시각 스케일(기준 100% → 120%) — (ux, gy) 기준 확대, 좌표·충돌 박스는 그대로
 	_char_tf_begin(ux, gy, sc)
-	# 1~2px 어두운 외곽선: 몸통+머리 블록 뒤에 어두운 실루엣 (픽셀 블록 실루엣 유지, 같은 변환 안에서 그려 두께 일치)
-	if not downed:
-		var ol_top := y0 - 44.0
-		var ol_hw := 10.0
-		match job:
-			Job.VAGRANT:
-				ol_top = y0 - 45.0; ol_hw = 10.5
-			Job.PEASANT:
-				ol_top = y0 - 40.5; ol_hw = 9.0
-			Job.ARCHER:
-				ol_top = y0 - 48.5; ol_hw = 13.5
-			Job.BUILDER:
-				ol_top = y0 - 40.5; ol_hw = 11.0
-			Job.FARMER:
-				ol_top = y0 - 43.5; ol_hw = 14.0
-			Job.OFFICER:
-				ol_top = y0 - 52.5; ol_hw = 12.5
-		_draw_char_outline_box(ux, ol_top, ol_hw, gy)
 	match job:
 		Job.VAGRANT:
 			# 방랑자: 흰 누더기 한복(때묻은 자국) + 삿갓 + 보따리 막대 — 멀리서도 흰 한복 실루엣
@@ -16586,7 +16574,6 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 		var tint := _read_char_col(Color(0.90, 0.18, 0.52))
 		_draw_char_shadow(ex, 12.0 * READ_DOKKAEBI_SCALE, gy, 3.0)
 		_char_tf_begin(ex, gy, READ_DOKKAEBI_SCALE)
-		_draw_char_outline_box(ex, hover - 14.0, 12.0, gy)
 		# 날개 (2겹, 반투명)
 		draw_colored_polygon(PackedVector2Array([Vector2(ex - 8.0, hover - 4.0), Vector2(ex - 34.0, hover - 20.0 - wing_flap), Vector2(ex - 26.0, hover + 2.0), Vector2(ex - 10.0, hover + 6.0)]), Color(0.56, 0.14, 0.44, 0.88))
 		draw_colored_polygon(PackedVector2Array([Vector2(ex + 8.0, hover - 4.0), Vector2(ex + 34.0, hover - 20.0 - wing_flap), Vector2(ex + 26.0, hover + 2.0), Vector2(ex + 10.0, hover + 6.0)]), Color(0.56, 0.14, 0.44, 0.88))
@@ -16644,7 +16631,6 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 		var ty := gy - 46.0 + sin(t * 7.0) * 2.0
 		_draw_char_shadow(ex, 13.0 * READ_DOKKAEBI_SCALE, gy, 3.0)
 		_char_tf_begin(ex, gy, READ_DOKKAEBI_SCALE)
-		_draw_char_outline_box(ex, ty - 20.0, 12.0, gy)
 		draw_rect(Rect2(ex - 9.0, ty, 18.0, 34.0), Color(0.14, 0.12, 0.18))
 		draw_rect(Rect2(ex - 9.0, ty, 5.0, 34.0), Color(0.08, 0.07, 0.12))
 		draw_rect(Rect2(ex - 9.0, ty + 18.0, 18.0, 4.0), Color(0.82, 0.20, 0.20))
@@ -16696,7 +16682,6 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 	# Sprint 33 가독성: 접지 그림자 + 외곽선 + 표시 배율(118%)
 	_draw_char_shadow(ex, w * 0.56 * READ_DOKKAEBI_SCALE, gy, 3.2)
 	_char_tf_begin(ex, gy, READ_DOKKAEBI_SCALE)
-	_draw_char_outline_box(ex, gy - h - horn_w * 2.2, w * 0.5 + 0.5, gy)
 	# 몸통 (3단 명암)
 	draw_rect(Rect2(ex - w * 0.5, gy - h, w, h), tint)
 	draw_rect(Rect2(ex - w * 0.5, gy - h, w * 0.26, h), tint.darkened(0.26))
@@ -17113,7 +17098,6 @@ func _draw_crown_prince_and_mount() -> void:
 	# ---------------- Crown Prince (세자) riding pose ----------------
 	var body_y := gy - 30.0 - bob
 	# 세자 몸통+머리 외곽선 (탈것 위에 얹힌 세자 실루엣을 또렷하게)
-	_draw_char_outline_span(kx, body_y - 47.5, 13.5, body_y + 8.0)
 	var flutter := sin(anim_time * (10.0 if moving else 2.4)) * (4.0 if moving else 1.5)
 	var cape_x0 := kx - facing * 8.0
 	# 망토 3겹 (겉·안·주름)
@@ -17259,7 +17243,6 @@ func _draw_hidden_shrine() -> void:
 	var opened := bool(hidden_shrine.get("opened", false))
 	# Sprint 33: 접지 그림자 + 외곽선 + 근접 펄스
 	_draw_char_shadow(sx, 30.0, gy, 3.2)
-	_draw_char_outline_box(sx, gy - 60.0, 28.0, gy)
 	_draw_interact_pulse(sx, gy - 2.0, 24.0, Color(1.0, 0.92, 0.70))
 	# small stone altar + roofed shrine
 	draw_rect(Rect2(sx - 26.0, gy - 10.0, 52.0, 10.0), Color(0.46, 0.44, 0.42))
@@ -17290,7 +17273,6 @@ func _draw_dice_board() -> void:
 	var dx := float(dice_board["x"])
 	var gy := ground_y
 	_draw_char_shadow(dx, 30.0, gy, 3.0)
-	_draw_char_outline_box(dx, gy - 78.0, 28.0, gy)
 	_draw_interact_pulse(dx, gy - 2.0, 24.0, Color(1.0, 0.86, 0.62))
 	draw_rect(Rect2(dx - 30.0, gy - 22.0, 60.0, 8.0), Color(0.44, 0.32, 0.20))
 	draw_rect(Rect2(dx - 26.0, gy - 30.0, 6.0, 8.0), Color(0.36, 0.26, 0.16))
