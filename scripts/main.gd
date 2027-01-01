@@ -12812,10 +12812,11 @@ func _setup_intro_ui() -> void:
 	panel.anchor_right = 0.5
 	panel.anchor_top = 1.0
 	panel.anchor_bottom = 1.0
-	panel.offset_left = -520.0
-	panel.offset_right = 520.0
-	panel.offset_top = -216.0
-	panel.offset_bottom = -20.0
+	# Sprint 31 (38번): 패널은 지면(ground_y 540) 위 인물 연출을 가리지 않도록 높이 166 · 상단 y=544(720-176) 유지
+	panel.offset_left = -500.0
+	panel.offset_right = 500.0
+	panel.offset_top = -176.0
+	panel.offset_bottom = -10.0
 	var psb := StyleBoxFlat.new()
 	psb.bg_color = Color(0.05, 0.06, 0.09, 0.90)
 	psb.border_width_left = 2
@@ -12834,30 +12835,30 @@ func _setup_intro_ui() -> void:
 	intro_dim.add_child(panel)
 	# panel uses anchors relative to intro_dim; keep reference via metadata for show/hide
 	intro_dim.set_meta("panel", panel)
-	intro_title_label = _make_label("", 24, Color(1.0, 0.92, 0.68), true)
+	intro_title_label = _make_label("", 22, Color(1.0, 0.92, 0.68), true)
 	intro_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	intro_title_label.position = Vector2(24, 12)
-	intro_title_label.size = Vector2(760, 34)
+	intro_title_label.position = Vector2(20, 8)
+	intro_title_label.size = Vector2(720, 30)
 	panel.add_child(intro_title_label)
-	intro_text_label = _make_label("", 18, Color(0.96, 0.94, 0.86))
+	intro_text_label = _make_label("", 17, Color(0.96, 0.94, 0.86))
 	intro_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	intro_text_label.position = Vector2(24, 52)
-	intro_text_label.size = Vector2(760, 66)
+	intro_text_label.position = Vector2(20, 40)
+	intro_text_label.size = Vector2(700, 58)
 	intro_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(intro_text_label)
-	intro_hint_label = _make_label("", 15, Color(0.80, 0.86, 0.94))
+	intro_hint_label = _make_label("", 14, Color(0.80, 0.86, 0.94))
 	intro_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	intro_hint_label.position = Vector2(24, 144)
-	intro_hint_label.size = Vector2(600, 24)
+	intro_hint_label.position = Vector2(20, 132)
+	intro_hint_label.size = Vector2(620, 22)
 	panel.add_child(intro_hint_label)
 	# 주 버튼: 다음 장면으로 넘어가기 (마지막 장면은 '시작하기') — 크고 밝은 금빛 버튼으로 터치하기 쉽게
 	btn_intro_next = Button.new()
 	btn_intro_next.name = "IntroNextButton"
 	btn_intro_next.text = "넘어가기 ▶"
-	btn_intro_next.position = Vector2(700, 118)
-	btn_intro_next.size = Vector2(316, 64)
+	btn_intro_next.position = Vector2(736, 96)
+	btn_intro_next.size = Vector2(244, 58)
 	_style_button(btn_intro_next, Color(0.38, 0.27, 0.08, 0.98), Color(1.0, 0.86, 0.40))
-	btn_intro_next.add_theme_font_size_override("font_size", 26)
+	btn_intro_next.add_theme_font_size_override("font_size", 22)
 	btn_intro_next.add_theme_color_override("font_color", Color(1.0, 0.94, 0.72))
 	btn_intro_next.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.86))
 	btn_intro_next.add_theme_color_override("font_pressed_color", Color(1.0, 0.90, 0.60))
@@ -12868,10 +12869,10 @@ func _setup_intro_ui() -> void:
 	# 보조 버튼: 전체 건너뛰기 (Esc) — 언제든 인트로 즉시 종료 + 보부상 엽전 2닢 1회 지급
 	btn_intro_skip = Button.new()
 	btn_intro_skip.text = "전체 건너뛰기 (Esc)"
-	btn_intro_skip.position = Vector2(792, 56)
-	btn_intro_skip.size = Vector2(224, 42)
+	btn_intro_skip.position = Vector2(760, 8)
+	btn_intro_skip.size = Vector2(220, 38)
 	_style_button(btn_intro_skip, Color(0.16, 0.20, 0.28, 0.95), Color(0.72, 0.82, 0.94))
-	btn_intro_skip.add_theme_font_size_override("font_size", 16)
+	btn_intro_skip.add_theme_font_size_override("font_size", 15)
 	btn_intro_skip.pressed.connect(func() -> void:
 		skip_intro()
 	)
