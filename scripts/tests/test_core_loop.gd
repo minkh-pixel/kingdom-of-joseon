@@ -1480,7 +1480,7 @@ func _init() -> void:
 	b_centers.append(float(main.towers[1]["x"]))
 	for s in main.shops: b_centers.append(float(s["x"]))
 	for fp in main.farm_plots: b_centers.append(float(fp["x"]))
-	for fc in main.fire_carts: b_centers.append(float(fc["x"]))
+	# Sprint 34 Fix: 화차는 성벽 바로 안쪽(벽선 안쪽 40px) 방어 설비라 성벽과의 간격 검사에서 제외 (S34F-4에서 별도 검증)
 	b_centers.append(float(main.peddler["x"]))
 	b_centers.append(float(main.dice_board["x"]))
 	b_centers.append(float(main.hidden_shrine["x"]))
@@ -8701,10 +8701,22 @@ func _init() -> void:
 	main.dokkaebis.append({"side": -1, "x": wl_f4 - 480.0, "hp": 9.0, "max_hp": 9.0, "attack_timer": 1.0})
 	main.step_simulation(0.1)
 	var hit2_f4: bool = main.dokkaebis.size() == 1 and float(main.dokkaebis[0]["hp"]) < 9.0
-	var cart_safe_f4: bool = absf(float(main.fire_carts[0]["x"]) - (-902.0)) < 0.01 and int(main.fire_carts[0]["tier"]) == 2 and inside_f4
+	var cart_safe_f4: bool = absf(float(main.fire_carts[0]["x"]) - (-972.0)) < 0.01 and int(main.fire_carts[0]["tier"]) == 2 and inside_f4
 	main.dokkaebis.clear()
 	main.phase = main.Phase.DAY
-	_assert(is_equal_approx(fcL_f4, -902.0) and is_equal_approx(fcR_f4, 902.0) and inside_f4 and is_equal_approx(distL_f4, 110.0) and is_equal_approx(distR_f4, 110.0) and distL_f4 >= 60.0 and reach1_f4 >= 300.0 and reach2_f4 >= 400.0 and hit1_f4 and hit2_f4 and cart_safe_f4, "S34F-4: 화차 전진 배치 — 서벽 %.0f 안쪽 %.0f·%.0f(-506→±902, 396px 전진 · 성벽 안쪽 110px 유지) · 사거리 %.0f/%.0f로 성벽 밖 %.0f/%.0fpx 타격 · 실제 성벽 밖 적 명중(1단계 %s · 2단계 %s)" % [wl_f4, fcL_f4, fcR_f4, r1_f4, r2_f4, reach1_f4, reach2_f4, str(hit1_f4), str(hit2_f4)])
+	# 성벽과 화차가 55px 안에 함께 들어도 가까운 쪽이 엽전을 받는다 (성벽 빌드/복구 방해 없음)
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.town_center["tier"] = 2
+	main.king_coins = 10
+	main.king_x = float(main.walls[0]["x"])
+	main.drop_coin()
+	var wall_got_f4: bool = int(main.walls[0]["coins"]) == 1 and int(main.fire_carts[0]["coins"]) == 0
+	main.dropped_coins.clear()
+	main.king_x = float(main.fire_carts[0]["x"])
+	main.drop_coin()
+	var cart_got_f4: bool = int(main.fire_carts[0]["coins"]) == 1 and int(main.walls[0]["coins"]) == 1
+	_assert(is_equal_approx(fcL_f4, -972.0) and is_equal_approx(fcR_f4, 972.0) and inside_f4 and is_equal_approx(distL_f4, 40.0) and is_equal_approx(distR_f4, 40.0) and distL_f4 >= 30.0 and reach1_f4 >= 300.0 and reach2_f4 >= 400.0 and hit1_f4 and hit2_f4 and cart_safe_f4 and wall_got_f4 and cart_got_f4, "S34F-4: 화차 전진 배치 — 서벽 %.0f 안쪽 %.0f·%.0f(-506→±972, 466px 전진 · 성벽 안쪽 40px 유지) · 사거리 %.0f/%.0f로 성벽 밖 %.0f/%.0fpx 타격 · 실제 성벽 밖 적 명중(1단계 %s · 2단계 %s) · 성벽/화차 엽전 가까운 쪽 선택(%s/%s)" % [wl_f4, fcL_f4, fcR_f4, r1_f4, r2_f4, reach1_f4, reach2_f4, str(hit1_f4), str(hit2_f4), str(wall_got_f4), str(cart_got_f4)])
 
 	main.restart_game()
 

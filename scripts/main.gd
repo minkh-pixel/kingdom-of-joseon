@@ -8093,6 +8093,16 @@ func _resolve_coin_interaction(idx: int) -> void:
 	# Fire cart site (화차 -> 신기전)
 	for fc in fire_carts:
 		if absf(float(fc["x"]) - cx) <= 55.0:
+			# Sprint 34 Fix: 화차 터가 성벽 안쪽 40px로 전진해 성벽과 55px 안에 함께 들 수 있다 — 둘 다 가깝으면 더 가까운 쪽이 받는다
+			var fc_d := absf(float(fc["x"]) - cx)
+			var wall_closer := false
+			for w_chk in walls:
+				var w_d_chk := absf(float(w_chk["x"]) - cx)
+				if w_d_chk <= 55.0 and w_d_chk < fc_d - 0.001:
+					wall_closer = true
+					break
+			if wall_closer:
+				continue
 			var ft := int(fc["tier"])
 			var next_ft := ft + 1
 			var tiers: Array = balance.get_value("fire_cart", "tiers", [])
@@ -8334,6 +8344,16 @@ func _resolve_coin_interaction(idx: int) -> void:
 	# Upgrade wall — 결제 후 목수가 건축 (즉시 완성 아님)
 	for w in walls:
 		if absf(float(w["x"]) - cx) <= 55.0:
+			# Sprint 34 Fix: 더 가까운 화차 터가 있으면 성벽 대신 화차가 받는다
+			var w_d := absf(float(w["x"]) - cx)
+			var fc_closer := false
+			for fc_chk in fire_carts:
+				var fc_d_chk := absf(float(fc_chk["x"]) - cx)
+				if fc_d_chk <= 55.0 and fc_d_chk < w_d - 0.001:
+					fc_closer = true
+					break
+			if fc_closer:
+				continue
 			var w_is_outer := bool(w.get("outer", false))
 			if w_is_outer and not is_outer_wall_unlocked(w):
 				_reject_coin_banner("%s — %s" % [str(w.get("label", "외성 터")), get_outer_wall_lock_reason(w)], 2.6)
