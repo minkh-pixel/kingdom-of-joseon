@@ -115,7 +115,22 @@
 ---
 
 ## 배포 (최종)
-(DEPLOY_PLACEHOLDER)
+- **main 최종 `e0882eb`** (pck 미러 핀 `56d74fb`) ← `b8ca6b7`(웹 빌드 v3) ← `b92d211`(인트로 다듬기: 그라데이션 밴드 틈 수정·반란 장면 바다/왕 가림 수정·이름표 겹침 수정·장면 5 먼 본토 장군 위치) ← `0076180`(v2 핀 `67e7acc`) ← `d94b1be`(웹 빌드 v2) ← `0a65be8`(v1 핀 `18fef22`) ← `143481e`(웹 빌드 v1) ← `14bcf29`(Sprint 32 구현·테스트·문서)
+- **gh-pages `a3eed93`** (pck 미러 고정 커밋 `56d74fb`)
+- **`index.pck` 1,760,196B · sha256 `78c47d63`** — Pages / raw@56d74fb / raw@a3eed93 / jsDelivr@56d74fb / fastly@56d74fb / gcore@56d74fb **모두 `78c47d63` 일치** ✅, Pages index.html `'mainPack': 'index.pck?v=1760196&h=78c47d63'`, `pckMirrors` = jsDelivr/fastly/raw@56d74fb
+- `index.wasm.gz` 미변경 **9,550,068B · sha256 `4a7d6093`** — 핀 `9b97ddd` 유지(Pages/raw@9b97ddd/jsDelivr@9b97ddd 모두 4a7d6093 ✅)
+- 1차 배포 `4bc278bf`(18fef22)·2차 `842fa043`(67e7acc)는 인트로 장면 다듬기 전 빌드로 3차 `78c47d63`이 대체(로그 `deploy.log`→`deploy2.log`→`deploy3.log`).
+- 라이브 확인(1920×945 Chrome): 타이틀 → 새 게임 시작 → 6장면 캡처(Enter로 수동 넘김, 6장면 버튼 `시작하기 ▶`) → `시작하기` 클릭 후 본진 진입. 6장면 전부 PIL 좌우 가장자리 leak 검사 **0px**(`left_leak_max 0 / right_leak_max 0`) · 가로 틈 행 0. `?dev=1`에서 `G`(작은 귀문 이동) → **약한 도깨비 등장·세자 타격** 화면 캡처(수비 도깨비 0마리 상태에서 "약한 도깨비" 이름표·엽전 피격 확인).
+
+## 산출물 (`/workspace/kingdom-of-joseon-screenshots/sprint32/`)
+- 테스트: `kingdom-sprint32-tests-1182pass.txt`
+- 성능: `perf-before-s32.{txt,json}` · `perf-after-s32.{txt,json}` · `perf-after-s32-rep1/2.{txt,json}`
+- 배포 로그: `deploy.log`, `deploy2.log`, `deploy3.log`
+- 최종 인트로 6장면(라이브 v3, 1920×945): `s32-final-01-intro-s1-peaceful-palace-…223746.png` · `s32-final-02-intro-s2-rebellion-exile-…223806.png` · `s32-final-03-intro-s3-demon-tide-…223827.png` · `s32-final-04-intro-s4-general-seal-…223846.png` · `s32-final-05-intro-s5-exile-shore-…223906.png` · `s32-final-06-intro-s6-base-enter-start-…223926.png`
+- 시작 후 본진: `s32-final-07-play-day-island1-after-start-…223346.png` · 타이틀: `s32-live-00-title-…222643.png`
+- 첫 귀문 조우(라이브 dev): `s32-live-first-gate-weak-spawn-…224046.png`(약한 도깨비 이름표·세자 피격 엽전) · `s32-live-first-gate-encounter-banner-…223529.png` · `s32-live-first-gate-attack-…223544.png`
+- 수정 전(v1/v2) 캡처 참고: `s32-intro-s2-rebellion-exile-…222729.png`(바다가 왕·궁궐을 가림) · `s32-intro-s6-base-enter-start-…222903.png`(그라데이션 밴드 2px 틈으로 게임 하늘 비침)
+
 
 ## 주인님이 직접 확인할 점
 1. 인트로 6장면을 직접 넘겨 보며 — 문구가 1~2줄로 짧고 자연스러운지, 세자가 왜 유배됐는지가 한 번에 이해되는지, 4장면의 어보 문구("이 어보를 세자에게 전해라")와 5장면 어보 전달 연출.
