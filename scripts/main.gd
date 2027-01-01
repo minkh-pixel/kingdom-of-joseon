@@ -2679,8 +2679,8 @@ func _setup_camera_and_hud() -> void:
 	pouch_canvas.anchor_right = 1.0
 	pouch_canvas.offset_left = -212.0
 	pouch_canvas.offset_right = -16.0
-	pouch_canvas.offset_top = 12.0
-	pouch_canvas.offset_bottom = 264.0
+	pouch_canvas.offset_top = 298.0
+	pouch_canvas.offset_bottom = 550.0
 	pouch_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pouch_canvas.visible = false
 	hud_layer.add_child(pouch_canvas)
