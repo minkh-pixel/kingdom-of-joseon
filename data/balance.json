@@ -39,9 +39,9 @@
     "note": "coin_slots 1 · jade_slots 3 — 엽전 1닢=1칸, 옥 1개=3칸. 실제 엽전 한도 = get_pouch_max() - king_jades*jade_slots"
   },
   "cycle": {
-    "day_duration_sec": 90.0,
+    "day_duration_sec": 140.0,
     "dusk_warning_sec": 15.0,
-    "night_duration_sec": 75.0,
+    "night_duration_sec": 70.0,
     "dawn_summary_sec": 4.0
   },
   "costs": {
@@ -320,14 +320,24 @@
     "wall_guard_slot_spacing": 18.0,
     "wall_stab_slot_spacing": 12.0,
     "block_slot_spacing": 14.0,
-    "note": "Sprint 26 (19·21번) 야간 능동 전투 + Sprint 27 (23번) 동·서 성벽 분산 배치: 1명은 중앙(center_post_x 150) 대기 후 위협받는 쪽 출동, 2명 이상은 동·서 균등(서 1명 우선). 담당 성벽 대기 위치 = 성벽 안쪽 140px부터 18px 간격, 창 찌르기 = 성벽 안쪽 40px부터 12px 간격, 몸빵 = 도깨비 앞 34px부터 14px 간격. Sprint 28 (24번) 무관 체력 하향·동전 회복: max_hp 8 · 내성 0.5 유지(타격 7×0.5=3.5 → 2대 버티고 3대째 쓰러짐), 자동 회복/자동 재기 삭제(자리에 누운 채 대기), 세자가 곁(revive_radius 60px)에서 엽전을 떨어뜨리면 revive_coin_cost닢마다 부활·revive_hp_ratio만큼 회복"
+    "gate_engage_radius": 150.0,
+    "gate_chase_limit": 120.0,
+    "gate_rally_distance": 150.0,
+    "gate_stand_offset": 36.0,
+    "gate_slot_spacing": 12.0,
+    "gate_column_spacing": 28.0,
+    "gate_form_tolerance": 6.0,
+    "gate_min_gate_dist": 12.0,
+    "note": "Sprint 26 (19·21번) 야간 능동 전투 + Sprint 27 (23번) 동·서 성벽 분산 배치: 1명은 중앙(center_post_x 150) 대기 후 위협받는 쪽 출동, 2명 이상은 동·서 균등(서 1명 우선). 담당 성벽 대기 위치 = 성벽 안쪽 140px부터 18px 간격, 창 찌르기 = 성벽 안쪽 40px부터 12px 간격, 몸빵 = 도깨비 앞 34px부터 14px 간격. Sprint 28 (24번) 무관 체력 하향·동전 회복: max_hp 8 · 내성 0.5 유지(타격 7×0.5=3.5 → 2대 버티고 3대째 쓰러짐), 자동 회복/자동 재기 삭제(자리에 누운 채 대기), 세자가 곁(revive_radius 60px)에서 엽전을 떨어뜨리면 revive_coin_cost닢마다 부활·revive_hp_ratio만큼 회복 Sprint 33 (seq 200): 귀문 공략 AI — gate_engage_radius 150(자기 자리 기준 도깨비 우선 교전 반경) · gate_chase_limit 120(자리에서 벗어날 수 있는 최대 거리) · gate_rally_distance 150(집결 지점까지 거리) · gate_stand_offset 36(선두 공격 자리) + gate_slot_spacing 12(공격 대열 간격, 6명까지 사거리 96 안) · gate_column_spacing 28(행군 대열 간격) · gate_form_tolerance 6(대열 정렬 허용 오차) · gate_min_gate_dist 12(귀문 중심 최소 접근 거리)"
   },
   "squad": {
     "archers_per_officer": 1,
     "archers_max": 2,
     "archer_defense_offset": 70.0,
     "archer_defense_slot_spacing": 26.0,
-    "note": "Sprint 26 — 귀문 공략 파티(무관 1명당 궁수 1명 · 최대 2명)와 궁수 동·서 균등 배치(성벽 안쪽 70px부터 26px 간격). Sprint 27 (22번) — 활잡이 슬롯은 야간 전투 시작 시 고정(side+slot_index)되고 신규 고용·강등·귀문 복귀 때도 기존 활잡이는 이동하지 않으며 재균형은 낮·새벽 등 안전한 시점에만 한다"
+    "archer_rear_offset": 44.0,
+    "archer_rear_spacing": 22.0,
+    "note": "Sprint 26 — 귀문 공략 파티(무관 1명당 궁수 1명 · 최대 2명)와 궁수 동·서 균등 배치(성벽 안쪽 70px부터 26px 간격). Sprint 27 (22번) — 활잡이 슬롯은 야간 전투 시작 시 고정(side+slot_index)되고 신규 고용·강등·귀문 복귀 때도 기존 활잡이는 이동하지 않으며 재균형은 낮·새벽 등 안전한 시점에만 한다 Sprint 33 (seq 200): 궁병 동행 — 지원 궁수 k=min(활성 무관 수×archers_per_officer, archers_max, 보유 궁수, 활성 무관 수)로 무관 수를 넘지 않으며, 후열 자리 = 무관 대열 맨 뒤 + archer_rear_offset 44px + 후열 순번×archer_rear_spacing 22px. 무관 전멸·후퇴 시 본진 방어 슬롯으로 복귀"
   },
   "fire_master": {
     "name": "화포장",

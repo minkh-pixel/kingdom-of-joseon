@@ -331,9 +331,9 @@ var base_world_max_x := 81250.0
 var day := 1
 var phase: Phase = Phase.DAY
 var phase_timer := 0.0
-var day_duration := 120.0
-var dusk_warning_sec := 10.0
-var night_duration := 90.0
+var day_duration := 140.0
+var dusk_warning_sec := 15.0
+var night_duration := 70.0
 var dawn_summary_sec := 4.0
 var dusk_triggered_today := false
 var last_dawn_summary := ""
@@ -417,6 +417,13 @@ var haetae_unlocked := false
 var counter_wave_triggered_count := 0
 var squad_order_active := false
 var squad_target_portal_idx := 1
+# Sprint 33 (seq 200): 귀문 공략 AI — 무관 집결 이동·도깨비 우선 교전·궁병 후열 동행
+var gate_march_valid := false
+var gate_march_key := ""
+var gate_march_alive_key := ""
+var gate_march_front_d := 0.0
+var gate_march_stage := "march"
+var _gate_plan: Dictionary = {}
 
 # Sprint 9: town center, seasons, fire carts, economy, battle fx
 var town_center: Dictionary = {}
@@ -1250,6 +1257,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	counter_wave_triggered_count = 0
 	squad_order_active = false
 	squad_target_portal_idx = 1
+	_reset_gate_march_state()
 
 	# Mounts (기본 말 / 해태 / 청룡) — Sprint 13: 해태·청룡은 맵의 제단에서 발견·해금
 	mount_stable_x = float(layout.get("mount_stable_x", balance.get_value("mounts", "stable_x", -230.0)))
@@ -2325,6 +2333,7 @@ func command_squad_attack_small_gate(side: int) -> bool:
 	squad_target_portal_idx = -1
 	squad_target_small_side = int(signf(float(side)))
 	squad_order_active = true
+	_reset_gate_march_state()
 	return true
 
 
@@ -8271,6 +8280,7 @@ func promote_officer() -> bool:
 	units[archer_idx]["officer_slot_side"] = SLOT_UNASSIGNED
 	units[archer_idx]["officer_slot_index"] = 0
 	units[archer_idx]["officer_commit_side"] = 0
+	units[archer_idx]["gate_slot"] = -1
 	_autosave("promote_officer")
 	return true
 
@@ -8284,6 +8294,7 @@ func command_squad_attack_portal(portal_idx: int) -> bool:
 		return false
 	squad_target_portal_idx = portal_idx
 	squad_order_active = true
+	_reset_gate_march_state()
 	return true
 
 
@@ -9549,6 +9560,8 @@ func get_gate_attack_party() -> Dictionary:
 	# Sprint 26 (20번): 귀문 공략 합동 파티 — 무관 전원 + 궁수 지원(min(무관 수 x1, 최대 2명))
 	#  지원 궁수는 궁수 순번의 뒤쪽부터 뽑으므로, 남은 궁수는 17번 균등 배치로 다시 계산해도 차이가 1명 이내다.
 	#  무관이 없으면 active=false (공략 자체가 열리지 않는다 — 기존 조건 유지)
+	# Sprint 33 (seq 200): 쓰러진 무관은 투입 수에서 빼고, 지원 궁수 수가 활성 무관 수를 넘지 않게 한다
+	#  (k = min(활성 무관 수 × archers_per_officer, archers_max, 보유 궁수, 활성 무관 수)). 활성 무관이 0명이면 파티 해산 → 궁수는 본진 방어 슬롯으로 복귀
 	var officers: Array = []
 	var archers: Array = []
 	for ui in range(units.size()):
@@ -9557,8 +9570,12 @@ func get_gate_attack_party() -> Dictionary:
 			officers.append(ui)
 		elif j == Job.ARCHER:
 			archers.append(ui)
-	var out := {"active": false, "kind": "", "officers": officers, "archers": [], "home_archers": archers, "total_archers": archers.size(), "support_count": 0}
-	if not squad_order_active or officers.is_empty():
+	var alive_officers: Array = []
+	for ui in officers:
+		if not bool(units[ui].get("downed", false)):
+			alive_officers.append(ui)
+	var out := {"active": false, "kind": "", "officers": officers, "active_officers": alive_officers, "archers": [], "home_archers": archers, "total_archers": archers.size(), "support_count": 0}
+	if not squad_order_active or alive_officers.is_empty():
 		return out
 	var kind := ""
 	if squad_target_small_side != 0:
@@ -9574,8 +9591,8 @@ func get_gate_attack_party() -> Dictionary:
 		return out
 	var per_off := int(balance.get_value("squad", "archers_per_officer", 1))
 	var cap := int(balance.get_value("squad", "archers_max", 2))
-	var k := mini(mini(officers.size() * per_off, cap), archers.size())
-	k = maxi(0, k)
+	var k := mini(mini(alive_officers.size() * per_off, cap), archers.size())
+	k = mini(maxi(0, k), alive_officers.size())
 	var support: Array = []
 	var home: Array = []
 	for r in range(archers.size()):
@@ -9591,32 +9608,255 @@ func get_gate_attack_party() -> Dictionary:
 	return out
 
 
-func _update_archer_gate_attack(u: Dictionary, delta: float, speed: float, archer_dmg: float, archer_cd: float) -> void:
-	# Sprint 26 (20번): 공략 파티 궁수 — 귀문 사거리 안이면 지원 사격, 아니면 귀문으로 이동
-	var ux := float(u["x"])
-	var small := squad_target_small_side != 0
-	var px := 0.0
-	if small:
+func _reset_gate_march_state() -> void:
+	# Sprint 33: 귀문 공략 대열 상태 초기화 (새 명령·공략 종료·재시작)
+	gate_march_valid = false
+	gate_march_key = ""
+	gate_march_alive_key = ""
+	gate_march_front_d = 0.0
+	gate_march_stage = "march"
+	_gate_plan = {}
+
+
+func _gate_party_target(gate_party: Dictionary) -> Dictionary:
+	var kind := str(gate_party.get("kind", ""))
+	if kind == "small_gate":
 		var gi := get_small_gate_index(squad_target_small_side)
 		if gi == -1:
-			return
-		px = float(small_gates[gi]["x"])
-	else:
+			return {}
+		return {"kind": kind, "index": gi, "x": float(small_gates[gi]["x"])}
+	if kind == "portal":
 		if squad_target_portal_idx < 0 or squad_target_portal_idx >= portals.size():
-			return
-		px = float(portals[squad_target_portal_idx]["x"])
+			return {}
+		return {"kind": kind, "index": squad_target_portal_idx, "x": float(portals[squad_target_portal_idx]["x"])}
+	return {}
+
+
+func _find_closest_gate_threat(x_pos: float, max_dist: float) -> int:
+	# Sprint 33: 귀문 공략 중 무관·궁병이 먼저 상대할 도깨비 — 날것·회유·어보 운반 제외, 수비 도깨비(role gate_guard) 포함
+	var best := -1
+	var best_d := max_dist
+	for idx in range(dokkaebis.size()):
+		var e: Dictionary = dokkaebis[idx]
+		if bool(e.get("flying", false)) or bool(e.get("bribed", false)):
+			continue
+		if bool(e.get("carrying_seal", false)):
+			continue
+		if float(e.get("hp", 0.0)) <= 0.0:
+			continue
+		var d := absf(float(e["x"]) - x_pos)
+		if d <= best_d:
+			best_d = d
+			best = idx
+	return best
+
+
+func _refresh_gate_assault_plan(gate_party: Dictionary, delta: float, off_spd: float, off_range: float) -> void:
+	# Sprint 33 (seq 200): 귀문 공략 대열 계획 — 프레임마다 한 번 계산
+	#  - 무관은 귀문에서 가까운 순으로 0번(선두)·1번… 슬롯을 잡고, 선두 기준 거리(front_d)를 공유
+	#  - 대열이 갖춰져 있을 때만 front_d를 전진시킨다 — 뒤처진 무관이 있으면 앞선 무관은 그 자리에서 기다린다(속도 맞춤)
+	#  - gate_rally_distance(150px)에서 한 번 집결한 뒤에만 gate_stand_offset(36px)까지 함께 돌입한다
+	var plan := {"active": false}
+	if not bool(gate_party.get("active", false)):
+		_reset_gate_march_state()
+		_gate_plan = plan
+		return
+	var info := _gate_party_target(gate_party)
+	if info.is_empty():
+		_reset_gate_march_state()
+		_gate_plan = plan
+		return
+	var gate_x := float(info["x"])
+	var home_dir := -1.0 if gate_x > 0.0 else 1.0
+	var rally_d := float(balance.get_value("officer", "gate_rally_distance", 150.0))
+	var stand_off := float(balance.get_value("officer", "gate_stand_offset", 36.0))
+	var slot_sp := float(balance.get_value("officer", "gate_slot_spacing", 12.0))
+	var col_sp := float(balance.get_value("officer", "gate_column_spacing", 28.0))
+	var tol := float(balance.get_value("officer", "gate_form_tolerance", 6.0))
+	var rear_off := float(balance.get_value("squad", "archer_rear_offset", 44.0))
+	var rear_sp := float(balance.get_value("squad", "archer_rear_spacing", 22.0))
+	var alive: Array = []
+	for ui in (gate_party.get("officers", []) as Array):
+		var uix := int(ui)
+		if uix < 0 or uix >= units.size():
+			continue
+		if int(units[uix]["job"]) != Job.OFFICER or bool(units[uix].get("downed", false)):
+			continue
+		alive.append(uix)
+	if alive.is_empty():
+		_reset_gate_march_state()
+		_gate_plan = plan
+		return
+	alive.sort()
+	var key := "%s:%d" % [str(info["kind"]), int(info["index"])]
+	var alive_key := ""
+	for ui in alive:
+		alive_key += "%d," % int(ui)
+	if not gate_march_valid or gate_march_key != key or gate_march_alive_key != alive_key:
+		# 새 명령·인원 변화: 귀문에 가까운 순으로 슬롯 배정, 선두의 현재 거리에서 대열 시작
+		var order: Array = alive.duplicate()
+		for ai in range(order.size()):
+			for bi in range(ai + 1, order.size()):
+				var da := (float(units[int(order[ai])]["x"]) - gate_x) * home_dir
+				var db := (float(units[int(order[bi])]["x"]) - gate_x) * home_dir
+				if db < da - 0.001 or (absf(db - da) <= 0.001 and int(order[bi]) < int(order[ai])):
+					var tmp: Variant = order[ai]
+					order[ai] = order[bi]
+					order[bi] = tmp
+		for r in range(order.size()):
+			units[int(order[r])]["gate_slot"] = r
+		var lead_d := (float(units[int(order[0])]["x"]) - gate_x) * home_dir
+		gate_march_front_d = maxf(0.0, lead_d)
+		gate_march_stage = "march" if gate_march_front_d > rally_d + 0.001 else "assault"
+		gate_march_valid = true
+		gate_march_key = key
+		gate_march_alive_key = alive_key
+	var cur_sp := col_sp if gate_march_stage == "march" else slot_sp
+	var front := gate_march_front_d
+	var formed := true
+	for ui in alive:
+		var k := int(units[ui].get("gate_slot", 0))
+		var d := (float(units[ui]["x"]) - gate_x) * home_dir
+		var target_d := front + float(k) * cur_sp
+		if d - target_d > tol:
+			formed = false
+	if gate_march_stage == "march" and front <= rally_d + 0.001 and formed:
+		# 집결 지점 도착 — 모든 무관이 제 대열 자리(±tol)에 모였으면 함께 돌입
+		var ready := true
+		for ui in alive:
+			var k2 := int(units[ui].get("gate_slot", 0))
+			var d2 := (float(units[ui]["x"]) - gate_x) * home_dir
+			if absf(d2 - (front + float(k2) * col_sp)) > tol:
+				ready = false
+		if ready:
+			gate_march_stage = "assault"
+			cur_sp = slot_sp
+	if formed:
+		var limit_d := rally_d if gate_march_stage == "march" else stand_off
+		gate_march_front_d = maxf(limit_d, front - off_spd * delta)
+	front = gate_march_front_d
+	var cur_sp2 := col_sp if gate_march_stage == "march" else slot_sp
+	var officer_target_x: Dictionary = {}
+	for ui in alive:
+		var k3 := int(units[ui].get("gate_slot", 0))
+		var td := front + float(k3) * cur_sp2
+		officer_target_x[ui] = gate_x + home_dir * td
+	var rear_d := front + float(maxi(0, alive.size() - 1)) * cur_sp2
+	var archer_x: Dictionary = {}
+	var support: Array = gate_party.get("archers", [])
+	for r in range(support.size()):
+		var aui := int(support[r])
+		if aui < 0 or aui >= units.size() or int(units[aui]["job"]) != Job.ARCHER:
+			continue
+		archer_x[aui] = gate_x + home_dir * (rear_d + rear_off + float(r) * rear_sp)
+	_gate_plan = {
+		"active": true,
+		"kind": str(info["kind"]),
+		"index": int(info["index"]),
+		"gate_x": gate_x,
+		"home_dir": home_dir,
+		"officers": alive,
+		"stage": gate_march_stage,
+		"front_d": front,
+		"officer_target_x": officer_target_x,
+		"archer_x": archer_x,
+	}
+
+
+func _update_archer_gate_attack(u: Dictionary, delta: float, speed: float, archer_dmg: float, archer_cd: float, unit_idx: int = -1) -> void:
+	# Sprint 26 (20번): 공략 파티 궁수 — 귀문 지원 사격
+	# Sprint 33 (seq 200): 무관 뒤 후열(archer_rear_offset·archer_rear_spacing)로 따라가며, 사거리 안 도깨비가 있으면 엄호 사격을 먼저 한다
+	var plan: Dictionary = _gate_plan
+	if not bool(plan.get("active", false)):
+		return
+	var px := float(plan["gate_x"])
+	var small := str(plan["kind"]) == "small_gate"
+	var ux := float(u["x"])
 	var eff := get_effective_archer_range(ux)
-	if absf(px - ux) <= eff:
+	var enemy_idx := _find_closest_gate_threat(ux, eff)
+	if enemy_idx != -1:
+		if float(u["attack_timer"]) <= 0.0:
+			var ex_atk := float(dokkaebis[enemy_idx]["x"])
+			_archer_shoot_target(u, unit_idx, enemy_idx, ux, archer_dmg, archer_cd)
+			_add_fx("arrow", ux, ex_atk, 0.25)
+	elif absf(px - ux) <= eff:
 		if float(u["attack_timer"]) <= 0.0:
 			u["attack_timer"] = archer_cd * get_unit_cooldown_mult()
 			if small:
-				damage_small_gate(get_small_gate_index(squad_target_small_side), archer_dmg * get_unit_damage_mult())
+				damage_small_gate(int(plan["index"]), archer_dmg * get_unit_damage_mult())
 			else:
-				damage_portal(squad_target_portal_idx, archer_dmg * get_unit_damage_mult())
+				damage_portal(int(plan["index"]), archer_dmg * get_unit_damage_mult())
 			_add_fx("arrow", ux, px, 0.25)
 			play_sfx("bow")
-	else:
-		u["x"] = move_toward(ux, px, speed * delta)
+	var target_x := float((plan.get("archer_x", {}) as Dictionary).get(unit_idx, px))
+	if absf(target_x - ux) > 0.5:
+		u["facing"] = signf(target_x - ux)
+		var move_spd := maxf(speed, float(balance.get_value("officer", "speed", 135.0)))
+		u["x"] = move_toward(ux, target_x, move_spd * delta)
+
+
+func _update_officer_gate_assault(u: Dictionary, i: int, delta: float, off_spd: float, off_dmg: float, off_range: float, off_cd: float) -> void:
+	# Sprint 33 (seq 200): 귀문 공략 무관 — ① 자리 주변(gate_engage_radius)의 도깨비를 먼저 처치(추격은 gate_chase_limit 이내)
+	#  ② 위협이 없으면 대열 자리로 복귀해 귀문을 창으로 공격
+	var plan: Dictionary = _gate_plan
+	if not bool(plan.get("active", false)):
+		return
+	var targets: Dictionary = plan.get("officer_target_x", {})
+	if not targets.has(i):
+		return
+	var gate_x := float(plan["gate_x"])
+	var home_dir := float(plan["home_dir"])
+	var stage := str(plan["stage"])
+	var target_x := float(targets[i])
+	var ux := float(u["x"])
+	var engage_r := float(balance.get_value("officer", "gate_engage_radius", 150.0))
+	var chase_lim := float(balance.get_value("officer", "gate_chase_limit", 120.0))
+	var min_gate_d := float(balance.get_value("officer", "gate_min_gate_dist", 12.0))
+	var tgt := _find_closest_gate_threat(target_x, engage_r)
+	if tgt != -1:
+		u["officer_mode"] = "gate_fight"
+		var ex := float(dokkaebis[tgt]["x"])
+		var chase_x := clampf(ex, target_x - chase_lim, target_x + chase_lim)
+		if (chase_x - gate_x) * home_dir < min_gate_d:
+			chase_x = gate_x + home_dir * min_gate_d
+		if absf(ex - ux) > 0.5:
+			u["facing"] = signf(ex - ux)
+		if absf(chase_x - ux) > 0.5:
+			u["x"] = move_toward(ux, chase_x, off_spd * delta)
+		if absf(ex - float(u["x"])) <= off_range and float(u["attack_timer"]) <= 0.0:
+			var dir := signf(ex - float(u["x"]))
+			if absf(dir) < 0.5:
+				dir = signf(ex - gate_x)
+			if absf(dir) < 0.5:
+				dir = float(u.get("facing", 1.0))
+			u["facing"] = dir
+			u["attack_timer"] = off_cd * get_unit_cooldown_mult()
+			u["thrust_timer"] = float(balance.get_value("officer", "thrust_anim_sec", 0.26))
+			_add_fx("thrust", float(u["x"]), ex, 0.18)
+			_spawn_particles("hit", float(u["x"]) + dir * off_range * 0.6, 3)
+			play_sfx("hit")
+			var killed := _apply_dokkaebi_damage(tgt, off_dmg * get_unit_damage_mult(), "officer", i)
+			if not killed:
+				_apply_spear_knockback(tgt, dir)
+		return
+	u["officer_mode"] = "gate" if stage == "assault" else "gate_move"
+	if absf(target_x - ux) > 0.5:
+		u["facing"] = signf(target_x - ux)
+	var was_in_range := absf(gate_x - ux) <= off_range
+	u["x"] = move_toward(ux, target_x, off_spd * delta)
+	if was_in_range:
+		if absf(gate_x - float(u["x"])) > 0.5:
+			u["facing"] = signf(gate_x - float(u["x"]))
+		if float(u["attack_timer"]) <= 0.0:
+			u["attack_timer"] = off_cd * get_unit_cooldown_mult()
+			u["thrust_timer"] = float(balance.get_value("officer", "thrust_anim_sec", 0.26))
+			if str(plan["kind"]) == "small_gate":
+				damage_small_gate(int(plan["index"]), off_dmg * get_unit_damage_mult())
+				_spawn_particles("hit", float(u["x"]) + signf(gate_x - float(u["x"])) * off_range, 3)
+			else:
+				damage_portal(int(plan["index"]), off_dmg * get_unit_damage_mult())
+			_add_fx("thrust", float(u["x"]), gate_x, 0.18)
+			play_sfx("hit")
 
 
 func get_officer_max_hp() -> float:
@@ -9659,6 +9899,8 @@ func _ensure_officer_stats(u: Dictionary) -> void:
 		u["officer_mode"] = ""
 	if not u.has("regen_delay"):
 		u["regen_delay"] = 0.0
+	if not u.has("gate_slot"):
+		u["gate_slot"] = -1
 
 
 func _officer_take_hit(ui: int, e: Dictionary) -> void:
@@ -10150,6 +10392,8 @@ func _update_units(delta: float) -> void:
 	# Sprint 26 (17·20번): 이번 프레임 귀문 공략 파티와 궁수 동·서 균등 배치를 먼저 계산한다
 	var gate_party := get_gate_attack_party()
 	var gate_party_archers: Array = gate_party.get("archers", [])
+	# Sprint 33 (seq 200): 무관 대열·궁병 후열 계획을 프레임마다 한 번 갱신
+	_refresh_gate_assault_plan(gate_party, delta, off_spd, off_range)
 	var archer_plan := get_archer_defense_plan(gate_party_archers)
 	var archer_slots: Dictionary = {}
 	for ent in (archer_plan.get("entries", []) as Array):
@@ -10185,7 +10429,7 @@ func _update_units(delta: float) -> void:
 				var eff_range := get_effective_archer_range(ux)
 				# Sprint 26 (20번): 귀문 공략 파티에 뽑힌 궁수는 귀문으로 가서 지원 사격
 				if gate_party_archers.has(i):
-					_update_archer_gate_attack(u, delta, speed, archer_dmg, archer_cd)
+					_update_archer_gate_attack(u, delta, speed, archer_dmg, archer_cd, i)
 				elif phase == Phase.NIGHT:
 					# Sprint 27 (22번): 야간에는 고정 슬롯을 지킨다 — 사격과 슬롯 복귀를 동시에(사격이 끊기지 않음)
 					var enemy_idx_n := _find_closest_dokkaebi(ux, eff_range, false)
@@ -10351,39 +10595,12 @@ func _update_units(delta: float) -> void:
 						u["officer_mode"] = "idle"
 						u["x"] = move_toward(ux, _officer_standby_x(u), off_spd * delta)
 					else:
-						# Sprint 26 (21번): 창 근접 공격 — 귀문에 바짝 붙어 창으로 찌른다
-						u["officer_mode"] = "gate"
-						var sgx := float(small_gates[sg_idx]["x"])
-						if absf(sgx - ux) <= off_range:
-							if absf(sgx - ux) > 0.5:
-								u["facing"] = signf(sgx - ux)
-							if float(u["attack_timer"]) <= 0.0:
-								u["attack_timer"] = off_cd * get_unit_cooldown_mult()
-								u["thrust_timer"] = float(balance.get_value("officer", "thrust_anim_sec", 0.26))
-								damage_small_gate(sg_idx, off_dmg * get_unit_damage_mult())
-								_add_fx("thrust", ux, sgx, 0.18)
-								_spawn_particles("hit", ux + signf(sgx - ux) * off_range, 3)
-								play_sfx("hit")
-						else:
-							u["facing"] = signf(sgx - ux)
-							u["x"] = move_toward(ux, sgx, off_spd * delta)
+						# Sprint 33 (seq 200): 집결 이동 · 도깨비 우선 교전 · 귀문 공격
+						_update_officer_gate_assault(u, i, delta, off_spd, off_dmg, off_range, off_cd)
 				elif squad_order_active and squad_target_portal_idx >= 0 and squad_target_portal_idx < portals.size():
 					var p: Dictionary = portals[squad_target_portal_idx]
 					if not p.get("destroyed", false):
-						u["officer_mode"] = "gate"
-						var px2 := float(p["x"])
-						if absf(px2 - ux) <= off_range:
-							if absf(px2 - ux) > 0.5:
-								u["facing"] = signf(px2 - ux)
-							if float(u["attack_timer"]) <= 0.0:
-								u["attack_timer"] = off_cd * get_unit_cooldown_mult()
-								u["thrust_timer"] = float(balance.get_value("officer", "thrust_anim_sec", 0.26))
-								damage_portal(squad_target_portal_idx, off_dmg * get_unit_damage_mult())
-								_add_fx("thrust", ux, px2, 0.18)
-								play_sfx("hit")
-						else:
-							u["facing"] = signf(px2 - ux)
-							u["x"] = move_toward(ux, px2, off_spd * delta)
+						_update_officer_gate_assault(u, i, delta, off_spd, off_dmg, off_range, off_cd)
 					else:
 						squad_order_active = false
 						u["officer_mode"] = "idle"
@@ -12157,6 +12374,7 @@ func _spawn_unit(job: Job, x_pos: float) -> void:
 		"officer_slot_side": SLOT_UNASSIGNED,
 		"officer_slot_index": 0,
 		"officer_commit_side": 0,
+		"gate_slot": -1,
 	})
 
 

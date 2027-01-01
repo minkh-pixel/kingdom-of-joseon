@@ -31,9 +31,9 @@ func _init() -> void:
 	_assert(main.get_wave_count_for_day(1) == 4, "v0(S20): Night 1 wave count = 4 (Sprint 20 웨이브 곡선)")
 	_assert(main.get_wave_count_for_day(2) == 6, "v0(S20): Night 2 wave count = 6 (Sprint 20 웨이브 곡선)")
 	_assert(main.get_wave_count_for_day(15) == 37, "v0(S20): Night wave capped at 37 (Sprint 20 base table)")
-	_assert(is_equal_approx(main.day_duration, 90.0), "v0(S20): Day duration is 90s (Sprint 20 · 기존 120s)")
+	_assert(is_equal_approx(main.day_duration, 140.0), "v0(S33): Day duration is 140s (Sprint 33 seq 200 확정 · S20 90s → 140s)")
 	_assert(is_equal_approx(main.dusk_warning_sec, 15.0), "v0(S20): Dusk warning is 15s (Sprint 20 · 기존 10s)")
-	_assert(is_equal_approx(main.night_duration, 75.0), "v0(S20): Night duration is 75s (Sprint 20 · 기존 90s)")
+	_assert(is_equal_approx(main.night_duration, 70.0), "v0(S33): Night duration is 70s (Sprint 33 seq 200 확정 · S20 75s → 70s)")
 	_assert(main.has_royal_seal == true, "v0: Starts with royal seal")
 
 	# Movement right to wall_R (Sprint 14: 분산 배치로 x=620) & first build (cost 1)
@@ -3723,15 +3723,15 @@ func _init() -> void:
 	main.drop_coin()
 	_assert(main.merchant.get("mode", "") == "away", "S20-2: 쿨다운이 끝나면 다시 출발 (전체 주기 ≈ %.1f초)" % (t20 + cd20))
 	var cycle20: float = 52.2 + 65.0
-	_assert(cycle20 > main.day_duration and 52.2 + cycle20 > main.day_duration + main.night_duration, "S20-2: 전체 주기 %.1f초 · 두 번째 왕복 완료는 %.1f초 → 하루(낮+밤 %.0f초) 최대 1회 = 순 +7엽전 (기존 낮 120초에 8회 +56)" % [cycle20, 52.2 + cycle20, main.day_duration + main.night_duration])
-	# 하루 최대 수입 비교: 보부상 +7 vs 농장 1칸 4.5 · 2칸 9 · 사냥터 1곳 10 (낮 90초 기준)
+	_assert(cycle20 < main.day_duration and 52.2 + cycle20 > main.day_duration and 52.2 + cycle20 < main.day_duration + main.night_duration, "S20-2(S33 갱신): 전체 주기 %.1f초 ≤ 낮 %.0f초 → 낮에 첫 왕복 완료, 두 번째 왕복 완료는 %.1f초(밤 구간, 낮+밤 %.0f초 안) = 하루 최대 2회" % [cycle20, main.day_duration, 52.2 + cycle20, main.day_duration + main.night_duration])
+	# 하루 최대 수입 비교: 보부상 +7/회 vs 농장 1칸 7.0 · 2칸 14.0 · 사냥터 1곳 15.6 (낮 140초 기준)
 	var farm20: float = main.day_duration / float(main.balance.get_value("units", "farmer_interval_sec", 20.0)) * float(main.balance.get_value("units", "farmer_income", 1))
 	var hunt20: float = main.day_duration / float(main.balance.get_value("economy", "wildlife_respawn_base_sec", 18.0)) * 2.0
-	_assert(absf(farm20 - 4.5) < 0.01 and absf(hunt20 - 10.0) < 0.01 and 7.0 > farm20 and 7.0 < hunt20 * 2.0, "S20-2: 하루 수입 비교 — 보부상 +7 < 농장 2칸 %.1f · 사냥터 1곳 %.1f (보조 수입 수준)" % [farm20 * 2.0, hunt20])
+	_assert(absf(farm20 - 7.0) < 0.01 and absf(hunt20 - 15.56) < 0.01 and 7.0 >= farm20 and 7.0 < hunt20 * 2.0, "S20-2(S33 갱신): 하루 수입 비교 — 보부상 +7(1회) ≤ 농장 1칸 %.1f · 2칸 %.1f · 사냥터 1곳 %.1f (낮 140초 기준)" % [farm20, farm20 * 2.0, hunt20])
 	main.dropped_coins.clear()
 
 	# --- 20-3. 하루 길이 · 해질녘 경고 · 밤 · 첫 출현 타이밍 ---
-	_assert(is_equal_approx(main.day_duration, 90.0) and is_equal_approx(main.dusk_warning_sec, 15.0) and is_equal_approx(main.night_duration, 75.0) and is_equal_approx(main.dawn_summary_sec, 4.0), "S20-3: 낮 90초 · 해질녘 경고 15초 · 밤 75초 · 새벽 정산 4초 (총 주기 169초 · 기존 210초)")
+	_assert(is_equal_approx(main.day_duration, 140.0) and is_equal_approx(main.dusk_warning_sec, 15.0) and is_equal_approx(main.night_duration, 70.0) and is_equal_approx(main.dawn_summary_sec, 4.0), "S20-3(S33 갱신): 낮 140초 · 해질녘 경고 15초 · 밤 70초 · 새벽 정산 4초 (총 주기 214초)")
 	main.restart_game()
 	main.has_quarry_tech = true
 	main.phase = main.Phase.DAY
@@ -3756,12 +3756,12 @@ func _init() -> void:
 	main.dokkaebis.clear()
 	main.wave_spawn_queue = 0
 	main.phase = main.Phase.DAY
-	# 왕복 가능 거리 (낮 90초, 경고 전 실제 이동 75초 포함)
+	# 왕복 가능 거리 (낮 140초, 경고 전 실제 이동 125초 포함)
 	var horse20: float = float(main.balance.data["mounts"]["horse"]["speed"])
 	var haetae20: float = float(main.balance.data["mounts"]["haetae"]["speed"])
 	var noru20: float = float(main.balance.data["mounts"]["noru"]["speed"])
-	_assert(absf(main.day_duration * horse20 / 2.0 - 11700.0) < 1.0 and absf(main.day_duration * haetae20 / 2.0 - 13950.0) < 1.0 and absf(main.day_duration * noru20 / 2.0 - 14850.0) < 1.0, "S20-3/S23: 낮 90초 왕복 가능 편도 거리(달리기) — 조랑말 11,700 · 해태 13,950 · 노루 14,850px")
-	_assert(8850.0 * 2.0 / horse20 <= main.day_duration and 42932.0 * 2.0 / noru20 > main.day_duration, "S20-3/S23: 첫 외곽 이정표(8,850) 왕복 %.0f초 <= 낮 90초 · 해태 제단(42,932) 왕복 노루 %.0f초 > 90초(전력질주·이정표 귀환 필요)" % [8850.0 * 2.0 / horse20, 42932.0 * 2.0 / noru20])
+	_assert(absf(main.day_duration * horse20 / 2.0 - 18200.0) < 1.0 and absf(main.day_duration * haetae20 / 2.0 - 21700.0) < 1.0 and absf(main.day_duration * noru20 / 2.0 - 23100.0) < 1.0, "S20-3/S23(S33 갱신): 낮 140초 왕복 가능 편도 거리(달리기) — 조랑말 18,200 · 해태 21,700 · 노루 23,100px")
+	_assert(8850.0 * 2.0 / horse20 <= main.day_duration and 42932.0 * 2.0 / noru20 > main.day_duration, "S20-3/S23: 첫 외곽 이정표(8,850) 왕복 %.0f초 <= 낮 140초 · 해태 제단(42,932) 왕복 노루 %.0f초 > 140초(전력질주·이정표 귀환 필요)" % [8850.0 * 2.0 / horse20, 42932.0 * 2.0 / noru20])
 
 	# --- 20-4. 도깨비 속도 vs 왕 속도: 절대 190 px/s · '전력질주 > 도깨비 > 지친 걷기' · 추격 시뮬레이션 ---
 	var dk_spd20: float = main.get_dokkaebi_speed()
@@ -4193,7 +4193,7 @@ func _init() -> void:
 	# 하루 길이·웨이브 밸런스: 하루 90/15/75 유지 · 큰 귀문→성벽 도달 시간이 밤(75초)의 절반 이내
 	var portal_walk21 := (d_portal21 - d_wall21) / 190.0
 	var sgate_walk21 := (d_sgate21 - d_wall21) / 190.0
-	_assert(is_equal_approx(main.day_duration, 90.0) and is_equal_approx(main.dusk_warning_sec, 15.0) and is_equal_approx(main.night_duration, 75.0) and portal_walk21 <= 37.5 and absf(sgate_walk21 - 13.0) < 0.1, "S21-6: 하루 길이(90/15/75초) 유지 · 도깨비 도달 — 큰 귀문→성벽 %.1f초(밤 75초의 절반 이내) · 작은 귀문→성벽 %.1f초 (Sprint 20 29.0/11.8초 대비 +3.0/+1.2초)" % [portal_walk21, sgate_walk21])
+	_assert(is_equal_approx(main.day_duration, 140.0) and is_equal_approx(main.dusk_warning_sec, 15.0) and is_equal_approx(main.night_duration, 70.0) and portal_walk21 <= 35.0 and absf(sgate_walk21 - 13.0) < 0.1, "S21-6(S33 갱신): 하루 길이(140/15/70초) · 도깨비 도달 — 큰 귀문→성벽 %.1f초(밤 70초의 절반 35초 이내) · 작은 귀문→성벽 %.1f초" % [portal_walk21, sgate_walk21])
 	_assert(main.get_wave_count_for_day(1) == 4 and main.get_wave_count_for_day(10) == 30 and main.get_wave_count_for_day(15) == 37, "S21-6: 웨이브 곡선 유지 — 1일 4 · 10일 30 · 15일 37(상한)")
 	# 성능: 컬링 대상 수 (화면 밖 그리기 생략) — 맵 확장 후에도 한 화면에 그리는 수는 소수
 	var culler21: Dictionary = main.get_culling_stats(0.0, 780.0)
@@ -4539,7 +4539,7 @@ func _init() -> void:
 				day4_row23 = r23
 		plan_txt23.append("%d일 %.1f→%.1f초(남 %.1f)" % [d23, float(rows23[0].get("spawn_t", 0.0)), float(rows23[0].get("arrive_t", 0.0)), float(rows23[0].get("remaining_sec", 0.0))] if not rows23.is_empty() else "%d일 없음" % d23)
 	_assert(plan_ok23, "S23-1: 4~10일차 거대 도깨비 예약표 — 모두 도착 후 10초 이상 교전 · 등장 %.0f%% 이하(최대 %.1f%%) [%s]" % [100.0, max_pct23, " / ".join(PackedStringArray(plan_txt23))])
-	_assert(not day4_row23.is_empty() and absf(float(day4_row23.get("spawn_pct", 0.0)) - 51.6) < 1.0 and absf(float(day4_row23.get("travel_sec", 0.0)) - 26.32) < 0.05 and absf(float(day4_row23.get("arrive_t", 0.0)) - 65.0) < 0.1 and absf(float(day4_row23.get("remaining_sec", 0.0)) - 10.0) < 0.1, "S23-1: 4일차 거대 도깨비 — 밤 51.6%% 지점(%.1f초) 등장 · 이동 %.1f초 · %.1f초 도착 · 남은 교전 %.1f초 (기존엔 밤 끝 무렵 등장해 도착 전 해뜸)" % [float(day4_row23.get("spawn_t", 0.0)), float(day4_row23.get("travel_sec", 0.0)), float(day4_row23.get("arrive_t", 0.0)), float(day4_row23.get("remaining_sec", 0.0))])
+	_assert(not day4_row23.is_empty() and absf(float(day4_row23.get("spawn_pct", 0.0)) - 48.1) < 1.0 and absf(float(day4_row23.get("travel_sec", 0.0)) - 26.32) < 0.05 and absf(float(day4_row23.get("arrive_t", 0.0)) - 60.0) < 0.1 and absf(float(day4_row23.get("remaining_sec", 0.0)) - 10.0) < 0.1, "S23-1(S33 갱신): 4일차 거대 도깨비 — 밤 70초 기준 48.1%% 지점(%.1f초) 등장 · 이동 %.1f초 · %.1f초 도착 · 남은 교전 %.1f초" % [float(day4_row23.get("spawn_t", 0.0)), float(day4_row23.get("travel_sec", 0.0)), float(day4_row23.get("arrive_t", 0.0)), float(day4_row23.get("remaining_sec", 0.0))])
 	_assert(str(day4_row23.get("gate", "")) == "small" and is_equal_approx(float(day4_row23.get("speed", 0.0)), 96.14) and float(day4_row23.get("gate_x", 0.0)) == 3542.0 and float(day4_row23.get("wall_x", 0.0)) == 1012.0, "S23-1: 작은 귀문이 살아 있으면 그쪽에서 출발(3,542→성벽 1,012 = 2,530px) · 나무 감속 평균 반영 속도 %.2fpx/s" % float(day4_row23.get("speed", 0.0)))
 	# 예약 스폰 런타임: 큐 시각 전에는 등장하지 않고 시각이 되면 정확히 1회 등장 (편성표 중복 스폰 없음)
 	main._init_world(0, false)
@@ -5892,7 +5892,7 @@ func _init() -> void:
 			if not is_equal_approx(float(main.units[0]["attack_timer"]), 0.9):
 				cd_ok26 = false
 			break
-	_assert(cmd26b and first_hit_dist26 > 82.0 and first_hit_dist26 <= 96.0 and cd_ok26 and no_hit_far26, "S26-5: 창 사거리 96px 안에서만 귀문 타격 — 150px에서 접근해 첫 타격 거리 %.1fpx (0.1초당 13.5px 이동) · 쿨다운 0.9초" % first_hit_dist26)
+	_assert(cmd26b and first_hit_dist26 > 82.0 and first_hit_dist26 <= 96.0 and cd_ok26 and no_hit_far26, "S26-5: 창 사거리 96px 안에서만 귀문 타격 — 150px에서 접근해 첫 타격 거리 %.6fpx (0.1초당 13.5px 이동) · 쿨다운 0.9초(ok=%s) · 96px 밖 타격 없음(ok=%s)" % [first_hit_dist26, str(cd_ok26), str(no_hit_far26)])
 
 	# --- 26-6. Sprint 26 디버그 데모 키 (라이브 확인용) ---
 	main.debug_mode = true
@@ -7641,6 +7641,302 @@ func _init() -> void:
 	var v2_draws: int = main.bg_v2_frame_draws
 	_assert(v2_draws > 0 and v2_draws <= 36, "S33-4: 실제 _draw 프레임에서 v2 배경 경로 실행 — 텍스처 사각형 %d개(≤36 상한: 타일링만, 화면 밖 개체 없음)" % v2_draws)
 	_assert(main.bg_v2_tex.size() == 15, "S33-4: 물 반사·물결도 정적 텍스처 재사용 — 프레임 렌더 후에도 텍스처 개체 15개 고정(매 프레임 재렌더·재생성 없음)")
+
+	# ======================================================================
+	# 33-cycle. Sprint 33 (seq 200): 낮 140초·밤 70초 + 귀문 공략 AI (도깨비 우선 교전·집결 이동·궁병 후열 동행)
+	# ======================================================================
+	# --- 33-5. 낮 140초·밤 70초 타이머 + 해질녘 경고 포함 관계 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var cyc33: Dictionary = main.balance.data.get("cycle", {}) as Dictionary
+	_assert(is_equal_approx(float(cyc33.get("day_duration_sec", 0.0)), 140.0) and is_equal_approx(float(cyc33.get("night_duration_sec", 0.0)), 70.0) and is_equal_approx(float(cyc33.get("dusk_warning_sec", 0.0)), 15.0) and is_equal_approx(main.day_duration, 140.0) and is_equal_approx(main.night_duration, 70.0) and is_equal_approx(main.dusk_warning_sec, 15.0), "S33-5: 낮 140초 · 밤 70초 확정 — balance.json cycle · main 변수·기본값(140/15/70/4) 동기화")
+	main.phase = main.Phase.DAY
+	main.phase_timer = main.day_duration
+	main.dusk_triggered_today = false
+	main.dokkaebis.clear()
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.king_x = 0.0
+	var t_to_dusk33 := 0.0
+	var t_dusk_to_night33 := 0.0
+	var guard33 := 0
+	while main.phase == main.Phase.DAY and guard33 < 3000:
+		main.step_simulation(0.1)
+		t_to_dusk33 += 0.1
+		guard33 += 1
+	while main.phase == main.Phase.DUSK_WARNING and guard33 < 4000:
+		main.step_simulation(0.1)
+		t_dusk_to_night33 += 0.1
+		guard33 += 1
+	_assert(main.phase == main.Phase.NIGHT and absf(t_to_dusk33 - 125.0) < 0.25 and absf(t_dusk_to_night33 - 15.0) < 0.25 and is_equal_approx(float(main.phase_timer), main.night_duration), "S33-5: 낮 타이머 140초(해질녘 경고 포함) — 낮 시작 후 %.1f초(125초)에 해질녘 경고 시작 · 경고 %.1f초(15초) 뒤 밤 시작, 밤 타이머 %.0f초로 세팅" % [t_to_dusk33, t_dusk_to_night33, main.night_duration])
+	main.dokkaebis.clear()
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	var t_night33 := 0.0
+	guard33 = 0
+	while main.phase == main.Phase.NIGHT and guard33 < 1200:
+		main.step_simulation(0.1)
+		t_night33 += 0.1
+		guard33 += 1
+	_assert(main.phase == main.Phase.DAWN_SUMMARY and absf(t_night33 - 70.0) < 0.25, "S33-5: 밤 타이머 70초 — 밤 시작 후 %.1f초에 새벽 정산으로 전환 (밤 70초 정확)" % t_night33)
+
+	# --- 33-6. ① 무관 공격 우선순위: 귀문 앞 도깨비 먼저 처치 → 귀문 복귀, 멀리 있는 도깨비엔 이탈 안 함 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 500.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.battle_fx.clear()
+	main.small_gates[0]["destroyed"] = false
+	main.small_gates[0]["hp"] = 300.0
+	main.small_gates[0]["max_hp"] = 300.0
+	var sgx33a: float = float(main.small_gates[0]["x"])
+	main._spawn_unit(main.Job.OFFICER, sgx33a + 80.0)
+	main._ensure_officer_stats(main.units[0])
+	# 귀문 앞 수비 도깨비 — 무관에게 달려들어 공격한다
+	main._spawn_dokkaebi(-1, "normal", "small")
+	var near33a: Dictionary = main.dokkaebis[main.dokkaebis.size() - 1]
+	near33a["x"] = sgx33a + 55.0
+	near33a["gate_guard_side"] = -1
+	near33a["gate_home_x"] = sgx33a + 55.0
+	near33a["role"] = "gate_guard"
+	near33a["hp"] = 8.0
+	near33a["max_hp"] = 8.0
+	# 멀리 있는 도깨비 (공략 자리에서 600px 이상 — 쫓아가면 안 된다)
+	main._spawn_dokkaebi(-1, "normal", "small")
+	var far33a: Dictionary = main.dokkaebis[main.dokkaebis.size() - 1]
+	far33a["x"] = sgx33a + 700.0
+	far33a["hp"] = 50.0
+	far33a["max_hp"] = 50.0
+	var cmd33a: bool = main.command_squad_attack_small_gate(-1)
+	var fight_first33 := false
+	var gate_hit_while_near33 := false
+	var max_dev33 := 0.0
+	var near_died_t33 := -1.0
+	var after_kill33 := false
+	for si33 in range(120):
+		main.step_simulation(0.1)
+		var off33: Dictionary = main.units[0]
+		max_dev33 = maxf(max_dev33, absf(float(off33["x"]) - (sgx33a + 36.0)))
+		if float(near33a["hp"]) > 0.0:
+			if str(off33.get("officer_mode", "")) == "gate_fight":
+				fight_first33 = true
+			if float(main.small_gates[0]["hp"]) < 300.0:
+				gate_hit_while_near33 = true
+		elif near_died_t33 < 0.0:
+			near_died_t33 = float(si33 + 1) * 0.1
+		if near_died_t33 > 0.0 and str(off33.get("officer_mode", "")) == "gate" and float(main.small_gates[0]["hp"]) < 300.0:
+			after_kill33 = true
+			break
+	_assert(cmd33a and fight_first33 and float(near33a["hp"]) <= 0.0 and near_died_t33 > 0.0 and not gate_hit_while_near33, "S33-6: 귀문 앞 도깨비 우선 교전 — 무관이 귀문만 때리지 않고 도깨비를 먼저 처치 (%.1f초 처치 · 근접 도깨비 생존 중 귀문 HP 300 유지 · 무관 HP %.1f)" % [near_died_t33, float(main.units[0]["hp"])])
+	_assert(after_kill33 and absf(float(main.small_gates[0]["hp"]) - 300.0) > 0.01, "S33-6: 도깨비 처치 후 귀문 공격 복귀 — mode %s · 귀문 HP 300 → %.0f" % [str(main.units[0].get("officer_mode", "")), float(main.small_gates[0]["hp"])])
+	var chase33: float = float(main.balance.get_value("officer", "gate_chase_limit", 0.0))
+	var engage33: float = float(main.balance.get_value("officer", "gate_engage_radius", 0.0))
+	_assert(float(far33a["hp"]) >= 49.99 and max_dev33 <= chase33 + 1.0 and engage33 == 150.0 and chase33 == 120.0, "S33-6: 멀리 있는 도깨비엔 이탈 안 함 — 700px 밖 도깨비 HP %.1f 유지 · 무관 자리 이탈 최대 %.1fpx ≤ gate_chase_limit 120 (교전 반경 %.0f · 이탈 한계 %.0f)" % [float(far33a["hp"]), max_dev33, engage33, chase33])
+	_assert(float(main.units[0]["hp"]) > 0.0 and not bool(main.units[0].get("downed", false)), "S33-6: 맞으면서 귀문만 때리다 쓰러지지 않음 — 근접 도깨비를 먼저 상대해 무관 HP %.1f/8 생존" % float(main.units[0]["hp"]))
+
+	# --- 33-7. ② 무관 집결 이동: 뭉쳐서 이동·선두 대기·대열 간격 유지·혼자 돌입 안 함 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 500.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.battle_fx.clear()
+	main.small_gates[0]["destroyed"] = false
+	main.small_gates[0]["hp"] = 500.0
+	main.small_gates[0]["max_hp"] = 500.0
+	var sgx33b: float = float(main.small_gates[0]["x"])
+	main._spawn_unit(main.Job.OFFICER, sgx33b + 2200.0)
+	main._spawn_unit(main.Job.OFFICER, sgx33b + 2600.0)
+	main._spawn_unit(main.Job.OFFICER, sgx33b + 2900.0)
+	var off_ids33b: Array = []
+	for ui33b in range(main.units.size()):
+		main._ensure_officer_stats(main.units[ui33b])
+		if int(main.units[ui33b]["job"]) == main.Job.OFFICER:
+			off_ids33b.append(ui33b)
+	var x0_33b: float = float(main.units[0]["x"])
+	var x1_33b: float = float(main.units[1]["x"])
+	var x2_33b: float = float(main.units[2]["x"])
+	var cmd33b: bool = main.command_squad_attack_small_gate(-1)
+	for _e33b in range(5):
+		main.step_simulation(0.1)
+	var lead_move33: float = absf(float(main.units[0]["x"]) - x0_33b)
+	var lag1_move33: float = absf(float(main.units[1]["x"]) - x1_33b)
+	var lag2_move33: float = absf(float(main.units[2]["x"]) - x2_33b)
+	var lead_wait33: bool = lead_move33 < 1.0
+	var lagger_move33: bool = lag1_move33 > 45.0 and lag2_move33 > 45.0
+	var col33: float = float(main.balance.get_value("officer", "gate_column_spacing", 0.0))
+	var tol33: float = float(main.balance.get_value("officer", "gate_form_tolerance", 0.0))
+	var formed_seen33 := false
+	var gap_ok33 := true
+	var max_gap_err33 := 0.0
+	var first_entry_d33 := 99999.0
+	var spread_at_entry33 := 0.0
+	var all_entry33 := -1.0
+	var max_spread_march33 := 0.0
+	var entry_t33 := -1.0
+	for st33 in range(280):
+		if bool(main.small_gates[0]["destroyed"]):
+			break
+		main.step_simulation(0.1)
+		var ds33: Array = []
+		for ui33c in off_ids33b:
+			ds33.append(float(main.units[int(ui33c)]["x"]) - sgx33b)
+		ds33.sort()
+		var dmin33: float = float(ds33[0])
+		var dmax33: float = float(ds33[ds33.size() - 1])
+		var spread33: float = dmax33 - dmin33
+		if not formed_seen33 and spread33 <= float(off_ids33b.size() - 1) * col33 + tol33:
+			formed_seen33 = true
+		if formed_seen33 and dmin33 > 152.0:
+			max_spread_march33 = maxf(max_spread_march33, spread33)
+			for gi33 in range(ds33.size() - 1):
+				var g33: float = float(ds33[gi33 + 1]) - float(ds33[gi33])
+				max_gap_err33 = maxf(max_gap_err33, absf(g33 - col33))
+				if absf(g33 - col33) > tol33 + 1.5:
+					gap_ok33 = false
+		if dmin33 <= 96.0 and entry_t33 < 0.0:
+			entry_t33 = float(st33 + 1) * 0.1
+			spread_at_entry33 = spread33
+			first_entry_d33 = dmin33
+		if all_entry33 < 0.0 and dmax33 <= 96.0:
+			all_entry33 = float(st33 + 1) * 0.1
+		if all_entry33 > 0.0 and float(main.small_gates[0]["hp"]) < 500.0:
+			break
+	_assert(cmd33b and lead_wait33 and lagger_move33, "S33-7: 속도 맞춤·선두 대기 — 0.5초 동안 선두 이동 %.1fpx(대기) · 뒤처진 무관 2명은 %.0f/%.0fpx 전진해 따라옴" % [lead_move33, lag1_move33, lag2_move33])
+	_assert(formed_seen33 and gap_ok33 and max_spread_march33 <= 2.0 * col33 + tol33 + 1.5 and col33 == 28.0, "S33-7: 행군 대열 간격 유지 — 대열 형성 후 낮(행군 구간) 최대 간격 오차 %.2fpx ≤ tol 6 · 최대 벌어짐 %.1fpx ≤ %d×28+tol (열 간격 28px)" % [max_gap_err33, max_spread_march33, off_ids33b.size() - 1])
+	_assert(entry_t33 > 0.0 and spread_at_entry33 <= 2.0 * 12.0 + tol33 + 1.5 and all_entry33 > 0.0 and absf(all_entry33 - entry_t33) <= 0.5, "S33-7: 혼자 돌입 안 함 — 첫 무관이 사거리(96px)에 든 순간 3명 벌어짐 %.1fpx(≤ 2×12+tol) · 전원 사거리 진입 %.1f초 ≈ 첫 진입 %.1f초 (집결 뒤 함께 돌입)" % [spread_at_entry33, all_entry33, entry_t33])
+
+	# --- 33-8. ③ 궁병 동행: 무관 수 이하 편성 · 후열 오프셋 · 엄호 사격 · 무관 전멸 시 함께 후퇴 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 500.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wildlife.clear()
+	main.battle_fx.clear()
+	main.small_gates[0]["destroyed"] = false
+	main.small_gates[0]["hp"] = 400.0
+	main.small_gates[0]["max_hp"] = 400.0
+	var sgx33d: float = float(main.small_gates[0]["x"])
+	main._spawn_unit(main.Job.OFFICER, sgx33d + 1500.0)
+	main._spawn_unit(main.Job.ARCHER, sgx33d + 1700.0)
+	main._spawn_unit(main.Job.ARCHER, sgx33d + 1750.0)
+	main._spawn_unit(main.Job.ARCHER, sgx33d + 1800.0)
+	main.command_squad_attack_small_gate(-1)
+	var k1_33: Dictionary = main.get_gate_attack_party()
+	main._spawn_unit(main.Job.OFFICER, sgx33d + 1550.0)
+	main._spawn_unit(main.Job.ARCHER, sgx33d + 1850.0)
+	var k2_33: Dictionary = main.get_gate_attack_party()
+	main._spawn_unit(main.Job.OFFICER, sgx33d + 1600.0)
+	main._spawn_unit(main.Job.OFFICER, sgx33d + 1650.0)
+	main._spawn_unit(main.Job.OFFICER, sgx33d + 1680.0)
+	var k3_33: Dictionary = main.get_gate_attack_party()
+	var active1_33: int = (k1_33["active_officers"] as Array).size()
+	var active2_33: int = (k2_33["active_officers"] as Array).size()
+	var active3_33: int = (k3_33["active_officers"] as Array).size()
+	_assert(int(k1_33["support_count"]) == 1 and int(k1_33["support_count"]) <= active1_33 and int(k2_33["support_count"]) == 2 and int(k2_33["support_count"]) <= active2_33 and int(k3_33["support_count"]) == 2 and int(k3_33["support_count"]) <= active3_33 and int(main.balance.get_value("squad", "archers_per_officer", 0)) == 1 and int(main.balance.get_value("squad", "archers_max", 0)) == 2, "S33-8: 궁병 편성 공식 k=min(활성 무관×1, archers_max 2, 궁수, 활성 무관) — 무관 1·궁수 3 → %d · 무관 2·궁수 4 → %d · 무관 5·궁수 4 → %d (무관 수를 넘지 않음)" % [int(k1_33["support_count"]), int(k2_33["support_count"]), int(k3_33["support_count"])])
+	# 2무관·2궁수로 후열 따라가기 + 엄호 사격 + 전멸 후 복귀
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 500.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wildlife.clear()
+	main.battle_fx.clear()
+	main.small_gates[0]["destroyed"] = false
+	main.small_gates[0]["hp"] = 400.0
+	main.small_gates[0]["max_hp"] = 400.0
+	main._spawn_unit(main.Job.OFFICER, sgx33d + 500.0)
+	main._spawn_unit(main.Job.OFFICER, sgx33d + 560.0)
+	main._spawn_unit(main.Job.ARCHER, sgx33d + 800.0)
+	main._spawn_unit(main.Job.ARCHER, sgx33d + 850.0)
+	for ui33d in range(main.units.size()):
+		main._ensure_officer_stats(main.units[ui33d])
+	main._spawn_dokkaebi(-1, "normal", "small")
+	var gd33d: Dictionary = main.dokkaebis[main.dokkaebis.size() - 1]
+	gd33d["x"] = sgx33d + 55.0
+	gd33d["gate_guard_side"] = -1
+	gd33d["gate_home_x"] = sgx33d + 55.0
+	gd33d["role"] = "gate_guard"
+	gd33d["hp"] = 24.0
+	gd33d["max_hp"] = 24.0
+	var cmd33d: bool = main.command_squad_attack_small_gate(-1)
+	var party33d: Dictionary = main.get_gate_attack_party()
+	var cover_arrow33 := false
+	var gate_hit_while_cover33 := false
+	var min_gap33 := 99999.0
+	var cover_done33 := false
+	var gate_after_cover33 := false
+	for st33d in range(120):
+		main.step_simulation(0.1)
+		for fx33d in main.battle_fx:
+			if str(fx33d.get("kind", "")) == "arrow" and absf(float(fx33d.get("x2", 0.0)) - sgx33d) > 10.0:
+				cover_arrow33 = true
+		if not cover_done33 and float(gd33d["hp"]) <= 0.0:
+			cover_done33 = true
+		if not cover_done33 and float(main.small_gates[0]["hp"]) < 400.0:
+			gate_hit_while_cover33 = true
+		if cover_done33 and float(main.small_gates[0]["hp"]) < 400.0:
+			gate_after_cover33 = true
+			break
+		var d_off_max33 := maxf((float(main.units[0]["x"]) - sgx33d), (float(main.units[1]["x"]) - sgx33d))
+		var d_arc_min33 := minf((float(main.units[2]["x"]) - sgx33d), (float(main.units[3]["x"]) - sgx33d))
+		min_gap33 = minf(min_gap33, d_arc_min33 - d_off_max33)
+	if not cover_done33:
+		for _st33d2 in range(80):
+			main.step_simulation(0.1)
+			if float(gd33d["hp"]) <= 0.0:
+				break
+	if not gate_after_cover33:
+		for _st33d3 in range(80):
+			main.step_simulation(0.1)
+			if float(main.small_gates[0]["hp"]) < 400.0:
+				gate_after_cover33 = true
+				break
+	for _st33d4 in range(15):
+		main.step_simulation(0.1)
+	var rear_off33: float = float(main.balance.get_value("squad", "archer_rear_offset", 0.0))
+	var rear_sp33: float = float(main.balance.get_value("squad", "archer_rear_spacing", 0.0))
+	var d_o0_33d: float = float(main.units[0]["x"]) - sgx33d
+	var d_o1_33d: float = float(main.units[1]["x"]) - sgx33d
+	var d_a2_33d: float = float(main.units[2]["x"]) - sgx33d
+	var d_a3_33d: float = float(main.units[3]["x"]) - sgx33d
+	var rear_off_d33: float = maxf(d_o0_33d, d_o1_33d)
+	_assert(cmd33d and (party33d["archers"] as Array) == [2, 3] and d_a2_33d - rear_off_d33 >= rear_off33 - 8.0 and d_a3_33d - rear_off_d33 >= rear_off33 - 8.0 and absf((d_a2_33d - rear_off_d33) - rear_off33) <= 8.0 and absf((d_a3_33d - d_a2_33d) - rear_sp33) <= 5.0 and min_gap33 >= rear_off33 - 8.0, "S33-8: 궁병 후열 동행 — 무관 대열 맨 뒤에서 %.0f/%.0fpx(오프셋 %.0f±8 · 후열 간격 %.0f±5, 실제 간격 %.0f/%.0f) · 행군 내내 무관보다 뒤처짐(최소 %.0fpx)" % [d_a2_33d - rear_off_d33, d_a3_33d - rear_off_d33, rear_off33, rear_sp33, d_a2_33d - rear_off_d33, d_a3_33d - d_a2_33d, min_gap33])
+	_assert(cover_arrow33 and not gate_hit_while_cover33 and float(gd33d["hp"]) <= 0.0 and gate_after_cover33 and float(main.small_gates[0]["hp"]) < 400.0, "S33-8: 엄호 사격 — 사거리 안 도깨비가 있으면 궁수가 귀문 대신 도깨비를 먼저 사격 (화살 궤적 x2≠귀문 · 도깨비 생존 중 귀문 HP 400 유지 · 처치 뒤 귀문 HP %.0f로 감소)" % float(main.small_gates[0]["hp"]))
+	# 무관 전멸 → 궁병 함께 후퇴해 본진 방어 슬롯 복귀
+	main.dokkaebis.clear()
+	main.units[0]["downed"] = true
+	main.units[0]["hp"] = 0.0
+	main.units[1]["downed"] = true
+	main.units[1]["hp"] = 0.0
+	main.step_simulation(0.1)
+	var party33e: Dictionary = main.get_gate_attack_party()
+	var def33e: Dictionary = main.get_archer_defense_plan([])
+	var home_x33e: Dictionary = {}
+	for ent33e in (def33e.get("entries", []) as Array):
+		home_x33e[int(ent33e["unit_idx"])] = float(ent33e["x"])
+	var start_x33e: Dictionary = {2: float(main.units[2]["x"]), 3: float(main.units[3]["x"])}
+	for _st33e in range(430):
+		main.wildlife.clear()
+		main.step_simulation(0.1)
+	var back_ok33 := true
+	var back_txt33: Array = []
+	for ui33f in [2, 3]:
+		var hx: float = float(home_x33e.get(ui33f, 99999.0))
+		back_txt33.append("%.0f→%.0f" % [float(main.units[ui33f]["x"]), hx])
+		if absf(float(main.units[ui33f]["x"]) - hx) > 2.0 or float(main.units[ui33f]["x"]) - float(start_x33e[ui33f]) < 1000.0:
+			back_ok33 = false
+	_assert(cmd33d and not bool(party33e["active"]) and int(party33e["support_count"]) == 0 and (party33e["archers"] as Array).is_empty() and int(def33e["total"]) == 2 and back_ok33, "S33-8: 무관 전멸 → 궁병 함께 후퇴 — 공략 파티 해산(active=false · 지원 0) · 궁수 2명이 귀문 앞에서 본진 방어 슬롯으로 복귀 (%s)" % " / ".join(PackedStringArray(back_txt33)))
+
+	# --- 33-9. AI 상수·수치 확정 ---
+	var off33cfg: Dictionary = main.balance.data.get("officer", {}) as Dictionary
+	var sq33cfg: Dictionary = main.balance.data.get("squad", {}) as Dictionary
+	var off_range33: float = float(off33cfg.get("attack_range", 0.0))
+	var stand33: float = float(off33cfg.get("gate_stand_offset", 0.0))
+	var slotsp33: float = float(off33cfg.get("gate_slot_spacing", 0.0))
+	_assert(is_equal_approx(float(off33cfg.get("gate_engage_radius", 0.0)), 150.0) and is_equal_approx(float(off33cfg.get("gate_chase_limit", 0.0)), 120.0) and is_equal_approx(float(off33cfg.get("gate_rally_distance", 0.0)), 150.0) and is_equal_approx(stand33, 36.0) and is_equal_approx(slotsp33, 12.0) and is_equal_approx(float(off33cfg.get("gate_column_spacing", 0.0)), 28.0) and is_equal_approx(float(off33cfg.get("gate_form_tolerance", 0.0)), 6.0) and is_equal_approx(float(off33cfg.get("gate_min_gate_dist", 0.0)), 12.0) and stand33 + 5.0 * slotsp33 <= off_range33 + 0.001 and is_equal_approx(float(sq33cfg.get("archer_rear_offset", 0.0)), 44.0) and is_equal_approx(float(sq33cfg.get("archer_rear_spacing", 0.0)), 22.0), "S33-9: 귀문 공략 AI 상수 — 교전 반경 150 · 이탈 한계 120 · 집결 거리 150 · 공격 자리 36(+12 간격, 6명까지 사거리 96 이내) · 행군 간격 28 · 정렬 오차 6 · 최소 접근 12 · 궁병 후열 오프셋 44·간격 22")
 
 	main.queue_free()
 
