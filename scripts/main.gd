@@ -682,6 +682,7 @@ var btn_intro_skip: Button
 var pouch_canvas: CoinPouchCanvas
 var jade_panel: Panel
 var hud_top_bg: ColorRect
+var res_panel: Panel
 var pouch_ui_timer := 0.0
 var pouch_ui_alpha := 0.0
 var pouch_ui_reason := ""
@@ -2761,6 +2762,7 @@ func _setup_camera_and_hud() -> void:
 
 	# --- Sprint 15: 석재 기술 패널 (옥 패널 아래) ---
 	var res_bg := Panel.new()
+	res_panel = res_bg
 	res_bg.anchor_left = 1.0
 	res_bg.anchor_right = 1.0
 	res_bg.offset_left = -210
@@ -10913,7 +10915,7 @@ func _setup_intro_ui() -> void:
 
 
 func _intro_hud_nodes() -> Array:
-	return [hud_top_bg, hud_label, status_label, job_hud_label, stage_hud_label, guide_label, banner_label, seal_alert_label, pool_label, hidden_hud_label, drop_gesture_label, jade_panel, pouch_canvas, speed_label, stamina_bar, debug_label, explore_label, nearby_panel, btn_drop, btn_mute, btn_volume, btn_worldmap, btn_dev, btn_action, btn_promote, btn_squad, btn_special]
+	return [hud_top_bg, hud_label, status_label, job_hud_label, stage_hud_label, guide_label, banner_label, seal_alert_label, pool_label, hidden_hud_label, drop_gesture_label, jade_panel, res_panel, pouch_canvas, speed_label, stamina_bar, debug_label, explore_label, nearby_panel, btn_drop, btn_mute, btn_volume, btn_worldmap, btn_dev, btn_action, btn_promote, btn_squad, btn_special]
 
 
 func _show_intro_ui() -> void:
@@ -11925,9 +11927,9 @@ func _draw_intro_scene() -> void:
 	match scene:
 		"hanyang_ruins":
 			draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.07, 0.05, 0.07, 1.0))
-			for b in range(8):
-				var ft := float(b) / 7.0
-				draw_rect(Rect2(view_l, -260.0 + ft * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.16, 0.06, 0.08, 1.0).lerp(Color(0.72, 0.26, 0.12, 1.0), ft))
+			for b in range(24):
+				var ft := float(b) / 23.0
+				draw_rect(Rect2(view_l, -260.0 + ft * (gy + 260.0), view_w, (gy + 260.0) / 24.0 + 2.0), Color(0.13, 0.06, 0.10, 1.0).lerp(Color(0.78, 0.30, 0.14, 1.0), ft))
 			# 불타는 궁궐 문 실루엣
 			var px := cam_x + 160.0
 			draw_rect(Rect2(px - 150.0, gy - 190.0, 26.0, 190.0), Color(0.10, 0.07, 0.08, 0.92))
@@ -11947,10 +11949,15 @@ func _draw_intro_scene() -> void:
 			_draw_nameplate(ax, gy - 78.0, "충신 활잡이 · 어보를 들고 유배도로", Color(1.0, 0.90, 0.62))
 		"exile_shore":
 			draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.05, 0.07, 0.10, 1.0))
-			for b in range(8):
-				var ft2 := float(b) / 7.0
-				draw_rect(Rect2(view_l, -260.0 + ft2 * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.10, 0.14, 0.24, 1.0).lerp(Color(0.44, 0.56, 0.62, 1.0), ft2))
-			draw_rect(Rect2(view_l, gy - 90.0, view_w, 90.0), Color(0.20, 0.34, 0.42, 0.92))
+			for b in range(24):
+				var ft2 := float(b) / 23.0
+				draw_rect(Rect2(view_l, -260.0 + ft2 * (gy + 260.0), view_w, (gy + 260.0) / 24.0 + 2.0), Color(0.08, 0.11, 0.20, 1.0).lerp(Color(0.52, 0.62, 0.68, 1.0), ft2))
+			# 먼 유배도 섬 실루엣 + 수평선 노을
+			for i in range(3):
+				var ix := cam_x - 520.0 + float(i) * 460.0
+				draw_colored_polygon(PackedVector2Array([Vector2(ix - 150.0, gy - 88.0), Vector2(ix - 40.0, gy - 150.0 - float((i * 17) % 26)), Vector2(ix + 60.0, gy - 122.0), Vector2(ix + 160.0, gy - 88.0)]), Color(0.24, 0.32, 0.36, 0.9))
+			draw_rect(Rect2(view_l, gy - 90.0, view_w, 3.0), Color(0.86, 0.90, 0.92, 0.28))
+			draw_rect(Rect2(view_l, gy - 90.0, view_w, 90.0), Color(0.24, 0.38, 0.46, 0.92))
 			for i in range(5):
 				var wx := view_l + fmod(float(i * 340) + t * 14.0, view_w)
 				draw_rect(Rect2(wx, gy - 70.0 + float(i % 3) * 16.0, 80.0, 3.0), Color(0.80, 0.90, 0.96, 0.20))
@@ -11969,9 +11976,9 @@ func _draw_intro_scene() -> void:
 				draw_rect(Rect2(mfx, gy - 110.0 + float(i) * 26.0, 280.0, 10.0), Color(0.86, 0.92, 0.96, 0.14))
 		"peddler_road":
 			draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.05, 0.07, 0.08, 1.0))
-			for b in range(8):
-				var ft3 := float(b) / 7.0
-				draw_rect(Rect2(view_l, -260.0 + ft3 * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.08, 0.12, 0.14, 1.0).lerp(Color(0.34, 0.42, 0.32, 1.0), ft3))
+			for b in range(24):
+				var ft3 := float(b) / 23.0
+				draw_rect(Rect2(view_l, -260.0 + ft3 * (gy + 260.0), view_w, (gy + 260.0) / 24.0 + 2.0), Color(0.06, 0.09, 0.12, 1.0).lerp(Color(0.38, 0.46, 0.34, 1.0), ft3))
 			# 숲 실루엣
 			for i in range(7):
 				var tx := view_l + float(i) * 240.0 + fmod(-t * 12.0, 240.0)
@@ -12000,9 +12007,9 @@ func _draw_intro_scene() -> void:
 			_draw_nameplate(cam_x + 330.0, gy - 92.0, "안내 팻말", Color(1.0, 0.94, 0.72))
 		_:  # base_enter
 			draw_rect(Rect2(view_l, -260.0, view_w, 1000.0), Color(0.05, 0.06, 0.09, 1.0))
-			for b in range(8):
-				var ft4 := float(b) / 7.0
-				draw_rect(Rect2(view_l, -260.0 + ft4 * (gy + 260.0), view_w, (gy + 260.0) / 8.0 + 2.0), Color(0.08, 0.10, 0.18, 1.0).lerp(Color(0.72, 0.54, 0.40, 1.0), ft4))
+			for b in range(24):
+				var ft4 := float(b) / 23.0
+				draw_rect(Rect2(view_l, -260.0 + ft4 * (gy + 260.0), view_w, (gy + 260.0) / 24.0 + 2.0), Color(0.07, 0.09, 0.18, 1.0).lerp(Color(0.80, 0.60, 0.42, 1.0), ft4))
 			draw_rect(Rect2(view_l, gy, view_w, 200.0), Color(0.24, 0.22, 0.16, 1.0))
 			# 본진 모닥불 + 말뚝 울타리 실루엣
 			var cxp := cam_x + 30.0
@@ -12024,6 +12031,24 @@ func _draw_intro_scene() -> void:
 			_draw_nameplate(cam_x - 120.0, gy - 78.0, "활잡이 1", Color(1.0, 0.90, 0.62))
 			_draw_nameplate(cam_x + 118.0, gy - 78.0, "목수 1", Color(0.92, 0.86, 0.66))
 			_draw_nameplate(cam_x - 40.0, gy - 84.0, "세자", Color(0.78, 0.90, 1.0))
+	# ------ common sky details (moon/sun + clouds + birds) ------
+	if scene == "base_enter":
+		draw_circle(Vector2(cam_x + 260.0, 150.0), 78.0, Color(1.0, 0.78, 0.46, 0.20))
+		draw_circle(Vector2(cam_x + 260.0, 150.0), 40.0, Color(1.0, 0.88, 0.62, 0.85))
+	elif scene == "hanyang_ruins":
+		draw_circle(Vector2(cam_x + 240.0, 130.0), 44.0, Color(0.96, 0.32, 0.20, 0.55))
+	else:
+		draw_circle(Vector2(cam_x + 250.0, 120.0), 36.0, Color(0.96, 0.94, 0.80, 0.85))
+	for i in range(4):
+		var clx := cam_x - 700.0 + float(i) * 380.0 + fmod(t * (4.0 + float(i)), 200.0)
+		var cly := 84.0 + float((i * 41) % 70)
+		draw_rect(Rect2(clx, cly, 160.0, 14.0), Color(0.92, 0.94, 0.98, 0.16))
+		draw_rect(Rect2(clx + 30.0, cly - 10.0, 96.0, 12.0), Color(0.92, 0.94, 0.98, 0.13))
+	for i in range(3):
+		var bx2 := cam_x - 420.0 + float(i) * 340.0 + sin(t * 1.2 + float(i)) * 40.0
+		var by2 := 110.0 + float((i * 29) % 60)
+		draw_line(Vector2(bx2, by2), Vector2(bx2 + 9.0, by2 - 6.0), Color(0.96, 0.96, 1.0, 0.55), 1.6)
+		draw_line(Vector2(bx2 + 9.0, by2 - 6.0), Vector2(bx2 + 18.0, by2), Color(0.96, 0.96, 1.0, 0.55), 1.6)
 	# ------ step progress dots + skip hint ------
 	var steps := get_intro_steps()
 	for i in range(steps.size()):
