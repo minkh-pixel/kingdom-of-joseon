@@ -6373,7 +6373,7 @@ func apply_debug_action(action: String) -> bool:
 			return true
 		"pouch_demo":
 			# Sprint 24 라이브 확인: 주머니 UI 등장 + 동전 입출 애니메이션
-			if king_coins < king_max_coins:
+			if get_pouch_free() > 0:
 				add_yeopjeon(mini(3, get_pouch_free()))
 			else:
 				pouch_ui_trigger("gain", 3)
