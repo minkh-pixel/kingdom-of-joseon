@@ -5707,8 +5707,8 @@ func _init() -> void:
 	main.dokkaebis[0]["attack_timer"] = 0.0
 	main.king_x = 0.0
 	main.king_hit_count = 0
-	for _t26h in range(40):
-		main.step_simulation(0.1)
+	for _t26h in range(240):
+		main.step_simulation(1.0 / 60.0)
 	var off26b: Dictionary = main.units[0]
 	var dk26b: Dictionary = main.dokkaebis[0]
 	_assert(str(off26b.get("officer_mode", "")) == "block" and float(off26b["x"]) > float(dk26b["x"]) and float(off26b["x"]) - float(dk26b["x"]) <= 60.0, "S26-3: 성벽 붕괴/도깨비 진입 → 무관이 도깨비와 본진 사이에 서서 몸빵 (무관 %.1f · 도깨비 %.1f)" % [float(off26b["x"]), float(dk26b["x"])])
@@ -5882,7 +5882,7 @@ func _init() -> void:
 	_assert(dm_ok26b and main.count_units(main.Job.OFFICER) == 1 and main.dokkaebis.size() == 2 and main._get_debug_status_text().contains("wall HP"), "S26-6: 디버그 '=' 무관 야간 성벽 찌르기 데모 — 무관 1 · 도깨비 2 · 오버레이에 무관 모드/HP 표시")
 	var dm_ok26c: bool = main.apply_debug_action("officer_block_demo")
 	main.step_simulation(0.3)
-	_assert(dm_ok26c and main.count_units(main.Job.OFFICER) == 1 and main.dokkaebis.size() == 2, "S26-6: 디버그 ',' 무관 몸빵 데모 — 무관 1 · 도깨비 2 (성벽 붕괴 상태)")
+	_assert(dm_ok26c and main.count_units(main.Job.OFFICER) == 1 and main.dokkaebis.size() == 1, "S26-6: 디버그 ',' 무관 몸빵 데모 — 무관 1 · 도깨비 1 (성벽 붕괴 상태)")
 	var dm_ok26d: bool = main.apply_debug_action("gate_squad_demo")
 	var dm_party26: Dictionary = main.get_gate_attack_party()
 	_assert(dm_ok26d and bool(dm_party26["active"]) and int(dm_party26["support_count"]) == 2 and main.count_units(main.Job.OFFICER) == 2 and main.count_units(main.Job.ARCHER) == 4, "S26-6: 디버그 '.' 귀문 합동 공략 데모 — 무관 2 · 궁수 4(지원 2 · 본진 2)")

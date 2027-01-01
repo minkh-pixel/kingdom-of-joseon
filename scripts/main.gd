@@ -6540,7 +6540,7 @@ func apply_debug_action(action: String) -> bool:
 				if int(units[ui_ob]["job"]) == Job.OFFICER:
 					units.remove_at(ui_ob)
 			_spawn_unit(Job.OFFICER, -300.0)
-			for k_ob in range(2):
+			for k_ob in range(1):
 				_spawn_dokkaebi(-1, "normal")
 				var de_ob: Dictionary = dokkaebis[dokkaebis.size() - 1]
 				de_ob["x"] = -430.0 - float(k_ob) * 90.0
@@ -8831,12 +8831,11 @@ func _update_officer_night(u: Dictionary, i: int, delta: float, off_spd: float, 
 	var stand_x := float(plan["stand_x"])
 	var nx := move_toward(ux, stand_x, off_spd * delta)
 	if mode == "block":
-		# 몸빵: 이미 도깨비와 막아설 간격(block_stand_offset+8) 안이고 본진 쪽에 서 있으면 그 자리를 지킨다
-		# (도깨비가 다가올 때 무관이 밀려나지 않게 — 전방 고정 어그로)
+		# 몸빵: 이미 도깨비와 막아설 간격(block_stand_offset+12) 안이면 그 자리를 지킨다
+		# (도깨비가 돌진으로 지나쳐도 어그로가 무관에게 잡혀 있으므로 밀려나거나 쫓아가지 않는다)
 		var ex_b := float(plan["enemy_x"])
-		var hold_dist := float(balance.get_value("officer", "block_stand_offset", 34.0)) + 8.0
-		var on_guard_side := (ex_b < 0.0 and ux >= ex_b) or (ex_b >= 0.0 and ux <= ex_b)
-		if on_guard_side and absf(ex_b - ux) <= hold_dist and absf(ex_b - ux) >= 12.0:
+		var hold_dist := float(balance.get_value("officer", "block_stand_offset", 34.0)) + 12.0
+		if absf(ex_b - ux) <= hold_dist:
 			nx = ux
 	if mode == "wall":
 		nx = _step_inside_wall_x(ux, stand_x, float(plan["wall_x"]), float(int(plan["side"])), off_spd * delta)
@@ -8859,7 +8858,8 @@ func _update_officer_night(u: Dictionary, i: int, delta: float, off_spd: float, 
 		_add_fx("thrust", float(u["x"]), float(dokkaebis[tgt]["x"]), 0.18)
 		play_sfx("hit")
 		var killed := _apply_dokkaebi_damage(tgt, off_dmg * get_unit_damage_mult(), "officer", i)
-		if not killed:
+		if not killed and dir == float(int(plan["side"])):
+			# 넉백은 성벽/들판 쪽(바깥)으로만 — 본진 쪽으로 밀어내지 않는다
 			_apply_spear_knockback(tgt, dir)
 
 
