@@ -324,11 +324,11 @@
     "gate_chase_limit": 120.0,
     "gate_rally_distance": 150.0,
     "gate_stand_offset": 36.0,
-    "gate_slot_spacing": 12.0,
+    "gate_slot_spacing": 28.0,
     "gate_column_spacing": 28.0,
     "gate_form_tolerance": 6.0,
     "gate_min_gate_dist": 12.0,
-    "note": "Sprint 26 (19·21번) 야간 능동 전투 + Sprint 27 (23번) 동·서 성벽 분산 배치: 1명은 중앙(center_post_x 150) 대기 후 위협받는 쪽 출동, 2명 이상은 동·서 균등(서 1명 우선). 담당 성벽 대기 위치 = 성벽 안쪽 140px부터 18px 간격, 창 찌르기 = 성벽 안쪽 40px부터 12px 간격, 몸빵 = 도깨비 앞 34px부터 14px 간격. Sprint 28 (24번) 무관 체력 하향·동전 회복: max_hp 8 · 내성 0.5 유지(타격 7×0.5=3.5 → 2대 버티고 3대째 쓰러짐), 자동 회복/자동 재기 삭제(자리에 누운 채 대기), 세자가 곁(revive_radius 60px)에서 엽전을 떨어뜨리면 revive_coin_cost닢마다 부활·revive_hp_ratio만큼 회복 Sprint 33 (seq 200): 귀문 공략 AI — gate_engage_radius 150(자기 자리 기준 도깨비 우선 교전 반경) · gate_chase_limit 120(자리에서 벗어날 수 있는 최대 거리) · gate_rally_distance 150(집결 지점까지 거리) · gate_stand_offset 36(선두 공격 자리) + gate_slot_spacing 12(공격 대열 간격, 6명까지 사거리 96 안) · gate_column_spacing 28(행군 대열 간격) · gate_form_tolerance 6(대열 정렬 허용 오차) · gate_min_gate_dist 12(귀문 중심 최소 접근 거리)"
+    "note": "Sprint 26 (19·21번) 야간 능동 전투 + Sprint 27 (23번) 동·서 성벽 분산 배치: 1명은 중앙(center_post_x 150) 대기 후 위협받는 쪽 출동, 2명 이상은 동·서 균등(서 1명 우선). 담당 성벽 대기 위치 = 성벽 안쪽 140px부터 18px 간격, 창 찌르기 = 성벽 안쪽 40px부터 12px 간격, 몸빵 = 도깨비 앞 34px부터 14px 간격. Sprint 28 (24번) 무관 체력 하향·동전 회복: max_hp 8 · 내성 0.5 유지(타격 7×0.5=3.5 → 2대 버티고 3대째 쓰러짐), 자동 회복/자동 재기 삭제(자리에 누운 채 대기), 세자가 곁(revive_radius 60px)에서 엽전을 떨어뜨리면 revive_coin_cost닢마다 부활·revive_hp_ratio만큼 회복 Sprint 33 (seq 200): 귀문 공략 AI — gate_engage_radius 150(자기 자리 기준 도깨비 우선 교전 반경) · gate_chase_limit 120(자리에서 벗어날 수 있는 최대 거리) · gate_rally_distance 150(집결 지점까지 거리) · gate_stand_offset 36(선두 공격 자리) + gate_slot_spacing 28(공격 대열 간격 상한 — 실제 간격 min(28, (사거리 96-선두 자리 36)/(인원-1))로 2~3명 28 · 4명 20 · 5명 15 · 6명 12, 6명까지 사거리 96 안) · gate_column_spacing 28(행군 대열 간격) · gate_form_tolerance 6(대열 정렬 허용 오차) · gate_min_gate_dist 12(귀문 중심 최소 접근 거리)"
   },
   "squad": {
     "archers_per_officer": 1,

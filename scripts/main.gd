@@ -9670,7 +9670,7 @@ func _refresh_gate_assault_plan(gate_party: Dictionary, delta: float, off_spd: f
 	var home_dir := -1.0 if gate_x > 0.0 else 1.0
 	var rally_d := float(balance.get_value("officer", "gate_rally_distance", 150.0))
 	var stand_off := float(balance.get_value("officer", "gate_stand_offset", 36.0))
-	var slot_sp := float(balance.get_value("officer", "gate_slot_spacing", 12.0))
+	var slot_sp_max := float(balance.get_value("officer", "gate_slot_spacing", 28.0))
 	var col_sp := float(balance.get_value("officer", "gate_column_spacing", 28.0))
 	var tol := float(balance.get_value("officer", "gate_form_tolerance", 6.0))
 	var rear_off := float(balance.get_value("squad", "archer_rear_offset", 44.0))
@@ -9711,6 +9711,8 @@ func _refresh_gate_assault_plan(gate_party: Dictionary, delta: float, off_spd: f
 		gate_march_valid = true
 		gate_march_key = key
 		gate_march_alive_key = alive_key
+	# 공격 대열 간격 = min(상한 28, (사거리 96 - 선두 자리 36) / (인원-1)) — 2~3명은 28 유지, 4명 20 · 5명 15 · 6명 12로 조여 전원 사거리 안
+	var slot_sp := minf(slot_sp_max, (off_range - stand_off) / float(maxi(1, alive.size() - 1)))
 	var cur_sp := col_sp if gate_march_stage == "march" else slot_sp
 	var front := gate_march_front_d
 	var formed := true

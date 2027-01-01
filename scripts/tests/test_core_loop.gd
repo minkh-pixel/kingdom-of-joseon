@@ -7805,7 +7805,8 @@ func _init() -> void:
 			break
 	_assert(cmd33b and lead_wait33 and lagger_move33, "S33-7: 속도 맞춤·선두 대기 — 0.5초 동안 선두 이동 %.1fpx(대기) · 뒤처진 무관 2명은 %.0f/%.0fpx 전진해 따라옴" % [lead_move33, lag1_move33, lag2_move33])
 	_assert(formed_seen33 and gap_ok33 and max_spread_march33 <= 2.0 * col33 + tol33 + 1.5 and col33 == 28.0, "S33-7: 행군 대열 간격 유지 — 대열 형성 후 낮(행군 구간) 최대 간격 오차 %.2fpx ≤ tol 6 · 최대 벌어짐 %.1fpx ≤ %d×28+tol (열 간격 28px)" % [max_gap_err33, max_spread_march33, off_ids33b.size() - 1])
-	_assert(entry_t33 > 0.0 and spread_at_entry33 <= 2.0 * 12.0 + tol33 + 1.5 and all_entry33 > 0.0 and absf(all_entry33 - entry_t33) <= 0.5, "S33-7: 혼자 돌입 안 함 — 첫 무관이 사거리(96px)에 든 순간 3명 벌어짐 %.1fpx(≤ 2×12+tol) · 전원 사거리 진입 %.1f초 ≈ 첫 진입 %.1f초 (집결 뒤 함께 돌입)" % [spread_at_entry33, all_entry33, entry_t33])
+	var stance_sp33: float = minf(float(main.balance.get_value("officer", "gate_slot_spacing", 0.0)), (float(main.balance.get_value("officer", "attack_range", 0.0)) - float(main.balance.get_value("officer", "gate_stand_offset", 0.0))) / 2.0)
+	_assert(entry_t33 > 0.0 and spread_at_entry33 <= 2.0 * stance_sp33 + tol33 + 1.5 and all_entry33 > 0.0 and absf(all_entry33 - entry_t33) <= 0.7, "S33-7: 혼자 돌입 안 함 — 집결 뒤 첫 무관이 사거리(96px)에 든 순간 3명 벌어짐 %.1fpx(≤ 2×%.0f+tol 대열 간격) · 전원 사거리 진입 %.1f초 ≈ 첫 진입 %.1f초 (함께 돌입)" % [spread_at_entry33, stance_sp33, all_entry33, entry_t33])
 
 	# --- 33-8. ③ 궁병 동행: 무관 수 이하 편성 · 후열 오프셋 · 엄호 사격 · 무관 전멸 시 함께 후퇴 ---
 	main.restart_game()
@@ -7936,7 +7937,8 @@ func _init() -> void:
 	var off_range33: float = float(off33cfg.get("attack_range", 0.0))
 	var stand33: float = float(off33cfg.get("gate_stand_offset", 0.0))
 	var slotsp33: float = float(off33cfg.get("gate_slot_spacing", 0.0))
-	_assert(is_equal_approx(float(off33cfg.get("gate_engage_radius", 0.0)), 150.0) and is_equal_approx(float(off33cfg.get("gate_chase_limit", 0.0)), 120.0) and is_equal_approx(float(off33cfg.get("gate_rally_distance", 0.0)), 150.0) and is_equal_approx(stand33, 36.0) and is_equal_approx(slotsp33, 12.0) and is_equal_approx(float(off33cfg.get("gate_column_spacing", 0.0)), 28.0) and is_equal_approx(float(off33cfg.get("gate_form_tolerance", 0.0)), 6.0) and is_equal_approx(float(off33cfg.get("gate_min_gate_dist", 0.0)), 12.0) and stand33 + 5.0 * slotsp33 <= off_range33 + 0.001 and is_equal_approx(float(sq33cfg.get("archer_rear_offset", 0.0)), 44.0) and is_equal_approx(float(sq33cfg.get("archer_rear_spacing", 0.0)), 22.0), "S33-9: 귀문 공략 AI 상수 — 교전 반경 150 · 이탈 한계 120 · 집결 거리 150 · 공격 자리 36(+12 간격, 6명까지 사거리 96 이내) · 행군 간격 28 · 정렬 오차 6 · 최소 접근 12 · 궁병 후열 오프셋 44·간격 22")
+	var sp6_33: float = minf(slotsp33, (off_range33 - stand33) / 5.0)
+	_assert(is_equal_approx(float(off33cfg.get("gate_engage_radius", 0.0)), 150.0) and is_equal_approx(float(off33cfg.get("gate_chase_limit", 0.0)), 120.0) and is_equal_approx(float(off33cfg.get("gate_rally_distance", 0.0)), 150.0) and is_equal_approx(stand33, 36.0) and is_equal_approx(slotsp33, 28.0) and is_equal_approx(float(off33cfg.get("gate_column_spacing", 0.0)), 28.0) and is_equal_approx(float(off33cfg.get("gate_form_tolerance", 0.0)), 6.0) and is_equal_approx(float(off33cfg.get("gate_min_gate_dist", 0.0)), 12.0) and absf(sp6_33 - 12.0) < 0.001 and stand33 + 5.0 * sp6_33 <= off_range33 + 0.001 and is_equal_approx(float(sq33cfg.get("archer_rear_offset", 0.0)), 44.0) and is_equal_approx(float(sq33cfg.get("archer_rear_spacing", 0.0)), 22.0), "S33-9: 귀문 공략 AI 상수 — 교전 반경 150 · 이탈 한계 120 · 집결 거리 150 · 공격 자리 36 + 간격 min(28, (96-36)/(인원-1)) → 2~3명 28 · 6명 12(전원 사거리 96 이내) · 행군 간격 28 · 정렬 오차 6 · 최소 접근 12 · 궁병 후열 오프셋 44·간격 22")
 
 	main.queue_free()
 
