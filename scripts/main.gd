@@ -6146,6 +6146,7 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_PERIOD: action = "gate_squad_demo"
 		KEY_SEMICOLON: action = "archer_hold_demo"
 		KEY_APOSTROPHE: action = "officer_split_demo"
+		KEY_F9: action = "officer_down_demo"
 		KEY_SLASH: action = "view_east_wall"
 		KEY_BACKSLASH: action = "view_west_wall"
 	if action == "":
@@ -6583,6 +6584,39 @@ func apply_debug_action(action: String) -> bool:
 			night_dokkaebi_spawned = 40
 			king_x = -780.0
 			add_banner("디버그: 무관 동·서 분산 — 서 1(-972) · 동 1(+972) 양쪽 성벽 창 찌르기", 2.5)
+			return true
+		"officer_down_demo":
+			# Sprint 28 (24번) 라이브 확인: 서쪽 무관이 쓰러져 누워 있고, 세자가 곁에서 엽전을 주면 일어난다
+			if phase == Phase.NIGHT:
+				phase = Phase.DAY
+				add_banner("디버그: 낮", 1.2)
+			phase_timer = maxf(phase_timer, 60.0)
+			tonight_wave_plan.clear()
+			wave_spawn_queue = 0
+			wave_spawn_index = 0
+			dokkaebis.clear()
+			for wi_od in range(mini(2, walls.size())):
+				if int(walls[wi_od]["tier"]) < 1:
+					walls[wi_od]["tier"] = 1
+				if float(walls[wi_od]["max_hp"]) <= 0.0:
+					walls[wi_od]["max_hp"] = 300.0
+				walls[wi_od]["hp"] = float(walls[wi_od]["max_hp"])
+				walls[wi_od]["collapsed"] = false
+			for ui_od in range(units.size() - 1, -1, -1):
+				if int(units[ui_od]["job"]) == Job.OFFICER:
+					units.remove_at(ui_od)
+			_spawn_unit(Job.OFFICER, -872.0)
+			_spawn_unit(Job.OFFICER, 872.0)
+			rebalance_officer_slots()
+			var od_ui := units.size() - 2
+			_ensure_officer_stats(units[od_ui])
+			_ensure_officer_stats(units[units.size() - 1])
+			var od_dummy: Dictionary = {"damage_mult": 1.0, "x": -900.0, "dash_dir": 1.0}
+			for _od_hit in range(3):
+				_officer_take_hit(od_ui, od_dummy)
+			king_x = -822.0
+			king_coins = maxi(king_coins, 5)
+			add_banner("디버그: 쓰러진 무관 — 곁에서 엽전 떨어뜨리기(스페이스/↓)로 일으킨다", 3.0)
 			return true
 		"officer_wall_demo":
 			# Sprint 26 라이브 확인 (19·21번): 성벽이 서 있을 때 무관이 성벽 안쪽(-972)에서 창으로 찌른다
@@ -7125,6 +7159,61 @@ func _reject_coin_banner(text: String, dur: float = 2.0) -> void:
 	add_banner(text, dur)
 
 
+func _find_downed_officer_near(x_pos: float) -> int:
+	# Sprint 28 (24번): 엽전을 준 자리 반경(revive_radius) 안에 쓰러져 누운 무관
+	var r := float(balance.get_value("officer", "revive_radius", 60.0))
+	var best := -1
+	var best_d := r
+	for ui in range(units.size()):
+		var u: Dictionary = units[ui]
+		if int(u["job"]) != Job.OFFICER:
+			continue
+		_ensure_officer_stats(u)
+		if not bool(u.get("downed", false)):
+			continue
+		var d := absf(float(u["x"]) - x_pos)
+		if d <= best_d:
+			best_d = d
+			best = ui
+	return best
+
+
+func _try_revive_officer_with_coin(cx: float, coin: Dictionary) -> bool:
+	# Sprint 28 (24번): 세자가 쓰러진 무관 곁에서 엽전을 떨어뜨리면 그 엽전을 바쳐 부활시킨다
+	var ui := _find_downed_officer_near(cx)
+	if ui == -1:
+		return false
+	var u: Dictionary = units[ui]
+	var cost := get_officer_revive_cost()
+	u["revive_coins"] = clampi(int(u.get("revive_coins", 0)) + 1, 0, cost + 1)
+	coin["claimed"] = true
+	_on_coin_paid(cx)
+	if int(u["revive_coins"]) >= cost:
+		_revive_officer(ui)
+	else:
+		add_banner("무관 회복 엽전 %d/%d닢 — 하나 더 주세요" % [int(u["revive_coins"]), cost], 1.8)
+	return true
+
+
+func _revive_officer(ui: int) -> void:
+	if ui < 0 or ui >= units.size():
+		return
+	var u: Dictionary = units[ui]
+	if int(u["job"]) != Job.OFFICER:
+		return
+	_ensure_officer_stats(u)
+	var ratio := clampf(float(balance.get_value("officer", "revive_hp_ratio", 1.0)), 0.01, 1.0)
+	u["downed"] = false
+	u["hp"] = maxf(1.0, float(u["max_hp"]) * ratio)
+	u["revive_coins"] = 0
+	u["officer_mode"] = "idle"
+	u["attack_timer"] = 0.0
+	u["regen_delay"] = 0.0
+	add_banner("무관이 엽전을 받고 다시 일어났습니다! (HP %d/%d)" % [int(ceil(float(u["hp"]))), int(float(u["max_hp"]))], 2.4)
+	_spawn_particles("spark", float(u["x"]), 14)
+	play_sfx("coin")
+
+
 func _resolve_coin_interaction(idx: int) -> void:
 	if idx < 0 or idx >= dropped_coins.size():
 		return
@@ -7132,6 +7221,10 @@ func _resolve_coin_interaction(idx: int) -> void:
 	if coin.get("claimed", false):
 		return
 	var cx: float = float(coin["x"])
+
+	# Sprint 28 (24번): 쓰러진 무관 회복 — 다른 비용 슬롯·뇌물보다 먼저
+	if _try_revive_officer_with_coin(cx, coin):
+		return
 
 	# Hidden piece: Old Tree (고목)
 	if not hidden_tree.get("opened", false) and absf(float(hidden_tree["x"]) - cx) <= 60.0:
@@ -7655,6 +7748,7 @@ func promote_officer() -> bool:
 	units[archer_idx]["max_hp"] = 0.0
 	_ensure_officer_stats(units[archer_idx])
 	units[archer_idx]["downed"] = false
+	units[archer_idx]["revive_coins"] = 0
 	units[archer_idx]["officer_mode"] = "idle"
 	# Sprint 27: 활잡이 슬롯 반납 → 무관 슬롯은 다음 동기화에서 신규 배정
 	units[archer_idx]["archer_slot_side"] = SLOT_UNASSIGNED
@@ -8993,16 +9087,37 @@ func _update_archer_gate_attack(u: Dictionary, delta: float, speed: float, arche
 
 
 func get_officer_max_hp() -> float:
-	return float(balance.get_value("officer", "max_hp", 36.0))
+	return float(balance.get_value("officer", "max_hp", 8.0))
+
+
+func get_officer_revive_cost() -> int:
+	return maxi(1, int(balance.get_value("officer", "revive_coin_cost", 1)))
+
+
+func get_officer_revive_prompt_text(u: Dictionary) -> String:
+	# Sprint 28 (24번): 쓰러진 무관 위에 표시하는 안내 문구 (화면·테스트 공용)
+	var cost := get_officer_revive_cost()
+	var paid := clampi(int(u.get("revive_coins", 0)), 0, cost)
+	var need := maxi(0, cost - paid)
+	if need <= 0:
+		return "쓰러짐"
+	return "쓰러짐 · 엽전 %d닢 주기" % need
 
 
 func _ensure_officer_stats(u: Dictionary) -> void:
 	# Sprint 26 (19번): 무관 내구도 필드 지연 초기화 (구 세이브·전직 직후 호환)
+	# Sprint 28 (24번): 구 세이브의 옛 최대 체력(36)은 새 최대 체력(8)으로 이전한다
+	var cur_max := get_officer_max_hp()
 	if float(u.get("max_hp", 0.0)) <= 0.0:
-		u["max_hp"] = get_officer_max_hp()
+		u["max_hp"] = cur_max
 		u["hp"] = float(u["max_hp"])
+	elif float(u["max_hp"]) > cur_max + 0.01:
+		u["max_hp"] = cur_max
+		u["hp"] = minf(float(u.get("hp", cur_max)), cur_max)
 	if not u.has("downed"):
 		u["downed"] = false
+	if not u.has("revive_coins"):
+		u["revive_coins"] = 0
 	if not u.has("facing"):
 		u["facing"] = 1.0
 	if not u.has("thrust_timer"):
@@ -9014,7 +9129,8 @@ func _ensure_officer_stats(u: Dictionary) -> void:
 
 
 func _officer_take_hit(ui: int, e: Dictionary) -> void:
-	# Sprint 26 (19번): 무관 내구도 — 한 번에 도구를 빼앗기지 않고 HP가 깎인다. HP 0 → 쓰러짐(잠시 뒤 자동 회복)
+	# Sprint 26 (19번): 무관 내구도 — 한 번에 도구를 빼앗기지 않고 HP가 깎인다.
+	# Sprint 28 (24번): HP 0 → 쓰러진 자리에 누워 동전 대기. 자동 회복·자동 재기·도구 탈취 없음.
 	if ui < 0 or ui >= units.size():
 		return
 	var u: Dictionary = units[ui]
@@ -9026,7 +9142,7 @@ func _officer_take_hit(ui: int, e: Dictionary) -> void:
 	var base := float(balance.get_value("dokkaebi", "attack_damage", 7.0)) * float(e.get("damage_mult", 1.0))
 	var dmg := base * float(balance.get_value("officer", "damage_taken_mult", 0.5))
 	u["hp"] = maxf(0.0, float(u["hp"]) - dmg)
-	u["regen_delay"] = float(balance.get_value("officer", "regen_delay_sec", 3.0))
+	u["regen_delay"] = 0.0
 	_spawn_particles("hit", float(u["x"]), 6)
 	play_sfx("hit")
 	_add_float_text("무관 HP %d/%d" % [int(ceil(float(u["hp"]))), int(float(u["max_hp"]))], float(u["x"]), Color(1.0, 0.72, 0.72))
@@ -9034,7 +9150,7 @@ func _officer_take_hit(ui: int, e: Dictionary) -> void:
 		u["downed"] = true
 		u["officer_mode"] = "downed"
 		u["attack_timer"] = 0.0
-		add_banner("무관이 쓰러졌습니다! 잠시 쉬면 다시 일어납니다", 2.4)
+		add_banner("무관이 쓰러졌습니다! 세자가 곁에서 엽전 %d닢을 떨어뜨리면 일어납니다" % get_officer_revive_cost(), 3.0)
 
 
 func _apply_spear_knockback(idx: int, dir: float) -> void:
@@ -9453,13 +9569,17 @@ func _find_taunting_officer(x_pos: float, max_dist: float) -> int:
 
 
 func _restore_officers_after_night() -> void:
-	# Sprint 26 (19번): 밤이 끝나면 무관 HP 만회·쓰러짐 해제
+	# Sprint 26 (19번) → Sprint 28 (24번): 새벽 정산은 서 있는 무관의 HP만 회복한다.
+	# 쓰러진 무관은 새벽이 와도 스스로 일어나지 않는다 — 쓰러진 자리에 누운 채 엽전을 기다린다.
 	for u in units:
 		if int(u["job"]) != Job.OFFICER:
 			continue
 		_ensure_officer_stats(u)
+		if bool(u.get("downed", false)):
+			u["hp"] = 0.0
+			u["officer_mode"] = "downed"
+			continue
 		u["hp"] = float(u["max_hp"])
-		u["downed"] = false
 		u["officer_mode"] = "idle"
 
 
@@ -9663,15 +9783,11 @@ func _update_units(delta: float) -> void:
 				u["attack_timer"] = maxf(0.0, float(u["attack_timer"]) - delta)
 				u["thrust_timer"] = maxf(0.0, float(u.get("thrust_timer", 0.0)) - delta)
 				if bool(u.get("downed", false)):
-					# Sprint 26 (19번): HP 0 → 쓰러짐. 3초 뒤부터 초당 4HP 회복, 가득 차면 다시 일어난다
+					# Sprint 28 (24번): 쓰러진 자리에 그대로 누워 있다 — 자동 회복·자동 재기·대기 위치 이동 없음
+					#  (세자가 곁에서 엽전을 떨어뜨리면 _try_revive_officer_with_coin → _revive_officer로 일어난다)
+					u["hp"] = 0.0
 					u["officer_mode"] = "downed"
-					u["regen_delay"] = maxf(0.0, float(u.get("regen_delay", 0.0)) - delta)
-					if float(u["regen_delay"]) <= 0.0:
-						u["hp"] = minf(float(u["max_hp"]), float(u["hp"]) + float(balance.get_value("officer", "downed_regen_per_sec", 4.0)) * delta)
-					if float(u["hp"]) >= float(u["max_hp"]):
-						u["downed"] = false
-						add_banner("무관이 다시 일어섰습니다!", 2.0)
-					u["x"] = move_toward(ux, _officer_standby_x(u), off_spd * 0.6 * delta)
+					u["regen_delay"] = 0.0
 				elif squad_order_active and squad_target_small_side != 0:
 					# Sprint 17: 1차 작은 귀문 공략 — 낮에만 공격, 밤에는 해제되고 수비로 복귀
 					var sg_idx := get_small_gate_index(squad_target_small_side)
@@ -10024,6 +10140,9 @@ func _step_flyer(e: Dictionary, delta: float, spd: float) -> bool:
 	var best_d := INF
 	for ui in range(units.size()):
 		if int(units[ui]["job"]) == Job.VAGRANT:
+			continue
+		if int(units[ui]["job"]) == Job.OFFICER and bool(units[ui].get("downed", false)):
+			# Sprint 28 (24번): 쓰러져 누운 무관은 날도깨비의 표적이 아니다
 			continue
 		var ud := absf(float(units[ui]["x"]) - float(e["x"]))
 		if ud < best_d:
@@ -10386,6 +10505,9 @@ func _update_dokkaebis(delta: float) -> void:
 					if taunt_d != -1:
 						break
 					if int(units[ui2]["job"]) == Job.VAGRANT:
+						continue
+					if int(units[ui2]["job"]) == Job.OFFICER and bool(units[ui2].get("downed", false)):
+						# Sprint 28 (24번): 쓰러져 누운 무관은 돌진 표적에서 제외
 						continue
 					var ud2 := absf(float(units[ui2]["x"]) - float(e["x"]))
 					if ud2 <= bd:
@@ -11168,6 +11290,7 @@ func load_game() -> bool:
 				"max_hp": float(u.get("max_hp", 0.0)),
 				"downed": bool(u.get("downed", false)),
 				"regen_delay": float(u.get("regen_delay", 0.0)),
+				"revive_coins": int(u.get("revive_coins", 0)),
 				"facing": float(u.get("facing", 1.0)),
 				"thrust_timer": float(u.get("thrust_timer", 0.0)),
 				"officer_mode": str(u.get("officer_mode", "")),
@@ -11391,6 +11514,7 @@ func _spawn_unit(job: Job, x_pos: float) -> void:
 		"max_hp": 0.0,
 		"downed": false,
 		"regen_delay": 0.0,
+		"revive_coins": 0,
 		"facing": 1.0,
 		"thrust_timer": 0.0,
 		"officer_mode": "",
@@ -11616,7 +11740,7 @@ func _get_debug_status_text() -> String:
 		_ensure_officer_stats(u_dbg)
 		var oside := int(ent_od.get("side", 0))
 		var stag := "서" if oside < 0 else ("동" if oside > 0 else "중")
-		off_dbg.append("%s:%s HP%d/%d%s" % [stag, str(u_dbg.get("officer_mode", "")), int(ceil(float(u_dbg.get("hp", 0.0)))), int(float(u_dbg.get("max_hp", 0.0))), "↓" if bool(u_dbg.get("downed", false)) else ""])
+		off_dbg.append("%s:%s HP%d/%d%s" % [stag, str(u_dbg.get("officer_mode", "")), int(ceil(float(u_dbg.get("hp", 0.0)))), int(float(u_dbg.get("max_hp", 0.0))), ("↓엽전%d" % maxi(0, get_officer_revive_cost() - int(u_dbg.get("revive_coins", 0)))) if bool(u_dbg.get("downed", false)) else ""])
 	var ap_txt := "서 %d · 동 %d" % [int(ap_dbg["west"]), int(ap_dbg["east"])]
 	if int(ap_dbg["center"]) > 0:
 		ap_txt += " · 중앙 %d" % int(ap_dbg["center"])
@@ -11625,7 +11749,7 @@ func _get_debug_status_text() -> String:
 	var op_txt := "서 %d · 동 %d" % [int(op_dbg["west"]), int(op_dbg["east"])]
 	if int(op_dbg["center"]) > 0:
 		op_txt += " · 중앙 %d" % int(op_dbg["center"])
-	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n활잡이 %s · 무관 %s [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · K 어보낙하 · L 어보탈취 · Q/H/J/2/3 먼 구역 · - 궁수배치 · = 무관벽 · , 무관몸빵 · . 귀문공략 · ; 궁수고정 · ' 무관분산 · /·\\ 시점" % [
+	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n활잡이 %s · 무관 %s [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · K 어보낙하 · L 어보탈취 · Q/H/J/2/3 먼 구역 · - 궁수배치 · = 무관벽 · , 무관몸빵 · . 귀문공략 · ; 궁수고정 · ' 무관분산 · F9 무관쓰러짐 · /·\\ 시점" % [
 		king_x, get_sector_name_at(king_x), rng.x, rng.y,
 		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(), terr_b.x, terr_b.y,
 		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),
@@ -13564,6 +13688,44 @@ func _draw_unit(u: Dictionary, ui: int) -> void:
 			draw_arc(Vector2(ux + 20.0, y0 - 28.0 - fa), 7.0, PI * 0.9, PI * 1.7, 8, Color(0.82, 0.84, 0.86), 2.5)
 			_draw_nameplate(ux, gy - 48.0, "농민", Color(1.0, 0.92, 0.56))
 		Job.OFFICER:
+			if bool(u.get("downed", false)):
+				# Sprint 28 (24번): 쓰러진 무관 — 그 자리에 넘어져 누운 픽셀 자세 + 엽전을 줘야 한다는 표시
+				var dcost := get_officer_revive_cost()
+				var dpaid := clampi(int(u.get("revive_coins", 0)), 0, dcost)
+				var dneed := maxi(0, dcost - dpaid)
+				var dpulse := 0.5 + 0.5 * sin(t * 4.0)
+				draw_rect(Rect2(ux - 26.0, gy - 3.0, 54.0, 3.0), Color(0.06, 0.05, 0.05, 0.30))
+				# 누운 몸통(진홍 군복) — 머리 쪽으로 쓰러져 있다
+				draw_rect(Rect2(ux - 18.0, gy - 14.0, 32.0, 11.0), Color(0.60, 0.17, 0.19))
+				draw_rect(Rect2(ux - 18.0, gy - 14.0, 9.0, 11.0), Color(0.44, 0.12, 0.14))
+				draw_rect(Rect2(ux - 4.0, gy - 13.0, 8.0, 8.0), Color(0.86, 0.70, 0.30))
+				draw_rect(Rect2(ux - 2.0, gy - 11.0, 4.0, 4.0), Color(0.30, 0.42, 0.64))
+				# 다리
+				draw_rect(Rect2(ux + 14.0, gy - 12.0, 10.0, 4.0), Color(0.20, 0.14, 0.12))
+				draw_rect(Rect2(ux + 14.0, gy - 7.0, 10.0, 4.0), Color(0.20, 0.14, 0.12))
+				# 굴러떨어진 전립과 붉은 털
+				draw_rect(Rect2(ux - 31.0, gy - 13.0, 12.0, 9.0), Color(0.20, 0.20, 0.24))
+				draw_rect(Rect2(ux - 31.0, gy - 13.0, 12.0, 3.0), Color(0.30, 0.30, 0.36))
+				draw_rect(Rect2(ux - 23.0, gy - 18.0, 4.0, 5.0), Color(0.86, 0.26, 0.22))
+				# 옆에 내려놓인 창
+				draw_line(Vector2(ux - 34.0, gy - 4.0), Vector2(ux + 34.0, gy - 7.0), Color(0.60, 0.46, 0.28), 2.5)
+				draw_line(Vector2(ux - 34.0, gy - 4.0), Vector2(ux + 34.0, gy - 7.0), Color(0.76, 0.62, 0.40), 1.0)
+				draw_colored_polygon(PackedVector2Array([Vector2(ux + 34.0, gy - 10.5), Vector2(ux + 44.0, gy - 7.5), Vector2(ux + 34.0, gy - 4.5)]), Color(0.92, 0.94, 0.98))
+				# 동전(엽전)을 줘야 한다는 표시: 엽전 아이콘 + 비용 문구 패널
+				var dlabel := get_officer_revive_prompt_text(u)
+				var dtw := KOREAN_FONT.get_string_size(dlabel, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+				var dpw := dtw + 34.0
+				var dcol := Color(1.0, 0.88, 0.40) if (dneed > 0 and king_coins >= dneed) else Color(1.0, 0.92, 0.86)
+				draw_rect(Rect2(ux - dpw * 0.5, gy - 60.0, dpw, 21.0), Color(0.08, 0.06, 0.05, 0.86))
+				draw_rect(Rect2(ux - dpw * 0.5, gy - 60.0, dpw, 1.5), Color(0.90, 0.72, 0.28, 0.9))
+				_draw_yeopjeon(Vector2(ux - dpw * 0.5 + 13.0, gy - 49.5), 6.5)
+				draw_string(KOREAN_FONT, Vector2(ux - dpw * 0.5 + 24.0, gy - 45.0), dlabel, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, dcol)
+				# 까닥거리는 아래 화살표
+				var darrow_y := gy - 67.0 - dpulse * 4.0
+				draw_colored_polygon(PackedVector2Array([Vector2(ux - 7.0, darrow_y), Vector2(ux + 7.0, darrow_y), Vector2(ux, darrow_y + 8.0)]), Color(1.0, 0.86, 0.36, 0.6 + 0.4 * dpulse))
+				if dcost > 1:
+					_draw_cost_pips(ux, gy - 80.0, dpaid, dcost)
+				return
 			# Sprint 26 (21번): 창 근접 공격 — 진홍 군복·전립, 양손으로 수평으로 든 긴 창, 찌르기(lunge) 동작
 			var face := 1.0 if float(u.get("facing", 1.0)) >= 0.0 else -1.0
 			var thrust_sec := float(balance.get_value("officer", "thrust_anim_sec", 0.26))

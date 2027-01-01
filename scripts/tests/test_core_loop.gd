@@ -5676,7 +5676,7 @@ func _init() -> void:
 		main.step_simulation(0.1)
 	var off26a: Dictionary = main.units[0]
 	_assert(str(off26a.get("officer_mode", "")) == "wall" and absf(float(off26a["x"]) - (-972.0)) < 2.0 and float(off26a["x"]) > float(main.walls[0]["x"]), "S26-3: 성벽이 서 있으면 무관이 성벽 안쪽(x=-972 = 벽 -1012 + 40)에서 창으로 찌른다 (모드 %s · x=%.1f)" % [str(off26a.get("officer_mode", "")), float(off26a["x"])])
-	_assert(float(main.dokkaebis[0]["hp"]) < 40.0 and float(main.dokkaebis[0]["x"]) < -1012.0 and is_equal_approx(float(off26a["hp"]), 36.0) and int(off26a["job"]) == main.Job.OFFICER, "S26-3: 성벽에 붙은 도깨비를 안쪽에서 찌름 — 도깨비 HP %.1f · x=%.0f(벽 밖 유지) · 무관 HP 36/36 (피해 없음)" % [float(main.dokkaebis[0]["hp"]), float(main.dokkaebis[0]["x"])])
+	_assert(float(main.dokkaebis[0]["hp"]) < 40.0 and float(main.dokkaebis[0]["x"]) < -1012.0 and is_equal_approx(float(off26a["hp"]), 8.0) and int(off26a["job"]) == main.Job.OFFICER, "S26-3: 성벽에 붙은 도깨비를 안쪽에서 찌름 — 도깨비 HP %.1f · x=%.0f(벽 밖 유지) · 무관 HP 8/8 (피해 없음 · S28 체력 하향 반영)" % [float(main.dokkaebis[0]["hp"]), float(main.dokkaebis[0]["x"])])
 	# 위협이 사라지면 대기 위치(150)로 복귀
 	main.dokkaebis.clear()
 	for _t26g in range(105):
@@ -5707,7 +5707,7 @@ func _init() -> void:
 	main.dokkaebis[0]["attack_timer"] = 0.0
 	main.king_x = 0.0
 	main.king_hit_count = 0
-	for _t26h in range(240):
+	for _t26h in range(170):
 		main.step_simulation(1.0 / 60.0)
 	var off26b: Dictionary = main.units[0]
 	var dk26b: Dictionary = main.dokkaebis[0]
@@ -5728,17 +5728,20 @@ func _init() -> void:
 	while int(main.units[0]["job"]) == main.Job.OFFICER and not bool(main.units[0].get("downed", false)) and hits26 < 30:
 		main._dokkaebi_hit_unit(0, e26)
 		hits26 += 1
-	_assert(max_hp26 == 36.0 and is_equal_approx(float(main.balance.get_value("officer", "damage_taken_mult", 0.0)), 0.5) and is_equal_approx(float(main.balance.get_value("dokkaebi", "attack_damage", 0.0)), 7.0) and one_hit26, "S26-3: 무관 내구도 — HP 36 · 도깨비 타격 7 × 내성 0.5 = 3.5/타 → 한 번 맞아도 도구 상실 없음 (HP %.1f)" % float(main.units[0]["hp"]))
-	_assert(hits26 == 11 and int(main.units[0]["job"]) == main.Job.OFFICER and bool(main.units[0].get("downed", false)) and main.tools_stolen == tl26, "S26-3: 도깨비 11대(누적 38.5 피해)에 쓰러짐(downed) — 도구 상실·방랑자 강등 없이 10대까지 버팀 (쓰러진 타수 %d)" % hits26)
-	for _r26 in range(30):
+	_assert(max_hp26 == 8.0 and is_equal_approx(float(main.balance.get_value("officer", "damage_taken_mult", 0.0)), 0.5) and is_equal_approx(float(main.balance.get_value("dokkaebi", "attack_damage", 0.0)), 7.0) and one_hit26, "S26-3: 무관 내구도 — HP 8(S28 하향) · 도깨비 타격 7 × 내성 0.5 = 3.5/타 → 한 번 맞아도 도구 상실 없음 (HP %.1f)" % float(main.units[0]["hp"]))
+	_assert(hits26 == 3 and int(main.units[0]["job"]) == main.Job.OFFICER and bool(main.units[0].get("downed", false)) and main.tools_stolen == tl26, "S26-3: 도깨비 3대(누적 10.5 피해)에 쓰러짐(downed) — 도구 상실·방랑자 강등 없이 2대까지 버팀 (쓰러진 타수 %d)" % hits26)
+	# Sprint 28 (24번): 자동 회복·자동 재기·대기 위치 이동 제거 — 쓰러진 자리에 그대로 누워 있는다
+	var down_x26c: float = float(main.units[0]["x"])
+	for _r26 in range(150):
 		main.step_simulation(0.1)
-	var hp_delay26: float = float(main.units[0]["hp"])
-	for _r26b in range(95):
-		main.step_simulation(0.1)
-	_assert(bool(main.units[0].get("downed", false)) == false and is_equal_approx(float(main.units[0]["hp"]), 36.0) and hp_delay26 <= 0.5, "S26-3: 쓰러진 무관은 3초 뒤부터 초당 4HP로 회복해 다시 일어난다 (3초 시점 HP %.1f → 완전 회복 HP %.0f)" % [hp_delay26, float(main.units[0]["hp"])])
-	main.units[0]["hp"] = 10.0
+	_assert(bool(main.units[0].get("downed", false)) == true and is_equal_approx(float(main.units[0]["hp"]), 0.0) and str(main.units[0].get("officer_mode", "")) == "downed" and absf(float(main.units[0]["x"]) - down_x26c) < 0.01, "S26-3(S28 갱신): 쓰러진 무관은 15초가 지나도 자동 회복·자동 재기 없이 그 자리(x=%.0f)에 누워 있다 (HP %.1f)" % [float(main.units[0]["x"]), float(main.units[0]["hp"])])
+	# 새벽 정산: 서 있는 무관은 HP 회복, 쓰러진 무관은 스스로 일어나지 않고 계속 누워 있다
+	main._spawn_unit(main.Job.OFFICER, 872.0)
+	var stand_ui26: int = main.units.size() - 1
+	main._ensure_officer_stats(main.units[stand_ui26])
+	main.units[stand_ui26]["hp"] = 3.0
 	main._enter_dawn_summary()
-	_assert(is_equal_approx(float(main.units[0]["hp"]), 36.0) and not bool(main.units[0].get("downed", false)), "S26-3: 밤이 끝나면(새벽 정산) 무관 HP가 가득 차고 쓰러짐 해제")
+	_assert(bool(main.units[0].get("downed", false)) == true and is_equal_approx(float(main.units[0]["hp"]), 0.0) and bool(main.units[stand_ui26].get("downed", false)) == false and is_equal_approx(float(main.units[stand_ui26]["hp"]), 8.0), "S26-3(S28 갱신): 새벽 정산은 서 있는 무관 HP만 회복(3→8), 쓰러진 무관은 계속 누워 엽전 대기(HP 0 · downed)")
 
 	# --- 26-4. 귀문 공략 = 무관 + 궁수 합동 (20번) ---
 	main.restart_game()
@@ -5837,7 +5840,7 @@ func _init() -> void:
 	for f26b in main.battle_fx:
 		if str(f26b.get("kind", "")) == "thrust":
 			has_thrust_fx26 = true
-	_assert(is_equal_approx(float(dk26s["hp"]), 6.0) and float(dk26s["x"]) < -1012.0 and is_equal_approx(float(off26s["attack_timer"]), 0.9) and is_equal_approx(float(off26s.get("thrust_timer", 0.0)), 0.26) and int(round(float(off26s.get("facing", 0.0)))) == -1 and has_thrust_fx26 and is_equal_approx(float(off26s["hp"]), 36.0), "S26-5: 창 찌르기 1회 — 도깨비 HP 10→%.1f · 성벽 밖 유지(x=%.0f, 성벽 너머 돌진 없음 → 무관 HP 36) · 쿨다운 0.9초 · 찌르기 0.26초 · 방향 -1 · 궤적 fx" % [float(dk26s["hp"]), float(dk26s["x"])])
+	_assert(is_equal_approx(float(dk26s["hp"]), 6.0) and float(dk26s["x"]) < -1012.0 and is_equal_approx(float(off26s["attack_timer"]), 0.9) and is_equal_approx(float(off26s.get("thrust_timer", 0.0)), 0.26) and int(round(float(off26s.get("facing", 0.0)))) == -1 and has_thrust_fx26 and is_equal_approx(float(off26s["hp"]), 8.0), "S26-5: 창 찌르기 1회 — 도깨비 HP 10→%.1f · 성벽 밖 유지(x=%.0f, 성벽 너머 돌진 없음 → 무관 HP 8) · 쿨다운 0.9초 · 찌르기 0.26초 · 방향 -1 · 궤적 fx" % [float(dk26s["hp"]), float(dk26s["x"])])
 	main.dokkaebis[0]["x"] = -1040.0
 	main._apply_spear_knockback(0, -1.0)
 	_assert(is_equal_approx(float(main.dokkaebis[0]["x"]), -1060.0) and is_equal_approx(float(main.balance.get_value("officer", "spear_knockback", 0.0)), 20.0), "S26-5: 창 넉백 20px — 성벽에 붙은 도깨비(-1040)를 바깥으로 -1060까지 밀어냄")
@@ -6227,12 +6230,12 @@ func _init() -> void:
 	main.dokkaebis[0]["x"] = -1100.0
 	main.dokkaebis[0]["hp"] = 80.0
 	main.dokkaebis[0]["max_hp"] = 80.0
-	for _t27m in range(360):
+	for _t27m in range(85):
 		main.step_simulation(1.0 / 60.0)
 	var o_w27: Dictionary = main.units[0]
 	var o_e27: Dictionary = main.units[1]
 	var dk27: Dictionary = main.dokkaebis[0]
-	_assert(str(o_w27.get("officer_mode", "")) == "block" and float(o_w27["x"]) > float(dk27["x"]) and float(o_w27["x"]) - float(dk27["x"]) <= 75.0 and main.king_hit_count == 0 and float(o_w27["hp"]) < 36.0 and str(o_e27.get("officer_mode", "")) == "idle" and absf(float(o_e27["x"]) - 872.0) < 2.0, "S27-2: 서벽 붕괴 — 서 무관은 진입한 도깨비 앞(%.0f, 도깨비 %.0f)에서 몸빵(HP %.1f/36 · 세자 피격 0), 동 무관은 +872에서 동쪽 성벽 사수" % [float(o_w27["x"]), float(dk27["x"]), float(o_w27["hp"])])
+	_assert(str(o_w27.get("officer_mode", "")) == "block" and float(o_w27["x"]) > float(dk27["x"]) and float(o_w27["x"]) - float(dk27["x"]) <= 75.0 and main.king_hit_count == 0 and float(o_w27["hp"]) < float(o_w27["max_hp"]) and bool(o_w27.get("downed", false)) == false and str(o_e27.get("officer_mode", "")) == "idle" and absf(float(o_e27["x"]) - 872.0) < 2.0, "S27-2: 서벽 붕괴 — 서 무관은 진입한 도깨비 앞(%.0f, 도깨비 %.0f)에서 몸빵(HP %.1f/%.0f · 세자 피격 0), 동 무관은 +872에서 동쪽 성벽 사수" % [float(o_w27["x"]), float(dk27["x"]), float(o_w27["hp"]), float(o_w27["max_hp"])])
 	# (f) 귀문 공략 호환(20번): 무관 전원이 공략에 나가도 담당 성벽 기록 유지, 복귀하면 각자 성벽 대기 위치로
 	main.restart_game()
 	main.phase = main.Phase.DAY
@@ -6313,6 +6316,235 @@ func _init() -> void:
 	var op_plan27: Dictionary = main.get_officer_defense_plan()
 	_assert(dm27b and main.count_units(main.Job.OFFICER) == 2 and int(op_plan27["west"]) == 1 and int(op_plan27["east"]) == 1 and dbg_txt27b.contains("무관 서 1 · 동 1"), "S27-3: 디버그 ' 무관 분산 데모 — 무관 2명 서 1 · 동 1 · 오버레이 '무관 서 1 · 동 1'")
 	main.debug_mode = false
+
+	# [Sprint 28] 24) 무관 체력 하향(8) + 쓰러짐(자동 회복 없음) + 세자 엽전 회복
+	# --- 28-1. 수치·밸런스 설정 ---
+	main.restart_game()
+	var off28_cfg: Dictionary = main.balance.data.get("officer", {}) as Dictionary
+	_assert(is_equal_approx(main.get_officer_max_hp(), 8.0) and is_equal_approx(float(main.balance.get_value("officer", "max_hp", 0.0)), 8.0) and is_equal_approx(float(main.balance.get_value("officer", "damage_taken_mult", 0.0)), 0.5) and is_equal_approx(float(main.balance.get_value("dokkaebi", "attack_damage", 0.0)), 7.0), "S28-1: 무관 최대 체력 36→8 · 내성 x0.5 유지(타격 7×0.5=3.5/타) — 2대 버티고(HP 1.0) 3대째(누적 10.5) 쓰러짐")
+	_assert(int(ceil(36.0 / 3.5)) == 11 and int(ceil(8.0 / 3.5)) == 3 and is_equal_approx(36.0 - 3.5 * 10.0, 1.0) and is_equal_approx(8.0 - 3.5 * 2.0, 1.0), "S28-1: HP 36→8 비교 — 구 36: 10대 버팀(HP 1.0)·11대째(38.5) 쓰러짐 / 새 8: 2대 버팀(HP 1.0)·3대째(10.5) 쓰러짐")
+	_assert(int(main.get_officer_revive_cost()) == 1 and is_equal_approx(float(main.balance.get_value("officer", "revive_hp_ratio", 0.0)), 1.0) and is_equal_approx(float(main.balance.get_value("officer", "revive_radius", 0.0)), 60.0) and not off28_cfg.has("downed_regen_per_sec") and not off28_cfg.has("regen_delay_sec"), "S28-1: 엽전 회복 설정 분리 — revive_coin_cost 1 · revive_hp_ratio 1.0(전부 회복) · revive_radius 60px · 자동 회복 키 삭제")
+	main.units.clear()
+	main._spawn_unit(main.Job.OFFICER, 0.0)
+	main.units[0]["max_hp"] = 36.0
+	main.units[0]["hp"] = 20.0
+	main._ensure_officer_stats(main.units[0])
+	_assert(is_equal_approx(float(main.units[0]["max_hp"]), 8.0) and is_equal_approx(float(main.units[0]["hp"]), 8.0), "S28-1: 구 세이브(옛 최대 체력 36) 호환 — _ensure_officer_stats가 max_hp 8·hp 8로 이전")
+
+	# --- 28-2. 쓰러짐: 자동 회복·이동 없음, 도구 탈취 없음, 새벽에도 누워 있다 ---
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 120.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main._spawn_unit(main.Job.OFFICER, -400.0)
+	var off28a: Dictionary = main.units[0]
+	main._ensure_officer_stats(off28a)
+	off28a["officer_slot_side"] = -1
+	off28a["officer_slot_index"] = 0
+	var tl28: int = main.tools_stolen
+	var e28: Dictionary = {"damage_mult": 1.0, "x": -420.0, "dash_dir": 1.0}
+	main._dokkaebi_hit_unit(0, e28)
+	var hit1_ok28: bool = is_equal_approx(float(off28a["hp"]), 4.5) and not bool(off28a.get("downed", false))
+	main._dokkaebi_hit_unit(0, e28)
+	var hit2_ok28: bool = is_equal_approx(float(off28a["hp"]), 1.0) and not bool(off28a.get("downed", false))
+	main._dokkaebi_hit_unit(0, e28)
+	_assert(hit1_ok28 and hit2_ok28 and bool(off28a.get("downed", false)) and is_equal_approx(float(off28a["hp"]), 0.0) and int(off28a["job"]) == main.Job.OFFICER and main.tools_stolen == tl28, "S28-2: 3.5/타 — 1대 HP 4.5 · 2대 HP 1.0 버팀 · 3대째(누적 10.5) HP 0 쓰러짐. 도구 탈취·강등 없음(무관 유지)")
+	for _t28a in range(150):
+		main.step_simulation(0.1)
+	_assert(bool(off28a.get("downed", false)) and is_equal_approx(float(off28a["hp"]), 0.0) and str(off28a.get("officer_mode", "")) == "downed" and absf(float(off28a["x"]) - (-400.0)) < 0.01, "S28-2: 쓰러진 무관은 15초가 지나도 자동 회복·자동 재기 없이 그 자리(x=%.0f)에 누워 있다 (대기 위치 이동 없음)" % float(off28a["x"]))
+	main._officer_take_hit(0, e28)
+	var fly28: Dictionary = {"x": -410.0, "variant": "flyer", "attack_timer": 0.0, "hp": 10.0, "side": -1}
+	var fly_hit28: bool = main._step_flyer(fly28, 0.1, 190.0)
+	_assert(bool(off28a.get("downed", false)) and int(off28a["job"]) == main.Job.OFFICER and main.tools_stolen == tl28 and fly_hit28 == false and float(fly28["x"]) > -410.0, "S28-2: 쓰러진 무관은 추가 타격·날도깨비 표적에서 제외 — HP 0 유지, 도구 상실 없음, 날도깨비는 세자 쪽으로 이동")
+	main._spawn_unit(main.Job.OFFICER, 300.0)
+	var off28b_ui: int = main.units.size() - 1
+	main._ensure_officer_stats(main.units[off28b_ui])
+	main.units[off28b_ui]["hp"] = 2.0
+	main._enter_dawn_summary()
+	_assert(bool(off28a.get("downed", false)) and is_equal_approx(float(off28a["hp"]), 0.0) and absf(float(off28a["x"]) - (-400.0)) < 0.01 and not bool(main.units[off28b_ui].get("downed", false)) and is_equal_approx(float(main.units[off28b_ui]["hp"]), 8.0), "S28-2: 밤 종료(새벽 정산) — 쓰러진 무관은 자동 기상 없이 그 자리에 눕혀 동전 대기, 서 있는 무관(HP 2→8)만 회복")
+
+	# --- 28-2b. 동·서 슬롯 유지 (쓰러져도 담당 성벽 슬롯 보존·위치 고정) ---
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 120.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main._spawn_unit(main.Job.OFFICER, -872.0)
+	main._spawn_unit(main.Job.OFFICER, 872.0)
+	main._ensure_officer_stats(main.units[0])
+	main._ensure_officer_stats(main.units[1])
+	main.step_simulation(0.1)
+	main.units[0]["x"] = -972.0
+	for _h28s in range(3):
+		main._officer_take_hit(0, e28)
+	for _t28s in range(100):
+		main.step_simulation(0.1)
+	_assert(bool(main.units[0].get("downed", false)) and int(main.units[0].get("officer_slot_side", 0)) == -1 and int(main.units[0].get("officer_slot_index", -1)) == 0 and absf(float(main.units[0]["x"]) - (-972.0)) < 0.01 and int(main.units[1].get("officer_slot_side", 0)) == 1 and absf(float(main.units[1]["x"]) - 872.0) < 2.0, "S28-2b: 쓰러져도 동·서 슬롯 유지 — 서 무관은 담당 서벽 자리(x=-972)에 그대로 누워 있고(-1/0), 동 무관은 +872 대기 유지 (10초 경과)")
+
+	# --- 28-3. 세자 엽전 회복 ---
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 120.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main._spawn_unit(main.Job.OFFICER, -600.0)
+	var off28c: Dictionary = main.units[0]
+	main._ensure_officer_stats(off28c)
+	off28c["officer_slot_side"] = -1
+	off28c["officer_slot_index"] = 0
+	for _h28c in range(3):
+		main._officer_take_hit(0, e28)
+	main.king_x = -350.0
+	main.king_coins = 5
+	var ok28_far: bool = main.drop_coin()
+	_assert(ok28_far and bool(off28c.get("downed", false)) and int(off28c.get("revive_coins", 0)) == 0 and main.king_coins == 4 and main.dropped_coins.size() == 1 and not bool(main.dropped_coins[0].get("claimed", false)), "S28-3: 60px 밖(250px)에서 떨어뜨린 엽전은 회복에 쓰이지 않고 바닥에 남는다 (세자 엽전 5→4)")
+	main.dropped_coins.clear()
+	main.king_x = -640.0
+	main.king_coins = 5
+	var ok28_near: bool = main.drop_coin()
+	_assert(ok28_near and not bool(off28c.get("downed", false)) and is_equal_approx(float(off28c["hp"]), 8.0) and int(off28c.get("revive_coins", 0)) == 0 and main.king_coins == 4 and str(off28c.get("officer_mode", "")) != "downed", "S28-3: 쓰러진 무관 곁(40px ≤ 60px)에서 엽전 떨어뜨리기 → 엽전 1닢 소모, HP 8/8 전부 회복·기상 (세자 엽전 5→4)")
+	main.step_simulation(0.05)
+	var coin_consumed28: bool = main.dropped_coins.is_empty()
+	for _t28r in range(10):
+		main.step_simulation(0.1)
+	_assert(coin_consumed28 and not bool(off28c.get("downed", false)) and float(off28c["x"]) < -620.0, "S28-3: 회복한 무관은 엽전을 소비하고 바로 담당 성벽 대기 위치(-872)로 복귀를 시작한다 (x=%.0f)" % float(off28c["x"]))
+	# 비용 2닢 설정: 1닢째는 진행만 하고 누적, 2닢째에 기상 (balance.json 값으로 조정 가능)
+	main.balance.data["officer"]["revive_coin_cost"] = 2
+	for _h28p in range(3):
+		main._officer_take_hit(0, e28)
+	main.king_x = float(off28c["x"]) + 30.0
+	main.king_coins = 5
+	var ok28_p1: bool = main.drop_coin()
+	var prompt_p1: String = main.get_officer_revive_prompt_text(off28c)
+	var ok28_p2: bool = main.drop_coin()
+	_assert(ok28_p1 and ok28_p2 and prompt_p1 == "쓰러짐 · 엽전 1닢 주기" and not bool(off28c.get("downed", false)) and is_equal_approx(float(off28c["hp"]), 8.0) and main.king_coins == 3 and int(off28c.get("revive_coins", 0)) == 0, "S28-3: revive_coin_cost=2 조정 시 — 1닢째는 진행(1/2, 안내 '엽전 1닢 주기'), 2닢째에 기상·HP 8/8 (엽전 5→3)")
+	main.balance.data["officer"]["revive_coin_cost"] = 1
+	# 회복량 50% 설정
+	main.balance.data["officer"]["revive_hp_ratio"] = 0.5
+	for _h28r in range(3):
+		main._officer_take_hit(0, e28)
+	main.king_coins = 5
+	var ok28_half: bool = main.drop_coin()
+	_assert(ok28_half and not bool(off28c.get("downed", false)) and is_equal_approx(float(off28c["hp"]), 4.0), "S28-3: revive_hp_ratio=0.5 조정 시 — 엽전 1닢으로 HP 4/8(절반)만 회복해 기상 (설정 분리 확인)")
+	main.balance.data["officer"]["revive_hp_ratio"] = 1.0
+	# 성벽 결제 슬롯과 겹쳐도 쓰러진 무관 회복이 우선
+	main.restart_game()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.walls[0]["tier"] = 1
+	main.walls[0]["max_hp"] = 300.0
+	main.walls[0]["hp"] = 300.0
+	main.walls[0]["coins"] = 0
+	var wall_x28: float = float(main.walls[0]["x"])
+	main._spawn_unit(main.Job.OFFICER, wall_x28 + 40.0)
+	var off28d: Dictionary = main.units[0]
+	main._ensure_officer_stats(off28d)
+	for _h28w in range(3):
+		main._officer_take_hit(0, e28)
+	main.king_x = wall_x28 + 40.0
+	main.king_coins = 5
+	var ok28_w: bool = main.drop_coin()
+	_assert(ok28_w and not bool(off28d.get("downed", false)) and int(main.walls[0]["coins"]) == 0 and is_equal_approx(float(off28d["hp"]), 8.0), "S28-3: 쓰러진 무관이 성벽 결제 반경과 겹쳐도 회복이 우선 — 성벽 엽전 0 유지, 무관 회복")
+
+	# --- 28-4. 귀문 공략 중 쓰러짐 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 500.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.battle_fx.clear()
+	main.small_gates[0]["destroyed"] = false
+	main.small_gates[0]["hp"] = 300.0
+	main.small_gates[0]["max_hp"] = 300.0
+	var sgx28: float = float(main.small_gates[0]["x"])
+	main._spawn_unit(main.Job.ARCHER, -900.0)
+	main._spawn_unit(main.Job.ARCHER, 900.0)
+	main._spawn_unit(main.Job.ARCHER, sgx28 + 470.0)
+	main._spawn_unit(main.Job.ARCHER, sgx28 + 430.0)
+	main._spawn_unit(main.Job.OFFICER, sgx28 + 120.0)
+	main._spawn_unit(main.Job.OFFICER, sgx28 + 140.0)
+	var g28a_ui: int = main.units.size() - 2
+	var g28b_ui: int = main.units.size() - 1
+	main._ensure_officer_stats(main.units[g28a_ui])
+	main._ensure_officer_stats(main.units[g28b_ui])
+	main.step_simulation(0.1)
+	var cmd28g: bool = main.command_squad_attack_small_gate(-1)
+	for _t28g in range(10):
+		main.step_simulation(0.1)
+	var gate_attacking28: bool = str(main.units[g28a_ui].get("officer_mode", "")) == "gate"
+	for _h28g in range(3):
+		main._officer_take_hit(g28a_ui, {"damage_mult": 1.0, "x": sgx28, "dash_dir": 1.0})
+	var down_x28g: float = float(main.units[g28a_ui]["x"])
+	var gate_hp28a: float = float(main.small_gates[0]["hp"])
+	for _t28g2 in range(30):
+		main.step_simulation(0.1)
+	_assert(cmd28g and gate_attacking28 and bool(main.units[g28a_ui].get("downed", false)) and absf(float(main.units[g28a_ui]["x"]) - down_x28g) < 0.01 and str(main.units[g28b_ui].get("officer_mode", "")) == "gate" and float(main.small_gates[0]["hp"]) < gate_hp28a and main.squad_order_active, "S28-4: 귀문 공략 중 쓰러짐 — 그 자리(x=%.0f)에 쓰러져 대기, 다른 무관은 계속 공략(HP %.0f→%.0f), 공략 명령 유지" % [down_x28g, gate_hp28a, float(main.small_gates[0]["hp"])])
+	main.king_x = down_x28g + 20.0
+	main.king_coins = 5
+	var ok28_g: bool = main.drop_coin()
+	var gate_hp28b: float = float(main.small_gates[0]["hp"])
+	for _t28g3 in range(30):
+		main.step_simulation(0.1)
+	_assert(ok28_g and not bool(main.units[g28a_ui].get("downed", false)) and str(main.units[g28a_ui].get("officer_mode", "")) == "gate" and float(main.small_gates[0]["hp"]) < gate_hp28b and main.squad_order_active, "S28-4: 공략 중 현장에서 엽전을 주면 그 자리에서 회복해 곧바로 공략 재개(창 찌르기) — 귀문 HP %.0f→%.0f" % [gate_hp28b, float(main.small_gates[0]["hp"])])
+
+	# --- 28-5. 디버그 데모·개발자 오버레이·안내 문구 ---
+	main.debug_mode = true
+	main.restart_game()
+	var dm28: bool = main.apply_debug_action("officer_down_demo")
+	main.step_simulation(0.2)
+	var dbg28: String = main._get_debug_status_text()
+	var od28_ui := -1
+	for ui28d in range(main.units.size()):
+		if int(main.units[ui28d]["job"]) == main.Job.OFFICER and bool(main.units[ui28d].get("downed", false)):
+			od28_ui = ui28d
+	var prompt28: String = main.get_officer_revive_prompt_text(main.units[od28_ui]) if od28_ui != -1 else ""
+	var dm28_ok: bool = dm28 and main.count_units(main.Job.OFFICER) == 2 and od28_ui != -1 and dbg28.contains("↓엽전1") and prompt28 == "쓰러짐 · 엽전 1닢 주기" and is_equal_approx(main.king_x, -822.0)
+	var dm28_drop: bool = main.drop_coin()
+	main.step_simulation(0.1)
+	var dbg28b: String = main._get_debug_status_text()
+	_assert(dm28_ok and dm28_drop and not bool(main.units[od28_ui].get("downed", false)) and is_equal_approx(float(main.units[od28_ui]["hp"]), 8.0) and not dbg28b.contains("↓"), "S28-5: 디버그 F9 무관 쓰러짐 데모 — 서 무관 쓰러짐·세자 곁(-822)·오버레이 '↓엽전1'·안내 '쓰러짐 · 엽전 1닢 주기' → 엽전 떨어뜨리면 HP 8/8 기상(오버레이 ↓ 해제)")
+	main.debug_mode = false
+
+	# --- 28-6. 세이브/로드에 쓰러짐·회복 엽전 진행 보존 ---
+	main.restart_game()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.phase = main.Phase.DAY
+	main._spawn_unit(main.Job.OFFICER, -872.0)
+	main._ensure_officer_stats(main.units[0])
+	main.balance.data["officer"]["revive_coin_cost"] = 2
+	for _h28v in range(3):
+		main._officer_take_hit(0, e28)
+	main.king_x = -850.0
+	main.king_coins = 5
+	main.drop_coin()
+	main._autosave("s28_down_save")
+	var parsed28: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	var saved28_ok := false
+	if parsed28 is Dictionary:
+		for su28 in (parsed28 as Dictionary).get("units", []):
+			if int(su28.get("job", -1)) == int(main.Job.OFFICER):
+				saved28_ok = bool(su28.get("downed", false)) and int(su28.get("revive_coins", 0)) == 1 and is_equal_approx(float(su28.get("hp", -1.0)), 0.0)
+	main.balance.data["officer"]["revive_coin_cost"] = 1
+	main.restart_game()
+	var loaded28: bool = main.load_game()
+	var load28_ok := false
+	for lu28 in main.units:
+		if int(lu28.get("job", -1)) == int(main.Job.OFFICER):
+			main._ensure_officer_stats(lu28)
+			load28_ok = bool(lu28.get("downed", false)) and int(lu28.get("revive_coins", 0)) == 1 and is_equal_approx(float(lu28.get("hp", -1.0)), 0.0) and is_equal_approx(float(lu28.get("max_hp", 0.0)), 8.0)
+	_assert(saved28_ok and loaded28 and load28_ok, "S28-6: 세이브/로드 — 쓰러짐(downed)·회복 엽전 진행(revive_coins 1)·HP 0·max_hp 8 보존")
 
 	main.queue_free()
 
