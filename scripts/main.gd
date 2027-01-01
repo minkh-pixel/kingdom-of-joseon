@@ -14214,7 +14214,7 @@ func _intro_sprite_peddler(ix: float, gy: float) -> void:
 	draw_line(Vector2(ix + 16.0, gy - 46.0), Vector2(ix + 18.0, gy), Color(0.50, 0.36, 0.20), 3.0)
 
 
-func _intro_grad(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, c_top: Color, c_bot: Color, bands: int = 22) -> void:
+func _intro_grad(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, c_top: Color, c_bot: Color, bands: int = 30) -> void:
 	# Sprint 32 (40번): 월페이퍼식 정지 일러스트 공통 — 화면 전체(커버 범위)를 불투명 그라데이션으로 채운다
 	#  밴드 위치는 sky_h를 bands로 균등 분할하고 색만 0..1로 보간한다(이전: /(bands-1) 위치 + /bands 높이 → 밴드 사이 1~3px 틈으로 게임 배경이 비침)
 	var sky_h := maxf(1.0, gy - view_top)
@@ -14381,7 +14381,7 @@ func _intro_pines(view_l: float, view_w: float, base_y: float, col: Color, step:
 
 func _intro_scene_peaceful_palace(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, _prog: float) -> void:
 	# 장면 1: 어린 세자와 아버지 왕, 평화로운 궁궐
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.34, 0.42, 0.50), Color(0.86, 0.79, 0.64), 22)
+	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.34, 0.42, 0.50), Color(0.86, 0.79, 0.64), 30)
 	var sun_p := 0.9 + 0.1 * sin(t * 0.9)
 	draw_circle(Vector2(cam_x + 250.0, 124.0), 92.0, Color(1.0, 0.86, 0.50, 0.10 * sun_p))
 	draw_circle(Vector2(cam_x + 250.0, 124.0), 46.0, Color(1.0, 0.92, 0.66, 0.92))
@@ -14432,7 +14432,7 @@ func _intro_scene_peaceful_palace(view_l: float, view_top: float, view_w: float,
 
 func _intro_scene_rebellion_exile(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, prog: float) -> void:
 	# 장면 2: 반란 — 아버지가 권좌에서 밀려나고, 어린 세자는 유배 섬으로
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.16, 0.11, 0.18), Color(0.62, 0.30, 0.22), 22)
+	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.16, 0.11, 0.18), Color(0.62, 0.30, 0.22), 30)
 	# 연기 구름
 	for i in range(5):
 		var smx := cam_x - 760.0 + fmod(float(i) * 340.0 + t * 8.0, 1500.0)
@@ -14502,7 +14502,7 @@ func _intro_scene_rebellion_exile(view_l: float, view_top: float, view_w: float,
 
 func _intro_scene_hanyang_ruins(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, prog: float) -> void:
 	# 장면 3: 찬탈자가 귀신에 씌어 도깨비를 불러들이고, 폐허가 된 본토에 보랏빛 귀문이 열린다
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.10, 0.07, 0.12), Color(0.56, 0.22, 0.16), 22)
+	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.10, 0.07, 0.12), Color(0.56, 0.22, 0.16), 30)
 	# 피어오르는 연기 기둥
 	for si in range(4):
 		var smoke_t := fmod(t * 0.15 + float(si) * 0.25, 1.0)
@@ -14577,7 +14577,7 @@ func _intro_scene_hanyang_ruins(view_l: float, view_top: float, view_w: float, v
 
 func _intro_scene_general_seal(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, _prog: float) -> void:
 	# 장면 4: 장군이 활잡이에게 어보를 맡긴다 — "이 어보를 세자에게 전해라..."
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.20, 0.17, 0.30), Color(0.84, 0.50, 0.30), 22)
+	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.20, 0.17, 0.30), Color(0.84, 0.50, 0.30), 30)
 	# 해질녘 해
 	draw_circle(Vector2(cam_x + 270.0, 176.0), 96.0, Color(1.0, 0.66, 0.34, 0.16))
 	draw_circle(Vector2(cam_x + 270.0, 176.0), 48.0, Color(1.0, 0.76, 0.44, 0.78))
@@ -14655,12 +14655,12 @@ func _intro_scene_general_seal(view_l: float, view_top: float, view_w: float, vi
 
 func _intro_scene_exile_shore(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, prog: float) -> void:
 	# 장면 5: 장군은 목숨 걸고 나서고, 활잡이가 겨우 유배 섬의 세자에게 닿는다
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.07, 0.10, 0.18), Color(0.62, 0.52, 0.54).lerp(Color(0.56, 0.64, 0.70), clampf(prog * 1.2, 0.0, 1.0)), 22)
+	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.07, 0.10, 0.18), Color(0.62, 0.52, 0.54).lerp(Color(0.56, 0.64, 0.70), clampf(prog * 1.2, 0.0, 1.0)), 30)
 	# 달
 	draw_circle(Vector2(cam_x + 250.0, 122.0 + prog * 24.0), 40.0, Color(0.96, 0.94, 0.80, 0.22))
 	draw_circle(Vector2(cam_x + 250.0, 122.0 + prog * 24.0), 24.0, Color(0.96, 0.94, 0.80, 0.88))
 	# 먼 본토(왼쪽 수평선) — 장군이 홀로 맞서는 불빛과 깃발
-	var land_x := view_l + 10.0
+	var land_x := view_l + 130.0
 	draw_colored_polygon(PackedVector2Array([Vector2(land_x, gy - 88.0), Vector2(land_x + 90.0, gy - 112.0), Vector2(land_x + 200.0, gy - 100.0), Vector2(land_x + 290.0, gy - 88.0)]), Color(0.16, 0.14, 0.22, 0.92))
 	draw_circle(Vector2(land_x + 140.0, gy - 102.0), 46.0, Color(0.96, 0.40, 0.22, 0.22))
 	draw_circle(Vector2(land_x + 176.0, gy - 100.0), 34.0, Color(0.56, 0.26, 0.80, 0.26))
@@ -14670,7 +14670,7 @@ func _intro_scene_exile_shore(view_l: float, view_top: float, view_w: float, vie
 	draw_rect(Rect2(gsx - 3.0, gy - 126.0, 6.0, 6.0), Color(0.14, 0.24, 0.30))
 	draw_rect(Rect2(gsx + 5.0, gy - 138.0, 2.0, 30.0), Color(0.80, 0.72, 0.52))
 	draw_colored_polygon(PackedVector2Array([Vector2(gsx + 7.0, gy - 138.0), Vector2(gsx + 24.0 + sin(t * 5.0) * 3.0, gy - 133.0), Vector2(gsx + 7.0, gy - 126.0)]), Color(0.16, 0.62, 0.66, 0.96))
-	draw_string(KOREAN_FONT, Vector2(land_x + 96.0, gy - 142.0), "먼 본토의 장군", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.60, 0.96, 1.0, 0.9))
+	draw_string(KOREAN_FONT, Vector2(land_x + 70.0, gy - 142.0), "먼 본토의 장군", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.60, 0.96, 1.0, 0.9))
 	# 수평선과 바다
 	draw_rect(Rect2(view_l, gy - 90.0, view_w, 3.0), Color(0.86, 0.90, 0.92, 0.26))
 	draw_rect(Rect2(view_l, gy - 90.0, view_w, 90.0), Color(0.24, 0.36, 0.44, 0.94))
@@ -14709,7 +14709,7 @@ func _intro_scene_exile_shore(view_l: float, view_top: float, view_w: float, vie
 
 func _intro_scene_base_enter(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, _prog: float) -> void:
 	# 장면 6: 픽셀아트 인게임 화면으로 전환 — 세자·활잡이·목수, 모닥불 점화, 보부상이 남긴 엽전 2닢
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.07, 0.09, 0.18), Color(0.80, 0.60, 0.42), 16)
+	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.07, 0.09, 0.18), Color(0.80, 0.60, 0.42), 24)
 	# 해
 	draw_circle(Vector2(cam_x + 260.0, 150.0), 78.0, Color(1.0, 0.78, 0.46, 0.20))
 	draw_circle(Vector2(cam_x + 260.0, 150.0), 40.0, Color(1.0, 0.88, 0.62, 0.85))
