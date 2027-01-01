@@ -49,10 +49,17 @@
 - 도깨비 변형: `after-dokkaebi-variants-night.png` · `after-dokkaebi-variants-day.png`(거대·어보도둑·약한·일반·잡귀·날도깨비) · `zoom-dokkaebi-variants-{day,night}.png`
 - 활잡이 21px 대열(6명, 서3·동3): `after-archers-21px-day.png` · `after-archers-21px-night.png` · `after-archers-21px-east-day.png` · `zoom-archers-21px-{day,night}.png`
 - 모바일 640×360: `mobile-640-lineup-day.png` · `mobile-640-lineup-night.png` · `mobile-640-lineup-strip.png`
-- `tests-pass.txt` · `perf-*` · `capture_after.log` · `capture_mobile.log` · `island-hidden-gap.md`
+- `tests-pass.txt` · `perf-*` · `capture_after.log` · `capture_mobile.log` · `island-hidden-gap.md` · `deploy.log` · `pck-probe.txt` · `live-01-title.png`(라이브 원격 브라우저 타이틀)
 - 재현 스크립트: `/workspace/s34dwork/capture34d.gd`(Xvfb+llvmpipe GL 렌더, 원격 브라우저 미사용) · `patch_main.py`/`patch_test.py`
 
-## 7. 솔직한 한계
+## 7. 배포 / 해시 (2027-01-02)
+- 라이브: https://minkh-pixel.github.io/kingdom-of-joseon/ — 원격 브라우저로 타이틀 화면 로드 확인(`sprint34d/live-01-title.png`), **HTTP 200 · `mainPack 'index.pck?v=1882496&h=15f1ab37'`**
+- **main `eea602b`** (코드·테스트·문서 `34740bd` → 웹 빌드 `d5bb493` → 핀 `eea602b`) / **gh-pages `5165ce6`** (빌드 `030cb58` → 핀)
+- **index.pck 1,882,496B `h=15f1ab37`** — 직전 1,876,976B(`c67ef709`) 대비 **+5,520B(+0.29%)**. Pages / raw@030cb58 / jsDelivr@030cb58 / fastly@030cb58 / raw·jsDelivr@5165ce6 모두 `15f1ab37` 일치
+- `export_presets.cfg` exclude(`docs/*, assets/chars/*, data/chars_v2.json`) 그대로 — pck 검색: `chars_v2` 0 · `assets/chars/` 0 · `test_core_loop` 0 · `design-references`/`docs/`/`.webp` 각 1건은 `data/chars_sheet_v1.json`의 source 표기뿐. `scripts/main.gdc`에 신규 상수·메서드(`PRINCE_RIDER_BASE_OFFSET=28.0`, `get_dokkaebi_weapon_kind` 등) 포함 확인(`sprint34d/pck-probe.txt`)
+- 배포 로그: `sprint34d/deploy.log`
+
+## 8. 솔직한 한계
 - 세자는 여전히 **선 자세 스프라이트 합성**(발밑을 안장에 올림). 전용 승마 포즈는 아님 — "안장 위에 서 있는" 인상은 남는다.
 - 도깨비 몽둥이는 폴리곤 대신 사각형 2개(머리·손잡이) 조합, 쌍단도는 선 2줄 — 드로우 비용을 줄인 픽셀 실루엣이라 곡선·장식은 단순하다. swift의 붉은 두건 자락은 미복원(무기 아님).
 - 성능 델타 +10~16%(헤드리스 드로우 기록 기준). 실제 GL 렌더/실기기 미검증(모바일은 1280×720 렌더를 640×360으로 축소 저장).
