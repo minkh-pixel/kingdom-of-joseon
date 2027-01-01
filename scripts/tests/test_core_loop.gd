@@ -8871,6 +8871,160 @@ func _init() -> void:
 	main.phase = main.Phase.DAY
 	_assert(flash_brighter and flash_off and dh_order_ok, "S34C-5: 피격 화이트 플래시 — hit_flash_until %.2f>anim_time, 플래시 modulate r %.2f→%.2f(밝아짐) · 0.12초 뒤 원복 %s · 변형 크기 기준 도깨비 %.0f < 백성 %.0f < 장군 %.0f px" % [flash_until_c5, base_mod_c5.r, flash_mod_c5.r, str(flash_off), dh_norm_c5, dh_peas_c5, dh_gen_c5])
 
+	# =========================================================
+	# [Sprint 34D] 소수정 3종 — 세자 기마 접촉선 · 도깨비 무기 실루엣/보라 눈 발광 · 활잡이 21px 이름표 겹침 0 (S34D)
+	# =========================================================
+	# --- S34D-1. 세자 기마 조정 — 발밑 기준선 상향(기존 gy-9 → gy-28) · 안장 윗선 접촉 · HUD 세로 겹침 없음 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	var lay_d1: Dictionary = main.get_prince_mount_layout(main.ground_y, 0.0)
+	var old_base_d1: float = float(main.ground_y) - 9.0
+	var new_base_d1 := float(lay_d1["rider_gy"])
+	var lift_d1: float = old_base_d1 - new_base_d1
+	var seat_gap_d1: float = float(lay_d1["seat_gap"])
+	var horse_body_top_d1: float = float(main.ground_y) - 26.0
+	var horse_clear_d1: float = horse_body_top_d1 - new_base_d1
+	var hud_ok_d1: bool = float(lay_d1["bar_y"]) + 5.0 <= float(lay_d1["name_box_top"]) + 0.001 and float(lay_d1["pip_y"]) + 3.6 <= float(lay_d1["bar_y"]) + 0.001 and float(lay_d1["pant_y"]) + 3.0 <= float(lay_d1["pip_y"]) - 3.6 + 0.001 and float(lay_d1["seal_y"]) < float(lay_d1["rider_mid_y"])
+	main.debug_mode = true
+	main.game_started = true
+	main.intro_active = false
+	main.is_game_over = false
+	main.apply_debug_action("lineup_demo")
+	main.phase = main.Phase.DAY
+	if main.cam != null:
+		main.cam.position.x = main.king_x
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var rs_d1: Dictionary = main.read_frame_stats
+	var prince_drawn_d1: bool = int(rs_d1.get("sheet_prince", 0)) >= 1 and int(rs_d1.get("prince_seat_line", 0)) >= 1
+	main.debug_lineup_freeze = false
+	main.debug_mode = false
+	_assert(lift_d1 >= 10.0 and seat_gap_d1 >= 0.0 and seat_gap_d1 <= 3.0 and horse_clear_d1 >= 0.5 and hud_ok_d1 and prince_drawn_d1, "S34D-1: 세자 기마 — 발밑 기준선 %.0fpx 상향(기존 gy-9 → gy-%.0f) · 안장 윗선 접촉 %.1fpx(0~3, 떠 있지 않음) · 말 몸통 윗선 여유 %.1fpx(다리·안장 드러남) · HUD 세로 겹침 없음(%s) · 실제 프레임 prince %d · 접촉선 %d" % [lift_d1, float(main.PRINCE_RIDER_BASE_OFFSET), seat_gap_d1, horse_clear_d1, str(hud_ok_d1), int(rs_d1.get("sheet_prince", 0)), int(rs_d1.get("prince_seat_line", 0))])
+
+	# --- S34D-2. 도깨비 무기 실루엣(몽둥이·쌍단도) + 약한 보라 눈 발광 복원 ---
+	var wk_d2: Dictionary = {}
+	for vn_d2 in ["normal", "weak", "brute", "swift", "thief", "flyer"]:
+		wk_d2[vn_d2] = main.get_dokkaebi_weapon_kind(vn_d2)
+	# _draw_dokkaebi_code 분기 그대로: normal/weak/brute(·꽝)=몽둥이 · swift=쌍단도 · thief/flyer=무기 없음
+	var wk_ok_d2: bool = wk_d2["normal"] == "club" and wk_d2["weak"] == "club" and wk_d2["brute"] == "club" and wk_d2["swift"] == "daggers" and wk_d2["thief"] == "" and wk_d2["flyer"] == ""
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.dusk_homing_today = false
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.night_dokkaebi_spawned = 40
+	main.king_x = 0.0
+	main.king_facing = 1.0
+	main.dokkaebis.clear()
+	var spec_d2 := [["brute", -300.0], ["thief", -190.0], ["weak", -100.0], ["normal", -10.0], ["swift", 70.0], ["flyer", 150.0]]
+	for sp_d2 in spec_d2:
+		main._spawn_dokkaebi(1, str(sp_d2[0]))
+		var de_d2: Dictionary = main.dokkaebis[main.dokkaebis.size() - 1]
+		de_d2["x"] = float(sp_d2[1])
+		de_d2["hp"] = 999.0
+		de_d2["max_hp"] = 999.0
+		de_d2["speed_mult"] = 0.0
+		de_d2["stagger_timer"] = 0.0
+		de_d2["dash_cd_timer"] = 999.0
+		de_d2["rock_timer"] = 99.0
+		de_d2["bribed"] = false
+	main.anim_time = 3.3
+	if main.cam != null:
+		main.cam.position.x = 0.0
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var rs_d2: Dictionary = main.read_frame_stats
+	var club_d2 := int(rs_d2.get("dokkaebi_club", 0))
+	var dag_d2 := int(rs_d2.get("dokkaebi_daggers", 0))
+	var eye_d2 := int(rs_d2.get("dokkaebi_eye_glow", 0))
+	var sheet_dok_d2 := int(rs_d2.get("sheet_dokkaebi", 0))
+	main.dokkaebis.clear()
+	main.phase = main.Phase.DAY
+	_assert(wk_ok_d2 and club_d2 == 3 and dag_d2 == 1 and eye_d2 == 6 and sheet_dok_d2 >= 6, "S34D-2: 도깨비 무기·보라 눈 — 변형 매핑 normal=%s weak=%s brute=%s swift=%s thief=%s flyer=%s · 실제 프레임 몽둥이 %d(3) · 쌍단도 %d(1) · 눈 발광 %d(6) · 스프라이트 %d" % [str(wk_d2["normal"]), str(wk_d2["weak"]), str(wk_d2["brute"]), str(wk_d2["swift"]), str(wk_d2["thief"]), str(wk_d2["flyer"]), club_d2, dag_d2, eye_d2, sheet_dok_d2])
+
+	# --- S34D-3. 활잡이 21px 대열 이름표 겹침 0 (4~6명) — 근접 간격 중복 숨김(대표 1개만) ---
+	var spacing_d3: float = float(main.balance.get_value("squad", "archer_defense_slot_spacing", 0.0))
+	var np_w_d3: float = float(main.KOREAN_FONT.get_string_size("활잡이", HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x) + 12.0
+	var overlap_pairs_d3 := 0
+	var archer_np_ok_d3 := true
+	var skip_total_d3 := 0
+	var detail_d3: Array = []
+	for n_d3 in [4, 5, 6]:
+		main.restart_game()
+		main.phase = main.Phase.DAY
+		main.units.clear()
+		for _k_d3 in range(int(n_d3)):
+			main._spawn_unit(main.Job.ARCHER, 0.0)
+		main.rebalance_archer_slots()
+		for uw_d3 in main.units:
+			if int(uw_d3["job"]) == main.Job.ARCHER:
+				uw_d3["x"] = float(uw_d3.get("archer_slot_x", 0.0))
+		main.wave_spawn_queue = 0
+		main.tonight_wave_plan.clear()
+		main.dokkaebis.clear()
+		main.debug_mode = true
+		main.anim_time = 2.0
+		for side_d3 in [-1, 1]:
+			main.king_x = float(side_d3) * 900.0
+			main.queue_redraw()
+			await process_frame
+			main.queue_redraw()
+			await process_frame
+			var rects_d3: Array = []
+			for np_d3 in main.read_frame_nameplates:
+				if str(np_d3.get("label", "")) == "활잡이":
+					rects_d3.append(np_d3["rect"] as Rect2)
+			for a_d3 in range(rects_d3.size()):
+				for b_d3 in range(a_d3 + 1, rects_d3.size()):
+					if (rects_d3[a_d3] as Rect2).intersects(rects_d3[b_d3] as Rect2):
+						overlap_pairs_d3 += 1
+						archer_np_ok_d3 = false
+			var side_cnt_d3 := 0
+			for us_d3 in main.units:
+				if int(us_d3["job"]) == main.Job.ARCHER and int(us_d3.get("archer_slot_side", 0)) == int(side_d3):
+					side_cnt_d3 += 1
+			if side_cnt_d3 >= 1 and rects_d3.size() != 1:
+				archer_np_ok_d3 = false
+			skip_total_d3 += int(main.read_frame_stats.get("nameplate_overlap_skip", 0))
+			detail_d3.append("n%d%s %d표/%d명" % [int(n_d3), ("서" if side_d3 < 0 else "동"), rects_d3.size(), side_cnt_d3])
+		main.debug_mode = false
+	# 플레이 모드(디버그 아님)에서도: 6명 · 왕이 서벽 근처(반경 480 안) → 표시 허용된 이름표도 겹침 0
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.units.clear()
+	for _k_d3p in range(6):
+		main._spawn_unit(main.Job.ARCHER, 0.0)
+	main.rebalance_archer_slots()
+	for uw_d3p in main.units:
+		if int(uw_d3p["job"]) == main.Job.ARCHER:
+			uw_d3p["x"] = float(uw_d3p.get("archer_slot_x", 0.0))
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.debug_mode = false
+	main.king_x = -900.0
+	main.king_facing = 1.0
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var play_rects_d3: Array = []
+	for np_d3p in main.read_frame_nameplates:
+		if str(np_d3p.get("label", "")) == "활잡이":
+			play_rects_d3.append(np_d3p["rect"] as Rect2)
+	var play_overlap_d3 := 0
+	for a_d3p in range(play_rects_d3.size()):
+		for b_d3p in range(a_d3p + 1, play_rects_d3.size()):
+			if (play_rects_d3[a_d3p] as Rect2).intersects(play_rects_d3[b_d3p] as Rect2):
+				play_overlap_d3 += 1
+	var play_ok_d3: bool = play_overlap_d3 == 0 and play_rects_d3.size() <= 1
+	_assert(is_equal_approx(spacing_d3, 21.0) and np_w_d3 > 21.0 and overlap_pairs_d3 == 0 and archer_np_ok_d3 and skip_total_d3 > 0 and play_ok_d3, "S34D-3: 활잡이 이름표 겹침 0 — 간격 %.0fpx < 이름표 폭 %.0fpx · 4~6명 대열 [%s] 겹침 쌍 %d · 중복 숨김 %d회 · 플레이 모드(왕 서벽) 활잡이 이름표 %d개·겹침 %d" % [spacing_d3, np_w_d3, ", ".join(PackedStringArray(detail_d3)), overlap_pairs_d3, skip_total_d3, play_rects_d3.size(), play_overlap_d3])
+
 	main.restart_game()
 
 	main.queue_free()
