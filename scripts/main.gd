@@ -6087,7 +6087,7 @@ func get_nearby_guide_text() -> String:
 # ---------------- Sprint 13: 디버그 단축 (F9) ----------------
 func toggle_debug_mode() -> bool:
 	debug_mode = not debug_mode
-	add_banner(("개발자 모드 ON — 좌표·웨이브·디버그 키 표시 (N 밤/낮 · R 비 · C 엽전 · W 엽전 드롭 · E 성벽 · B 전투 · F2 탈것 · F3 보장옥 · F4 섬이벤트 · F5 성벽티어 · F6 인트로 · F7 주머니 · F8 활 상점 · F9 목수 분산 · F10 목수 협동)" if debug_mode else "유저 모드로 전환했습니다"), 2.5)
+	add_banner(("개발자 모드 ON — 좌표·웨이브·디버그 키 표시 (N 밤/낮 · R 비 · C 엽전 · W 엽전 드롭 · E 성벽 · B 전투 · F2 탈것 · F3 보장옥 · F4 섬이벤트 · F5 성벽티어 · F6 인트로 · F7 주머니 · F8 활 상점 · [ 목수 분산 · ] 목수 협동)" if debug_mode else "유저 모드로 전환했습니다"), 2.5)
 	if btn_dev != null:
 		btn_dev.text = "개발자 모드: 켬 (F1)" if debug_mode else "개발자 모드: 끔 (F1)"
 	if debug_label != null:
@@ -6137,8 +6137,8 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_F6: action = "replay_intro"
 		KEY_F7: action = "pouch_demo"
 		KEY_F8: action = "shop_bow"
-		KEY_F9: action = "builder_spread_demo"
-		KEY_F10: action = "builder_coop_demo"
+		KEY_BRACKETLEFT: action = "builder_spread_demo"
+		KEY_BRACKETRIGHT: action = "builder_coop_demo"
 	if action == "":
 		return false
 	return apply_debug_action(action)
