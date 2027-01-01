@@ -13711,20 +13711,20 @@ func _draw_unit(u: Dictionary, ui: int) -> void:
 				draw_line(Vector2(ux - 34.0, gy - 4.0), Vector2(ux + 34.0, gy - 7.0), Color(0.60, 0.46, 0.28), 2.5)
 				draw_line(Vector2(ux - 34.0, gy - 4.0), Vector2(ux + 34.0, gy - 7.0), Color(0.76, 0.62, 0.40), 1.0)
 				draw_colored_polygon(PackedVector2Array([Vector2(ux + 34.0, gy - 10.5), Vector2(ux + 44.0, gy - 7.5), Vector2(ux + 34.0, gy - 4.5)]), Color(0.92, 0.94, 0.98))
-				# 동전(엽전)을 줘야 한다는 표시: 엽전 아이콘 + 비용 문구 패널
+				# 동전(엽전)을 줘야 한다는 표시: 엽전 아이콘 + 비용 문구 패널 (세자 머리 위로 겹치지 않게 높게)
 				var dlabel := get_officer_revive_prompt_text(u)
 				var dtw := KOREAN_FONT.get_string_size(dlabel, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 				var dpw := dtw + 34.0
 				var dcol := Color(1.0, 0.88, 0.40) if (dneed > 0 and king_coins >= dneed) else Color(1.0, 0.92, 0.86)
-				draw_rect(Rect2(ux - dpw * 0.5, gy - 60.0, dpw, 21.0), Color(0.08, 0.06, 0.05, 0.86))
-				draw_rect(Rect2(ux - dpw * 0.5, gy - 60.0, dpw, 1.5), Color(0.90, 0.72, 0.28, 0.9))
-				_draw_yeopjeon(Vector2(ux - dpw * 0.5 + 13.0, gy - 49.5), 6.5)
-				draw_string(KOREAN_FONT, Vector2(ux - dpw * 0.5 + 24.0, gy - 45.0), dlabel, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, dcol)
+				draw_rect(Rect2(ux - dpw * 0.5, gy - 88.0, dpw, 21.0), Color(0.08, 0.06, 0.05, 0.86))
+				draw_rect(Rect2(ux - dpw * 0.5, gy - 88.0, dpw, 1.5), Color(0.90, 0.72, 0.28, 0.9))
+				_draw_yeopjeon(Vector2(ux - dpw * 0.5 + 13.0, gy - 77.5), 6.5)
+				draw_string(KOREAN_FONT, Vector2(ux - dpw * 0.5 + 24.0, gy - 73.0), dlabel, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, dcol)
 				# 까닥거리는 아래 화살표
-				var darrow_y := gy - 67.0 - dpulse * 4.0
+				var darrow_y := gy - 65.0 - dpulse * 4.0
 				draw_colored_polygon(PackedVector2Array([Vector2(ux - 7.0, darrow_y), Vector2(ux + 7.0, darrow_y), Vector2(ux, darrow_y + 8.0)]), Color(1.0, 0.86, 0.36, 0.6 + 0.4 * dpulse))
 				if dcost > 1:
-					_draw_cost_pips(ux, gy - 80.0, dpaid, dcost)
+					_draw_cost_pips(ux, gy - 108.0, dpaid, dcost)
 				return
 			# Sprint 26 (21번): 창 근접 공격 — 진홍 군복·전립, 양손으로 수평으로 든 긴 창, 찌르기(lunge) 동작
 			var face := 1.0 if float(u.get("facing", 1.0)) >= 0.0 else -1.0
