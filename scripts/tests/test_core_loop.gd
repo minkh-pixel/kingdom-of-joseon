@@ -9025,6 +9025,285 @@ func _init() -> void:
 	var play_ok_d3: bool = play_overlap_d3 == 0 and play_rects_d3.size() <= 1
 	_assert(is_equal_approx(spacing_d3, 21.0) and np_w_d3 > 21.0 and overlap_pairs_d3 == 0 and archer_np_ok_d3 and skip_total_d3 > 0 and play_ok_d3, "S34D-3: 활잡이 이름표 겹침 0 — 간격 %.0fpx < 이름표 폭 %.0fpx · 4~6명 대열 [%s] 겹침 쌍 %d · 중복 숨김 %d회 · 플레이 모드(왕 서벽) 활잡이 이름표 %d개·겹침 %d" % [spacing_d3, np_w_d3, ", ".join(PackedStringArray(detail_d3)), overlap_pairs_d3, skip_total_d3, play_rects_d3.size(), play_overlap_d3])
 
+	# ======================================================================
+	# Sprint 35: ① 섬별 배경 v2 색감 그레이딩 · ② 이야기 조각 도감 · ③ island_desc/unlock_features 노출
+	# ======================================================================
+	# --- S35-1. 4섬 × 낮/밤 _bg_v2_grade 상이성 + 밤 가독성 하한 + 새 draw call 0 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.day = 1
+	var s35_day_tints: Array = []
+	var s35_night_tints: Array = []
+	var s35_night_ok := true
+	var s35_sky_ok := true
+	var s35_detail: Array = []
+	for ri35 in range(4):
+		var igd: Dictionary = main.get_bg_v2_island_grade(ri35, "day")
+		var ign: Dictionary = main.get_bg_v2_island_grade(ri35, "night")
+		var dt35: Color = igd["day_tint"]
+		var nt35: Color = ign["night_tint"]
+		s35_day_tints.append(dt35)
+		s35_night_tints.append(nt35)
+		var nsky: Color = ign["night_sky_tint"]
+		var nsky_l: float = 0.299 * nsky.r + 0.587 * nsky.g + 0.114 * nsky.b
+		var nt_l: float = 0.299 * nt35.r + 0.587 * nt35.g + 0.114 * nt35.b
+		if not (nsky.b >= nsky.r and nsky_l <= 1.0 and nt_l >= main.READ_NIGHT_MIN_LUMA and nt_l <= 1.15):
+			s35_night_ok = false
+		if absf(dt35.r - nt35.r) + absf(dt35.g - nt35.g) + absf(dt35.b - nt35.b) <= 0.005:
+			s35_night_ok = false
+		main.region_idx = ri35
+		main.phase = main.Phase.DAY
+		var gd_g: Dictionary = main._bg_v2_grade("ground")
+		main.phase = main.Phase.NIGHT
+		var gn_g: Dictionary = main._bg_v2_grade("ground")
+		var gn_f: Dictionary = main._bg_v2_grade("far")
+		var gn_s: Dictionary = main._bg_v2_grade("sky")
+		var gmod: Color = gn_g["mod"]
+		var gl: float = 0.299 * gmod.r + 0.587 * gmod.g + 0.114 * gmod.b
+		var cchar: Color = main._read_char_col(Color(0.08, 0.16, 0.44))
+		var cl: float = 0.299 * cchar.r + 0.587 * cchar.g + 0.114 * cchar.b
+		var bmod: Color = gn_s["mod"]
+		if not (gl >= 0.30 and gl <= 0.55 and cl >= main.READ_NIGHT_MIN_LUMA - 0.003 and main.READ_NIGHT_MIN_LUMA >= 0.34 and bmod.b >= bmod.r):
+			s35_night_ok = false
+		s35_detail.append("R%d day(%0.2f,%0.2f,%0.2f) night(%0.2f,%0.2f,%0.2f) 밤지면루마%.2f" % [ri35, dt35.r, dt35.g, dt35.b, nt35.r, nt35.g, nt35.b, gl])
+		if gd_g.is_empty():
+			s35_night_ok = false
+	var s35_day_min := 9.0
+	var s35_night_min := 9.0
+	for i35 in range(4):
+		for j35 in range(i35 + 1, 4):
+			var da: Color = s35_day_tints[i35]
+			var db: Color = s35_day_tints[j35]
+			s35_day_min = minf(s35_day_min, maxf(absf(da.r - db.r), maxf(absf(da.g - db.g), absf(da.b - db.b))))
+			var na: Color = s35_night_tints[i35]
+			var nb: Color = s35_night_tints[j35]
+			s35_night_min = minf(s35_night_min, maxf(absf(na.r - nb.r), maxf(absf(na.g - nb.g), absf(na.b - nb.b))))
+	# 실제 _bg_v2_grade 결과도 4섬이 서로 다름(밤 지면) + 렌더 드로우 수 동일(새 draw call 0)
+	var s35_grade_set: Array = []
+	for ri35b in range(4):
+		main.region_idx = ri35b
+		main.phase = main.Phase.NIGHT
+		var gg: Color = (main._bg_v2_grade("ground") as Dictionary)["mod"]
+		s35_grade_set.append(gg)
+	var s35_grade_min := 9.0
+	for i35b in range(4):
+		for j35b in range(i35b + 1, 4):
+			var ga: Color = s35_grade_set[i35b]
+			var gb: Color = s35_grade_set[j35b]
+			s35_grade_min = minf(s35_grade_min, maxf(absf(ga.r - gb.r), maxf(absf(ga.g - gb.g), absf(ga.b - gb.b))))
+	main.region_idx = 0
+	main.phase = main.Phase.NIGHT
+	main.game_started = true
+	main.intro_active = false
+	main.is_game_over = false
+	main.king_x = 0.0
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var s35_draws_r0: int = main.bg_v2_frame_draws
+	main.region_idx = 2
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var s35_draws_r2: int = main.bg_v2_frame_draws
+	main.region_idx = 0
+	main.phase = main.Phase.DAY
+	_assert(s35_day_min >= 0.02 and s35_night_min >= 0.02 and s35_grade_min >= 0.01 and s35_sky_ok, "S35-1: 섬 배경 v2 색감 — 4섬 낮 틴트 최소 차 %.3f · 밤 틴트 최소 차 %.3f · 밤 지면 grade 최소 차 %.3f · 밤하늘 남색(B≥R) 유지 %s [%s]" % [s35_day_min, s35_night_min, s35_grade_min, str(s35_sky_ok), " / ".join(PackedStringArray(s35_detail))])
+	_assert(s35_night_ok, "S35-1: 밤 가독성 하한 — 밤 틴트 루마 ≥ 캐릭터 하한 %.2f(밤 지면 루마 0.30~0.55 · 캐릭터 색 밤 보정 후 루마 ≥ %.2f 유지) · 낮↔밤 틴트 상이" % [main.READ_NIGHT_MIN_LUMA, main.READ_NIGHT_MIN_LUMA])
+	_assert(s35_draws_r0 > 0 and s35_draws_r0 <= 36 and s35_draws_r0 == s35_draws_r2, "S35-1: 새 draw call 0 — 밤 프레임 v2 텍스처 사각형 %d개(유배도) == %d개(강화도) ≤ 36(기존 상한 그대로, modulate만 변경)" % [s35_draws_r0, s35_draws_r2])
+
+	# --- S35-2. 이야기 조각 6종 도감 — 데이터 그대로·미수집 힌트·진행률·K/Esc·닫힘 비용 0 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	if main.story_codex_overlay == null:
+		var cl35 := CanvasLayer.new()
+		main.add_child(cl35)
+		main.hud_layer = cl35
+		main._setup_story_codex_ui()
+		main._setup_island_entry_ui()
+	var cdx_entries: Array = main.get_story_codex_entries()
+	var cdx_expected := ["한양이 불타던 밤", "표범 사냥꾼의 노래", "한강 뱃길의 지도", "어보의 기록", "떠도는 나그네의 노래", "보부상의 마지막 편지"]
+	var cdx_stories: Array = []
+	for ce in cdx_entries:
+		cdx_stories.append(str(ce["story"]))
+	var cdx_set_ok: bool = cdx_entries.size() == 6
+	for es35 in cdx_expected:
+		if not cdx_stories.has(es35):
+			cdx_set_ok = false
+	var cdx_sources_ok := true
+	for ce2 in cdx_entries:
+		if str(ce2["source"]) == "island":
+			if int(ce2["region_idx"]) < 0 or int(ce2["region_idx"]) > 3 or not str(ce2["hint"]).contains("섬 이벤트"):
+				cdx_sources_ok = false
+		elif str(ce2["source"]) == "explore":
+			if not str(ce2["hint"]).contains("탐험 이벤트"):
+				cdx_sources_ok = false
+		else:
+			cdx_sources_ok = false
+	# 제목·본문이 모두 balance.json 기존 텍스트인지(새 스토리 문구 0)
+	var cdx_data_texts: Array = []
+	for r35 in main.balance.data["regions"]:
+		for ev35 in r35.get("island_events", []):
+			if str(ev35.get("story", "")) != "":
+				cdx_data_texts.append(str(ev35["story"]))
+				cdx_data_texts.append(str(ev35.get("label", "")))
+	for ev35b in main.balance.data["exploration_events"]["events"]:
+		if str(ev35b.get("story", "")) != "":
+			cdx_data_texts.append(str(ev35b["story"]))
+			cdx_data_texts.append(str(ev35b.get("label", "")))
+	var cdx_verbatim_ok: bool = cdx_data_texts.size() == 12
+	for ce3 in cdx_entries:
+		if not cdx_data_texts.has(str(ce3["story"])) or not cdx_data_texts.has(str(ce3["label"])):
+			cdx_verbatim_ok = false
+	_assert(cdx_set_ok and cdx_sources_ok and cdx_verbatim_ok, "S35-2: 이야기 조각 6종 데이터 — 섬 이벤트 4 + 탐험 이벤트 2 · 제목/본문 12줄 전부 balance.json 기존 문구 그대로(새 스토리 문구 0) [%s]" % ", ".join(PackedStringArray(cdx_stories)))
+	# 2개 수집 후 K로 열기
+	main.grant_story_fragment("한양이 불타던 밤")
+	main.grant_story_fragment("보부상의 마지막 편지")
+	var evk35 := InputEventKey.new()
+	evk35.keycode = KEY_K
+	evk35.pressed = true
+	main._unhandled_input(evk35)
+	var cdx_progress_ok: bool = main.story_codex_open and main.story_codex_overlay != null and main.story_codex_overlay.visible and main.story_codex_progress_label != null and main.story_codex_progress_label.text == "수집 2/6" and main.story_codex_list.get_child_count() == 6
+	var cdx_collected_seen := 0
+	var cdx_uncollected_seen := 0
+	var cdx_spoiler_safe := true
+	var cdx_cards_shown := 0
+	for tex35 in main.story_codex_entry_texts:
+		cdx_cards_shown += 1
+		var lines35: Array = tex35["lines"]
+		if bool(tex35["collected"]):
+			cdx_collected_seen += 1
+			var has_title := false
+			var has_body := false
+			for ln35 in lines35:
+				if cdx_data_texts.has(str(ln35)):
+					if str(ln35) == str(tex35["story"]):
+						has_title = true
+					else:
+						has_body = true
+			if not (has_title and has_body):
+				cdx_spoiler_safe = false
+		else:
+			cdx_uncollected_seen += 1
+			var has_miss := false
+			for ln35b in lines35:
+				if str(ln35b) == "미수집":
+					has_miss = true
+				if str(ln35b).contains(str(tex35["story"])):
+					cdx_spoiler_safe = false
+				for bad35 in cdx_expected:
+					if bad35 != str(tex35["story"]) and str(ln35b).contains(bad35):
+						cdx_spoiler_safe = false
+			if not has_miss:
+				cdx_spoiler_safe = false
+	_assert(cdx_progress_ok and cdx_collected_seen == 2 and cdx_uncollected_seen == 4 and cdx_cards_shown == 6 and cdx_spoiler_safe, "S35-2: 도감 열림(K) — 수집 2/6 · 카드 6장(수집 %d·미수집 %d) · 수집 카드는 기존 제목+본문 그대로 · 미수집은 '미수집'+힌트만(제목·본문 스포일러 0)" % [cdx_collected_seen, cdx_uncollected_seen])
+	# Esc로 닫기 + 닫힘 상태 비용 0
+	var evesc35 := InputEventKey.new()
+	evesc35.keycode = KEY_ESCAPE
+	evesc35.pressed = true
+	main._unhandled_input(evesc35)
+	var cdx_closed_ok: bool = not main.story_codex_open and not main.story_codex_overlay.visible
+	var cdx_ref_before: int = main.story_codex_refresh_count
+	for _i35 in range(30):
+		main.step_simulation(0.1)
+	main.queue_redraw()
+	await process_frame
+	var cdx_ref_after: int = main.story_codex_refresh_count
+	_assert(cdx_closed_ok and cdx_ref_after == cdx_ref_before, "S35-2: 도감 닫힘(Esc) — 평상시 플레이에서 도감 갱신 %d회 그대로(비용 0) · 오버레이 숨김" % (cdx_ref_after - cdx_ref_before))
+
+	# --- S35-3. world_map.island_desc · unlock_features — 월드맵 카드 4장 · 섬 진입 안내 · 누락 0 ---
+	var cvs35 = main.WorldMapCanvas.new()
+	cvs35.size = Vector2(1120, 520)
+	cvs35.font = main.KOREAN_FONT
+	main.add_child(cvs35)
+	main.world_map_canvas = cvs35
+	main.open_world_map()
+	var descs35: Array = main.balance.data["world_map"]["island_desc"]
+	var wm_missing35 := 0
+	var wm_fields_ok := true
+	for ri35d in range(4):
+		var info35: Dictionary = main.get_world_map_island_info(ri35d)
+		if str(info35.get("desc", "")) == "":
+			wm_missing35 += 1
+		elif str(info35["desc"]) != str(descs35[ri35d]):
+			wm_fields_ok = false
+		var rf35: Array = main.balance.data["regions"][ri35d].get("unlock_features", [])
+		var gotf35: Array = info35.get("unlock_features", [])
+		if rf35.is_empty() or gotf35.size() != rf35.size():
+			wm_missing35 += 1
+		for fi35 in range(rf35.size()):
+			if str(gotf35[fi35]) != str(rf35[fi35]) or str(gotf35[fi35]).strip_edges() == "":
+				wm_fields_ok = false
+	var cards35: Array = cvs35.get_info_cards_layout()
+	var cards_ok35: bool = cards35.size() == 4
+	var card_overlap35 := 0
+	var card_fit_ok := true
+	var card_text_ok := true
+	var isl_bottom_max := 0.0
+	for ii35 in range(cvs35.islands.size()):
+		var ip35: Vector2 = cvs35.get_island_display_pos(cvs35.islands[ii35])
+		isl_bottom_max = maxf(isl_bottom_max, ip35.y + 106.0)
+	for ci35 in range(cards35.size()):
+		var card35: Dictionary = cards35[ci35]
+		var rect35: Rect2 = card35["rect"]
+		if rect35.position.y < isl_bottom_max - 0.01 or rect35.position.x < 0.0 or rect35.end.x > 1120.01 or rect35.end.y > 520.01:
+			cards_ok35 = false
+		if not bool(card35.get("fits", false)) or (card35["desc_lines"] as Array).is_empty() or (card35["feat_lines"] as Array).is_empty():
+			card_fit_ok = false
+		var joined_d := ""
+		for dl35 in (card35["desc_lines"] as Array):
+			joined_d += str(dl35)
+		if not joined_d.replace(" ", "").contains(str(card35["desc"]).replace(" ", "")):
+			card_text_ok = false
+		var joined_f := ""
+		for fl35 in (card35["feat_lines"] as Array):
+			joined_f += str(fl35)
+		for fv35 in (card35["features"] as Array):
+			if not joined_f.replace(" ", "").contains(str(fv35).replace(" ", "")):
+				card_text_ok = false
+		for cj35 in range(ci35 + 1, cards35.size()):
+			if rect35.intersects((cards35[cj35] as Dictionary)["rect"] as Rect2):
+				card_overlap35 += 1
+	await process_frame
+	await process_frame
+	var cards_drawn35: int = cvs35.info_cards_drawn
+	main.close_world_map()
+	_assert(wm_missing35 == 0 and wm_fields_ok, "S35-3: 월드맵 섬 정보 데이터 — 4섬 island_desc 4/4 · unlock_features 4/4섬(총 %d줄) 누락 %d · 원문 그대로" % [int(main.balance.data["regions"][0]["unlock_features"].size() + main.balance.data["regions"][1]["unlock_features"].size() + main.balance.data["regions"][2]["unlock_features"].size() + main.balance.data["regions"][3]["unlock_features"].size()), wm_missing35])
+	_assert(cards_ok35 and card_overlap35 == 0 and card_fit_ok and card_text_ok and cards_drawn35 == 4, "S35-3: 월드맵 정보 카드 — 카드 %d장 · 지도 라벨 최저 %.1fpx < 카드 상단 342px · 카드 겹침 %d · 텍스트 높이 맞음 %s · desc/해금 전문 노출 %s · 실제 프레임 카드 %d장" % [cards35.size(), isl_bottom_max, card_overlap35, str(card_fit_ok), str(card_text_ok), cards_drawn35])
+	# 섬 진입 안내: 4섬 모두 desc + 모든 unlock_features 포함 · 상륙 시 표시 · 겹침 없음 · 8초 뒤 자동 해제
+	main.restart_game()
+	main.has_quarry_tech = true
+	var ent_ok := true
+	for ri35e in range(4):
+		var ntc: Dictionary = main.get_island_entry_notice(ri35e)
+		var ntxt: String = str(ntc.get("text", ""))
+		if ntxt == "" or not ntxt.contains(str(descs35[ri35e])):
+			ent_ok = false
+		for fe35 in main.balance.data["regions"][ri35e].get("unlock_features", []):
+			if not ntxt.contains(str(fe35)):
+				ent_ok = false
+	main.cleared_regions = [0]
+	main.shipyard["stage"] = (main.shipyard.get("stages", []) as Array).size()
+	main.shipyard["coins"] = 0
+	main.game_started = true
+	var sailed35: bool = main.sail_to_region(1)
+	var ent_landing_ok: bool = sailed35 and main.region_idx == 1 and main.island_entry_notice_region == 1 and main.island_entry_timer > 0.0 and main.island_entry_panel != null and main.island_entry_panel.visible and main.island_entry_title_label.text.contains("더 큰 섬") and main.island_entry_detail_label.text.contains(str(descs35[1]))
+	for fe35b in main.balance.data["regions"][1].get("unlock_features", []):
+		if not main.island_entry_detail_label.text.contains(str(fe35b)):
+			ent_landing_ok = false
+	var panel_geom_ok: bool = main.island_entry_panel.offset_top >= 120.0 and main.island_entry_panel.offset_bottom <= 228.0 and main.island_entry_panel.offset_right - main.island_entry_panel.offset_left <= 900.0
+	var t35 := 0.0
+	while main.island_entry_timer > 0.0 and t35 < 12.0:
+		main.step_simulation(0.5)
+		t35 += 0.5
+	var ent_autohide_ok: bool = main.island_entry_timer <= 0.0 and not main.island_entry_panel.visible
+	main.region_idx = 2
+	main._announce_stage_start()
+	var ent_start_ok: bool = main.island_entry_notice_region == 2 and main.island_entry_timer > 0.0 and main.island_entry_detail_label.text.contains(str(descs35[2]))
+	_assert(ent_ok and ent_landing_ok and panel_geom_ok and ent_autohide_ok and ent_start_ok, "S35-3: 섬 진입 안내 — 4섬 desc+해금 전부 누락 0 · 상륙 시 패널 표시(제목·desc·해금) · 상단 120~226px(배너·알림 228px 미침범) · %.1f초 뒤 자동 해제 %s · 시작 안내(강화도) %s" % [t35, str(ent_autohide_ok), str(ent_start_ok)])
+
 	main.restart_game()
 
 	main.queue_free()

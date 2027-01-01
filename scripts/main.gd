@@ -27,6 +27,17 @@ class WorldMapCanvas extends Control:
 	var anim_t: float = 0.0
 	var font: Font
 	var roadmap_text: String = ""
+	# Sprint 35: 하단 섬별 정보 카드(world_map.island_desc + regions[i].unlock_features) — 지도 영역은 상단으로 압축
+	var info_cards_drawn := 0
+	const INFO_TOP := 342.0
+	const INFO_MARGIN := 10.0
+	const INFO_GAP := 8.0
+	const MAP_RECT_X := 90.0
+	const MAP_RECT_Y := 60.0
+	const MAP_RECT_W := 940.0
+	const MAP_RECT_H := 230.0
+	# 섬 표시 좌표(상단 지도 영역) — 섬끼리·이름표·하단 정보 카드(342px~)와 겹치지 않는 고정 배치
+	const MAP_DISPLAY_POS := [Vector2(240.0, 164.0), Vector2(592.0, 126.0), Vector2(412.0, 230.0), Vector2(856.0, 196.0)]
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -46,10 +57,111 @@ class WorldMapCanvas extends Control:
 		if pos.x >= 0.0:
 			for i in range(islands.size()):
 				var isl: Dictionary = islands[i]
-				if pos.distance_to(Vector2(float(isl["x"]), float(isl["y"]))) <= 68.0:
+				if pos.distance_to(get_island_display_pos(isl)) <= 68.0:
 					island_pressed.emit(i)
 					accept_event()
 					return
+
+	func get_map_display_rect() -> Rect2:
+		return Rect2(MAP_RECT_X, MAP_RECT_Y, MAP_RECT_W, MAP_RECT_H)
+
+	func get_island_display_pos(isl: Dictionary) -> Vector2:
+		# 상단 지도 영역 표시 좌표 — 섬·이름표·정보 카드가 서로 겹치지 않는 고정 배치(4섬)
+		var idx := int(isl.get("index", -1))
+		if idx >= 0 and idx < MAP_DISPLAY_POS.size():
+			return MAP_DISPLAY_POS[idx]
+		var mr := get_map_display_rect()
+		var fx := clampf(float(isl.get("x", 0.0)) / 1120.0, 0.0, 1.0)
+		var fy := clampf(float(isl.get("y", 0.0)) / 520.0, 0.0, 1.0)
+		return Vector2(mr.position.x + fx * mr.size.x, mr.position.y + fy * mr.size.y)
+
+	func wrap_text_lines(text: String, max_width: float, font_size: int) -> Array:
+		var out: Array = []
+		if text == "":
+			return out
+		for para in text.split("\n"):
+			if font == null:
+				out.append(para)
+				continue
+			var cur := ""
+			for ch in para:
+				var trial := cur + ch
+				if cur != "" and font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > max_width:
+					var cut := cur.rfind(" ")
+					if cut > 0 and cut >= int(cur.length() * 0.55):
+						out.append(cur.substr(0, cut))
+						cur = cur.substr(cut + 1) + ch
+					else:
+						out.append(cur)
+						cur = ch
+				else:
+					cur = trial
+			if cur != "":
+				out.append(cur)
+		return out
+
+	func get_info_cards_layout() -> Array:
+		# Sprint 35: 섬별 정보 카드(하단 4열) — world_map.island_desc + regions[i].unlock_features. 겹침 0·텍스트 높이 검증용 순수 레이아웃
+		var w := size.x if size.x > 0.0 else 1120.0
+		var h := size.y if size.y > 0.0 else 520.0
+		var n := islands.size()
+		var out: Array = []
+		if n <= 0:
+			return out
+		var cw := (w - INFO_MARGIN * 2.0 - INFO_GAP * float(n - 1)) / float(n)
+		var ch := h - INFO_TOP - 8.0
+		var text_w := cw - 16.0
+		for i in range(n):
+			var isl: Dictionary = islands[i]
+			var rect := Rect2(INFO_MARGIN + float(i) * (cw + INFO_GAP), INFO_TOP, cw, ch)
+			var header := ("%s %s" % [str(isl.get("stage_label", "")), str(isl.get("name", ""))]).strip_edges()
+			var desc_lines: Array = wrap_text_lines(str(isl.get("desc", "")), text_w, 13)
+			var feats: Array = []
+			for f in (isl.get("unlock_features", []) as Array):
+				feats.append(str(f))
+			var feat_text := ""
+			if not feats.is_empty():
+				feat_text = "해금: " + " · ".join(PackedStringArray(feats))
+			var feat_lines: Array = wrap_text_lines(feat_text, text_w, 11)
+			var total_h := 8.0 + 18.0 + float(desc_lines.size()) * 15.0 + (3.0 if not desc_lines.is_empty() else 0.0) + float(feat_lines.size()) * 13.0 + 4.0
+			out.append({
+				"index": i, "rect": rect, "header": header, "desc": str(isl.get("desc", "")),
+				"desc_lines": desc_lines, "features": feats, "feat_text": feat_text, "feat_lines": feat_lines,
+				"text_height": total_h, "fits": total_h <= ch,
+			})
+		return out
+
+	func _draw_info_cards() -> void:
+		info_cards_drawn = 0
+		if font == null:
+			return
+		for c in get_info_cards_layout():
+			var rect: Rect2 = c["rect"]
+			var isl: Dictionary = islands[int(c["index"])]
+			var st := str(isl.get("status", "locked"))
+			var border := Color(0.50, 0.54, 0.60, 0.80)
+			var header_col := Color(0.78, 0.82, 0.88)
+			if st == "current":
+				border = Color(1.0, 0.86, 0.42, 0.95)
+				header_col = Color(1.0, 0.92, 0.66)
+			elif st == "available":
+				border = Color(0.62, 0.96, 0.66, 0.90)
+				header_col = Color(0.84, 0.98, 0.84)
+			draw_rect(rect, Color(0.04, 0.07, 0.10, 0.88))
+			draw_rect(rect, border, false, 2.0)
+			var tx := rect.position.x + 8.0
+			var ty := rect.position.y + 19.0
+			draw_string(font, Vector2(tx, ty), str(c["header"]), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 16.0, 13, header_col)
+			ty += 15.0
+			for dl in (c["desc_lines"] as Array):
+				draw_string(font, Vector2(tx, ty), str(dl), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 16.0, 13, Color(0.92, 0.93, 0.90, 0.95))
+				ty += 15.0
+			if not (c["feat_lines"] as Array).is_empty():
+				ty += 2.0
+				for fl in (c["feat_lines"] as Array):
+					draw_string(font, Vector2(tx, ty), str(fl), HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 16.0, 11, Color(0.80, 0.90, 0.78, 0.95))
+					ty += 13.0
+			info_cards_drawn += 1
 
 	func _draw() -> void:
 		var w := size.x
@@ -78,12 +190,12 @@ class WorldMapCanvas extends Control:
 
 		if current_idx >= 0 and current_idx < islands.size():
 			var cur: Dictionary = islands[current_idx]
-			var cpos := Vector2(float(cur["x"]), float(cur["y"]))
+			var cpos := get_island_display_pos(cur)
 			for i in range(islands.size()):
 				if i == current_idx:
 					continue
 				var isl2: Dictionary = islands[i]
-				var ipos := Vector2(float(isl2["x"]), float(isl2["y"]))
+				var ipos := get_island_display_pos(isl2)
 				var st := str(isl2.get("status", "locked"))
 				var rcol := Color(0.90, 0.78, 0.44, 0.70) if st == "available" else Color(0.62, 0.68, 0.74, 0.35)
 				_draw_dashed_route(cpos, ipos, rcol, i)
@@ -92,14 +204,16 @@ class WorldMapCanvas extends Control:
 
 		for i in range(islands.size()):
 			var isl3: Dictionary = islands[i]
-			var p := Vector2(float(isl3["x"]), float(isl3["y"]))
+			var p := get_island_display_pos(isl3)
 			_draw_island(p, i, isl3, str(isl3.get("status", "locked")))
+
+		_draw_info_cards()
 
 		if font != null:
 			draw_string(font, Vector2(22.0, 32.0), "조선 팔도 뱃길 — 섬 월드맵", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1.0, 0.92, 0.70))
 			if roadmap_text != "":
 				draw_string(font, Vector2(22.0, 54.0), roadmap_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.98, 0.84, 0.52, 0.95))
-			draw_string(font, Vector2(w - 190.0, h - 14.0), "섬을 눌러 출항 · M 닫기", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.80, 0.86, 0.90, 0.85))
+			draw_string(font, Vector2(w - 292.0, 32.0), "섬을 눌러 출항 · M 닫기", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.80, 0.86, 0.90, 0.85))
 
 	func _draw_dashed_route(a: Vector2, b: Vector2, col: Color, seed_i: int) -> void:
 		var dist := a.distance_to(b)
@@ -670,6 +784,21 @@ var gallop_mult := 1.28
 var world_map_overlay: Control
 var world_map_canvas: WorldMapCanvas
 var world_map_summary_label: Label
+# Sprint 35: 이야기 조각 도감 + 섬 진입 안내
+var btn_codex: Button
+var story_codex_open := false
+var story_codex_overlay: Control
+var story_codex_list: GridContainer
+var story_codex_progress_label: Label
+var story_codex_close_btn: Button
+var story_codex_entry_texts: Array = []
+var story_codex_refresh_count := 0
+var island_entry_panel: Panel
+var island_entry_title_label: Label
+var island_entry_detail_label: Label
+var island_entry_timer := 0.0
+var island_entry_notice_region := -1
+var island_entry_notice_text := ""
 var nearby_panel: Panel
 var nearby_label: Label
 var explore_label: Label
@@ -983,6 +1112,11 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	king_jades = 0
 	post_victory_explore = false
 	world_map_open = false
+	# Sprint 35: 도감·섬 진입 안내 상태 초기화
+	story_codex_open = false
+	if story_codex_overlay != null:
+		story_codex_overlay.visible = false
+	hide_island_entry_notice()
 	# Sprint 24: 인트로·이야기 조각·임시 버프·주머니 UI 상태 초기화
 	intro_active = false
 	intro_step_index = 0
@@ -2174,6 +2308,157 @@ func get_story_fragments_text() -> String:
 	return "이야기 조각 %d개: %s" % [story_fragments.size(), ", ".join(PackedStringArray(story_fragments))]
 
 
+# =========================================================
+# Sprint 35: 이야기 조각 6종 도감 (기존 데이터 제목·본문만 표시 · 새 스토리 문구 0)
+# =========================================================
+func _codex_has_story(entries: Array, story: String) -> bool:
+	for e in entries:
+		if str(e.get("story", "")) == story:
+			return true
+	return false
+
+
+func get_story_codex_entries() -> Array:
+	# 데이터에서 6개 이야기 조각을 순서대로 추출: 섬 이벤트 4 (유배도·더 큰 섬·강화도·한양 본토) + 탐험 이벤트 2
+	var out: Array = []
+	var regs: Array = balance.data.get("regions", []) if balance != null else []
+	for i in range(regs.size()):
+		if not (regs[i] is Dictionary):
+			continue
+		var reg: Dictionary = regs[i]
+		var isl_name := str(reg.get("island_name", reg.get("name", "제%d섬" % (i + 1))))
+		for ev in (reg.get("island_events", []) as Array):
+			if not (ev is Dictionary):
+				continue
+			var story := str((ev as Dictionary).get("story", ""))
+			if story == "" or _codex_has_story(out, story):
+				continue
+			out.append({
+				"id": str((ev as Dictionary).get("id", "")), "story": story,
+				"label": str((ev as Dictionary).get("label", "")),
+				"source": "island", "region_idx": i, "island_name": isl_name,
+				"hint": "%s · 섬 이벤트" % isl_name,
+			})
+	var ex_v: Variant = balance.data.get("exploration_events", {}) if balance != null else {}
+	var ex_cfg: Dictionary = ex_v if ex_v is Dictionary else {}
+	for ev in (ex_cfg.get("events", []) as Array):
+		if not (ev is Dictionary):
+			continue
+		var story2 := str((ev as Dictionary).get("story", ""))
+		if story2 == "" or _codex_has_story(out, story2):
+			continue
+		var lbl := str((ev as Dictionary).get("label", ""))
+		var hint := "탐험 이벤트"
+		var lp := lbl.find("(")
+		if lp != -1:
+			var inner := lbl.substr(lp + 1).replace(")", "").strip_edges()
+			if inner != "":
+				hint = "탐험 이벤트 · " + inner
+		out.append({
+			"id": str((ev as Dictionary).get("id", "")), "story": story2, "label": lbl,
+			"source": "explore", "region_idx": -1, "island_name": "", "hint": hint,
+		})
+	return out
+
+
+func is_story_fragment_collected(story: String) -> bool:
+	return story_fragments.has(story)
+
+
+func get_story_codex_progress_text() -> String:
+	var entries := get_story_codex_entries()
+	var got := 0
+	for e in entries:
+		if story_fragments.has(str(e.get("story", ""))):
+			got += 1
+	return "수집 %d/%d" % [got, entries.size()]
+
+
+func open_story_codex() -> void:
+	story_codex_open = true
+	_refresh_story_codex()
+	if story_codex_overlay != null:
+		story_codex_overlay.visible = true
+
+
+func close_story_codex() -> void:
+	story_codex_open = false
+	if story_codex_overlay != null:
+		story_codex_overlay.visible = false
+
+
+func toggle_story_codex() -> void:
+	if story_codex_open:
+		close_story_codex()
+	else:
+		open_story_codex()
+
+
+func _refresh_story_codex() -> void:
+	# 오버레이를 열 때만 호출 — 닫힘 상태(평상시 플레이)에서는 draw/sim 비용 0
+	story_codex_refresh_count += 1
+	story_codex_entry_texts = []
+	if story_codex_list == null:
+		return
+	for ch in story_codex_list.get_children():
+		story_codex_list.remove_child(ch)
+		ch.queue_free()
+	var entries := get_story_codex_entries()
+	var got_n := 0
+	for e in entries:
+		var got := story_fragments.has(str(e["story"]))
+		if got:
+			got_n += 1
+		var card := PanelContainer.new()
+		card.custom_minimum_size = Vector2(446, 144)
+		var sb := StyleBoxFlat.new()
+		sb.corner_radius_top_left = 10
+		sb.corner_radius_top_right = 10
+		sb.corner_radius_bottom_left = 10
+		sb.corner_radius_bottom_right = 10
+		sb.border_width_left = 2
+		sb.border_width_right = 2
+		sb.border_width_top = 2
+		sb.border_width_bottom = 2
+		if got:
+			sb.bg_color = Color(0.12, 0.10, 0.07, 0.95)
+			sb.border_color = Color(0.92, 0.76, 0.40, 0.90)
+		else:
+			sb.bg_color = Color(0.07, 0.08, 0.10, 0.90)
+			sb.border_color = Color(0.34, 0.36, 0.42, 0.80)
+		card.add_theme_stylebox_override("panel", sb)
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 5)
+		card.add_child(vb)
+		var lines: Array = []
+		if got:
+			var t := _make_label(str(e["story"]), 19, Color(1.0, 0.90, 0.58))
+			t.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			vb.add_child(t)
+			var b := _make_label(str(e["label"]), 15, Color(0.92, 0.94, 0.90))
+			b.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			vb.add_child(b)
+			var s := _make_label("출처 · " + str(e["hint"]), 13, Color(0.80, 0.72, 0.50))
+			s.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			vb.add_child(s)
+			lines = [str(e["story"]), str(e["label"]), "출처 · " + str(e["hint"])]
+		else:
+			var t2 := _make_label("미수집", 19, Color(0.62, 0.64, 0.70))
+			t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			vb.add_child(t2)
+			var h := _make_label("힌트 · " + str(e["hint"]), 15, Color(0.78, 0.82, 0.90))
+			h.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			vb.add_child(h)
+			lines = ["미수집", "힌트 · " + str(e["hint"])]
+		story_codex_list.add_child(card)
+		story_codex_entry_texts.append({"story": str(e["story"]), "collected": got, "lines": lines})
+	if story_codex_progress_label != null:
+		story_codex_progress_label.text = "수집 %d/%d" % [got_n, entries.size()]
+
+
 func _complete_island_event(ev: Dictionary) -> void:
 	if bool(ev.get("completed", false)):
 		return
@@ -3246,6 +3531,23 @@ func _setup_camera_and_hud() -> void:
 	)
 	hud_layer.add_child(btn_worldmap)
 
+	# --- Sprint 35: 이야기 조각 도감 버튼 (월드맵 옆 · 단축키 K) ---
+	btn_codex = Button.new()
+	btn_codex.anchor_left = 1.0
+	btn_codex.anchor_right = 1.0
+	btn_codex.offset_left = -420.0
+	btn_codex.offset_right = -216.0
+	btn_codex.offset_top = 294.0
+	btn_codex.offset_bottom = 330.0
+	btn_codex.text = "이야기 도감"
+	_style_hud_small_button(btn_codex)
+	btn_codex.add_theme_color_override("font_color", Color(0.96, 0.88, 0.66))
+	btn_codex.pressed.connect(func() -> void:
+		unlock_audio()
+		toggle_story_codex()
+	)
+	hud_layer.add_child(btn_codex)
+
 	# --- Sprint 15: 개발자/유저 모드 전환 버튼 (F1 · ` · ?dev=1) ---
 	btn_dev = Button.new()
 	btn_dev.anchor_left = 1.0
@@ -3638,7 +3940,7 @@ func _process(delta: float) -> void:
 func _is_point_on_drop_button(screen_pos: Vector2) -> bool:
 	if btn_drop != null and btn_drop.visible and btn_drop.get_global_rect().has_point(screen_pos):
 		return true
-	for b in [btn_mute, btn_volume, btn_action, btn_promote, btn_squad, btn_special, btn_worldmap, btn_dev]:
+	for b in [btn_mute, btn_volume, btn_action, btn_promote, btn_squad, btn_special, btn_worldmap, btn_dev, btn_codex]:
 		if b != null and b.visible and b.get_global_rect().has_point(screen_pos):
 			return true
 	return false
@@ -3736,6 +4038,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if game_started and debug_mode and _handle_debug_key(event.keycode):
 			return
+		if game_started and event.keycode == KEY_K:
+			toggle_story_codex()
+			return
+		if event.keycode == KEY_ESCAPE and story_codex_open:
+			close_story_codex()
+			return
+		if story_codex_open:
+			return
 		if game_started and event.keycode == KEY_M:
 			toggle_world_map()
 			return
@@ -3768,6 +4078,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _get_move_axis() -> float:
 	if drop_gesture_active:
+		return 0.0
+	if story_codex_open:
 		return 0.0
 	if absf(move_input_override) > 0.01:
 		return clampf(move_input_override, -1.0, 1.0)
@@ -3849,6 +4161,10 @@ func step_simulation(delta: float) -> void:
 		banner_override_timer = maxf(0.0, banner_override_timer - delta)
 		if banner_override_timer <= 0.0:
 			banner_override_text = ""
+	if island_entry_timer > 0.0:
+		island_entry_timer = maxf(0.0, island_entry_timer - delta)
+		if island_entry_timer <= 0.0:
+			hide_island_entry_notice()
 	if general_encounter_fx > 0.0:
 		general_encounter_fx = maxf(0.0, general_encounter_fx - delta)
 		if general_encounter_fx <= 0.0:
@@ -5323,6 +5639,8 @@ func _announce_stage_start() -> void:
 		if region_idx < arr.size() and str(arr[region_idx]) != "":
 			txt = str(arr[region_idx])
 	add_banner(txt, 5.0)
+	# Sprint 35: 섬 시작 안내에 island_desc · unlock_features 연결
+	show_island_entry_notice(region_idx)
 
 
 func get_boarding_cfg() -> Dictionary:
@@ -5472,11 +5790,100 @@ func toggle_world_map() -> void:
 		open_world_map()
 
 
+func get_world_map_island_info(idx: int) -> Dictionary:
+	# Sprint 35: world_map.island_desc + regions[idx].unlock_features (기존 데이터 그대로 노출)
+	var regs: Array = balance.data.get("regions", []) if balance != null else []
+	if idx < 0 or idx >= regs.size() or not (regs[idx] is Dictionary):
+		return {}
+	var reg: Dictionary = regs[idx]
+	var wm_v: Variant = balance.data.get("world_map", {}) if balance != null else {}
+	var wm: Dictionary = wm_v if wm_v is Dictionary else {}
+	var descs: Array = wm.get("island_desc", []) if wm.get("island_desc", []) is Array else []
+	var desc := str(descs[idx]) if idx < descs.size() else ""
+	var feats: Array = []
+	for f in (reg.get("unlock_features", []) as Array):
+		var fs := str(f).strip_edges()
+		if fs != "":
+			feats.append(fs)
+	var bp_v: Variant = reg.get("bg_profile", {})
+	var bp: Dictionary = bp_v if bp_v is Dictionary else {}
+	return {
+		"index": idx,
+		"name": str(reg.get("name", "제%d섬" % (idx + 1))),
+		"island_name": str(reg.get("island_name", reg.get("name", ""))),
+		"stage_label": str(reg.get("subtitle", "")),
+		"desc": desc,
+		"unlock_features": feats,
+		"event_note": str(bp.get("event_note", "")),
+	}
+
+
+func get_island_entry_notice(idx: int) -> Dictionary:
+	# Sprint 35: 섬 시작/상륙 안내 문구 — 기존 campaign.stage_banners + world_map.island_desc + unlock_features
+	var info := get_world_map_island_info(idx)
+	if info.is_empty():
+		return {}
+	var cc := get_campaign_cfg()
+	var title := ""
+	if idx == 0:
+		title = str(cc.get("stage0_banner", ""))
+	else:
+		var arr: Array = cc.get("stage_banners", []) if cc.get("stage_banners", []) is Array else []
+		if idx < arr.size():
+			title = str(arr[idx])
+	var desc := str(info.get("desc", ""))
+	var feats: Array = info.get("unlock_features", [])
+	var detail_lines: Array = []
+	if desc != "":
+		detail_lines.append(desc)
+	if not feats.is_empty():
+		detail_lines.append("해금: " + " · ".join(PackedStringArray(feats)))
+	var all_lines: Array = []
+	if title != "":
+		all_lines.append(title)
+	for dl in detail_lines:
+		all_lines.append(str(dl))
+	return {"index": idx, "title": title, "desc": desc, "unlock_features": feats, "detail_text": "\n".join(PackedStringArray(detail_lines)), "text": "\n".join(PackedStringArray(all_lines))}
+
+
+func show_island_entry_notice(idx: int) -> void:
+	# 섬 진입 안내 배너(상단 중앙) — 기존 배너·힌트와 겹치지 않게 둘을 잠시 숨기고 8초 후 자동 해제
+	var notice := get_island_entry_notice(idx)
+	if notice.is_empty():
+		return
+	island_entry_notice_region = idx
+	island_entry_notice_text = str(notice["text"])
+	island_entry_timer = float(balance.get_value("play_notify", "island_entry_sec", 8.0))
+	if island_entry_title_label != null:
+		island_entry_title_label.text = str(notice["title"])
+	if island_entry_detail_label != null:
+		island_entry_detail_label.text = str(notice["detail_text"])
+	if island_entry_panel != null:
+		island_entry_panel.visible = true
+	if guide_label != null:
+		guide_label.visible = false
+	if banner_label != null:
+		banner_label.visible = false
+	if notify_label != null:
+		notify_label.visible = false
+
+
+func hide_island_entry_notice() -> void:
+	island_entry_timer = 0.0
+	if island_entry_panel != null:
+		island_entry_panel.visible = false
+	if guide_label != null:
+		guide_label.visible = true
+	if banner_label != null:
+		banner_label.visible = true
+
+
 func _refresh_world_map() -> void:
 	var regs: Array = balance.data.get("regions", [])
 	var islands: Array = []
 	for i in range(regs.size()):
 		var pos: Array = regs[i].get("map_pos", [200 + i * 200, 300])
+		var info := get_world_map_island_info(i)
 		islands.append({
 			"index": i,
 			"name": str(regs[i].get("island_name", regs[i].get("name", "섬"))),
@@ -5487,6 +5894,8 @@ func _refresh_world_map() -> void:
 			"status_label": get_island_status_label(i),
 			"island_no": int(regs[i].get("island_no", i + 1)),
 			"stage_label": str(regs[i].get("subtitle", "")),
+			"desc": str(info.get("desc", "")),
+			"unlock_features": info.get("unlock_features", []),
 		})
 	if world_map_canvas != null:
 		world_map_canvas.islands = islands
@@ -5545,6 +5954,8 @@ func sail_to_region(idx: int) -> bool:
 			add_banner("출항! %s → %s 도착" % [from_name, to_name], 4.0)
 	if left_farmers > 0:
 		add_banner("%s · 농민 %d명은 이전 섬에 남아 농사를 유지합니다" % [banner_override_text, left_farmers], 5.0)
+	# Sprint 35: 상륙 안내 — 해당 섬의 island_desc · unlock_features를 자연스럽게 표시
+	show_island_entry_notice(idx)
 	_autosave("sail_to_%s" % str(regs[idx].get("id", idx)))
 	play_sfx("win")
 	return true
@@ -13335,7 +13746,7 @@ func _update_hud() -> void:
 			hidden_hud_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.46))
 	if notify_label != null:
 		var nt := get_play_notify_text()
-		notify_label.visible = nt != "" and not intro_active
+		notify_label.visible = nt != "" and not intro_active and island_entry_timer <= 0.0
 		if nt != "":
 			notify_label.text = nt
 	if btn_dev != null:
@@ -13389,6 +13800,15 @@ func _update_hud() -> void:
 			if wi != region_idx and can_sail_to(wi):
 				btn_worldmap.text = "월드맵 (출항 가능!)" if debug_mode else "월드맵 · 출항 가능!"
 				break
+	if btn_codex != null:
+		btn_codex.text = "이야기 도감 (K)" if debug_mode else "이야기 도감"
+	if island_entry_panel != null:
+		var entry_on := island_entry_timer > 0.0
+		island_entry_panel.visible = entry_on
+		if guide_label != null:
+			guide_label.visible = not entry_on
+		if banner_label != null:
+			banner_label.visible = not entry_on
 	if guide_label != null:
 		var th := get_tutorial_hint()
 		if not debug_mode:
@@ -13672,7 +14092,109 @@ func _setup_overlays() -> void:
 	wm_close.pressed.connect(close_world_map)
 	wm_panel.add_child(wm_close)
 	world_map_overlay.visible = false
+	_setup_story_codex_ui()
+	_setup_island_entry_ui()
 	_setup_intro_ui()
+
+
+func _setup_story_codex_ui() -> void:
+	# Sprint 35: 이야기 조각 6종 도감 오버레이 — 버튼/단축키 K로 열고 닫기·Esc 닫기. 닫힘 상태 비용 0
+	story_codex_overlay = Control.new()
+	story_codex_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	story_codex_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	hud_layer.add_child(story_codex_overlay)
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.03, 0.04, 0.07, 0.80)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	story_codex_overlay.add_child(dim)
+	var panel := Panel.new()
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_bottom = 0.5
+	panel.offset_left = -480.0
+	panel.offset_right = 480.0
+	panel.offset_top = -300.0
+	panel.offset_bottom = 300.0
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.07, 0.06, 0.09, 0.96)
+	sb.border_width_left = 3
+	sb.border_width_right = 3
+	sb.border_width_top = 3
+	sb.border_width_bottom = 3
+	sb.border_color = Color(0.85, 0.70, 0.40)
+	sb.corner_radius_top_left = 18
+	sb.corner_radius_top_right = 18
+	sb.corner_radius_bottom_left = 18
+	sb.corner_radius_bottom_right = 18
+	panel.add_theme_stylebox_override("panel", sb)
+	story_codex_overlay.add_child(panel)
+	var title := _make_label("이야기 조각 도감", 26, Color(1.0, 0.92, 0.70))
+	title.position = Vector2(0, 10)
+	title.size = Vector2(960, 34)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(title)
+	story_codex_progress_label = _make_label("수집 0/6", 17, Color(0.96, 0.86, 0.56))
+	story_codex_progress_label.position = Vector2(0, 44)
+	story_codex_progress_label.size = Vector2(960, 24)
+	story_codex_progress_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(story_codex_progress_label)
+	story_codex_list = GridContainer.new()
+	story_codex_list.columns = 2
+	story_codex_list.position = Vector2(24, 78)
+	story_codex_list.size = Vector2(912, 452)
+	story_codex_list.add_theme_constant_override("h_separation", 12)
+	story_codex_list.add_theme_constant_override("v_separation", 10)
+	panel.add_child(story_codex_list)
+	story_codex_close_btn = Button.new()
+	story_codex_close_btn.text = "닫기 (Esc)"
+	story_codex_close_btn.position = Vector2(380, 544)
+	story_codex_close_btn.size = Vector2(200, 40)
+	_style_button(story_codex_close_btn)
+	story_codex_close_btn.add_theme_font_size_override("font_size", 18)
+	story_codex_close_btn.pressed.connect(close_story_codex)
+	panel.add_child(story_codex_close_btn)
+	story_codex_overlay.visible = false
+
+
+func _setup_island_entry_ui() -> void:
+	# Sprint 35: 섬 진입 안내 패널(상단 중앙, 배너·힌트 자리를 잠시 대체) — island_desc · unlock_features 표시
+	island_entry_panel = Panel.new()
+	island_entry_panel.anchor_left = 0.5
+	island_entry_panel.anchor_right = 0.5
+	island_entry_panel.offset_left = -430.0
+	island_entry_panel.offset_right = 430.0
+	island_entry_panel.offset_top = 120.0
+	island_entry_panel.offset_bottom = 226.0
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.09, 0.88)
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.border_color = Color(0.92, 0.76, 0.40)
+	sb.corner_radius_top_left = 12
+	sb.corner_radius_top_right = 12
+	sb.corner_radius_bottom_left = 12
+	sb.corner_radius_bottom_right = 12
+	island_entry_panel.add_theme_stylebox_override("panel", sb)
+	island_entry_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	island_entry_panel.visible = false
+	hud_layer.add_child(island_entry_panel)
+	island_entry_title_label = _make_label("", 17, Color(1.0, 0.90, 0.56))
+	island_entry_title_label.position = Vector2(12, 6)
+	island_entry_title_label.size = Vector2(836, 24)
+	island_entry_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	island_entry_panel.add_child(island_entry_title_label)
+	island_entry_detail_label = _make_label("", 12, Color(0.92, 0.94, 0.90))
+	island_entry_detail_label.position = Vector2(12, 30)
+	island_entry_detail_label.size = Vector2(836, 68)
+	island_entry_detail_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	island_entry_detail_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	island_entry_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	island_entry_detail_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	island_entry_panel.add_child(island_entry_detail_label)
 
 
 func _hide_overlays() -> void:
@@ -13683,6 +14205,9 @@ func _hide_overlays() -> void:
 	if world_map_overlay != null:
 		world_map_overlay.visible = false
 	world_map_open = false
+	story_codex_open = false
+	if story_codex_overlay != null:
+		story_codex_overlay.visible = false
 
 
 func _show_title_overlay() -> void:
@@ -19012,7 +19537,6 @@ func _bg_v2_screen_rect(cam_x: float) -> Rect2:
 
 
 func _bg_v2_grade(layer: String, season_idx: int = -1, winter_flag: bool = false) -> Dictionary:
-	# 시간대별 팔레트 그레이딩(밤-황혼 기준 베이스 텍스처를 modulate + 오버레이로 전환)
 	var m := Color(1.0, 1.0, 1.0)
 	var ov := Color(0.0, 0.0, 0.0, 0.0)
 	var alpha := 1.0
@@ -19091,7 +19615,84 @@ func _bg_v2_grade(layer: String, season_idx: int = -1, winter_flag: bool = false
 			"pine", "frame": m = Color(m.r * 0.85, m.g * 0.55, m.b * 0.55)
 			"ground": m = Color(m.r * 0.90, m.g * 0.65, m.b * 0.62)
 			"water", "reflect": m = Color(m.r * 0.95, m.g * 0.60, m.b * 0.62)
+	# Sprint 35: 섬별 색감 v2 — 기존 modulate에 은은한 틴트를 곱한다 (새 draw call 없음)
+	#  낮·황혼·새벽 = day_tint · 밤(땅·산·숲·물) = night_tint · 밤 하늘·달 = night_sky_tint(깊은 남색 유지)
+	var ig := _bg_v2_island_grade_for_current()
+	var tint: Color = ig["tint"]
+	if phase == Phase.NIGHT and (layer == "sky" or layer == "moon"):
+		tint = ig["night_sky_tint"]
+	m = Color(m.r * tint.r, m.g * tint.g, m.b * tint.b)
 	return {"mod": m, "ov": ov, "alpha": alpha}
+
+
+var _bg_ig_cache_region := -999
+var _bg_ig_cache_phase := -1
+var _bg_ig_cache: Dictionary = {}
+
+
+func _bg_v2_island_grade_for_current() -> Dictionary:
+	# _bg_v2_grade 핫패스용 캐시 — 섬/시간대가 바뀔 때만 재계산 (프레임 비용 0에 가깝게)
+	if _bg_ig_cache_region != region_idx or _bg_ig_cache_phase != int(phase):
+		_bg_ig_cache = get_bg_v2_island_grade(region_idx, _phase_kind_name())
+		_bg_ig_cache_region = region_idx
+		_bg_ig_cache_phase = int(phase)
+	return _bg_ig_cache
+
+
+func _phase_kind_name() -> String:
+	match phase:
+		Phase.DAY:
+			return "day"
+		Phase.DUSK_WARNING:
+			return "dusk"
+		Phase.DAWN_SUMMARY:
+			return "dawn"
+	return "night"
+
+
+func _normalize_tone(c: Color) -> Color:
+	# 색조의 루마를 1.0으로 정규화 — 밝기를 그대로 두고 색조만 바꾸는 멀티플라이어
+	var l := 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+	if l <= 0.001:
+		return Color(1.0, 1.0, 1.0)
+	return Color(c.r / l, c.g / l, c.b / l)
+
+
+func get_bg_v2_island_grade(region_index: int = -1, phase_kind: String = "") -> Dictionary:
+	# Sprint 35: 섬별 배경 v2 색감의 순수 헬퍼 (노드 상태 변경 없음)
+	#  data/balance.json 의 regions[i].bg_profile.accent 색감 + bg_v2_island_grade 강도에서 파생
+	#  결과: tone(정규화 색조) · day_tint · night_tint(땅·산·숲·물) · night_sky_tint(밤 하늘·달, 깊은 남색 유지)
+	var regs: Array = balance.data.get("regions", []) if balance != null else []
+	if regs.is_empty():
+		return {"index": 0, "tone": Color(1.0, 1.0, 1.0), "day_tint": Color(1.0, 1.0, 1.0), "night_tint": Color(1.0, 1.0, 1.0), "night_sky_tint": Color(0.88, 0.97, 1.10), "phase": "day"}
+	var ri := clampi(region_index if region_index >= 0 else region_idx, 0, regs.size() - 1)
+	var reg: Dictionary = regs[ri] if regs[ri] is Dictionary else {}
+	var bp_v: Variant = reg.get("bg_profile", {})
+	var bp: Dictionary = bp_v if bp_v is Dictionary else {}
+	var acc_v: Variant = bp.get("accent", [0.72, 0.82, 0.88])
+	var acc: Array = acc_v if acc_v is Array else [0.72, 0.82, 0.88]
+	var acc_col := Color(float(acc[0]), float(acc[1]), float(acc[2])) if acc.size() >= 3 else Color(0.72, 0.82, 0.88)
+	var tone := _normalize_tone(acc_col)
+	var gcfg_v: Variant = balance.data.get("bg_v2_island_grade", {}) if balance != null else {}
+	var gcfg: Dictionary = gcfg_v if gcfg_v is Dictionary else {}
+	var day_s := float(gcfg.get("day_strength", 0.55))
+	var night_s := float(gcfg.get("night_strength", 0.36))
+	var cool_v: Variant = gcfg.get("night_sky_cool", [0.88, 0.97, 1.10])
+	var cool_arr: Array = cool_v if cool_v is Array else [0.88, 0.97, 1.10]
+	var cool := Color(float(cool_arr[0]), float(cool_arr[1]), float(cool_arr[2])) if cool_arr.size() >= 3 else Color(0.88, 0.97, 1.10)
+	var sky_mix := float(gcfg.get("night_sky_accent_mix", 0.12))
+	var sky_luma := float(gcfg.get("night_sky_luma", 0.96))
+	var pk := phase_kind if phase_kind != "" else _phase_kind_name()
+	var day_tint := Color(1.0 + (tone.r - 1.0) * day_s, 1.0 + (tone.g - 1.0) * day_s, 1.0 + (tone.b - 1.0) * day_s)
+	var night_tint := Color(1.0 + (tone.r - 1.0) * night_s, 1.0 + (tone.g - 1.0) * night_s, 1.0 + (tone.b - 1.0) * night_s)
+	# 밤하늘은 섬과 무관하게 깊은 남색 유지 — 쿨톤에 섬 accent를 아주 약하게만 섞는다
+	var nsky_n := _normalize_tone(cool.lerp(tone, sky_mix))
+	var night_sky_tint := Color(nsky_n.r * sky_luma, nsky_n.g * sky_luma, nsky_n.b * sky_luma)
+	return {
+		"index": ri, "tone": tone, "day_tint": day_tint, "night_tint": night_tint,
+		"night_sky_tint": night_sky_tint, "phase": pk,
+		"tint": (night_tint if pk == "night" else day_tint),
+	}
 
 
 func _bg_v2_tile_first_x(w: float, parallax: float, cam_x: float, view_l: float, drift: float = 0.0) -> float:

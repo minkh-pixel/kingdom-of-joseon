@@ -4097,5 +4097,17 @@
     "owl_fade_out_sec": 1.8,
     "owl_duration_sec": 2.0,
     "note": "Sprint 34A: 절차적 합성 시간 신호음 — 닭 울음(NIGHT 종료 rooster_lead_sec 전, 하루 1회) · 부엉이(DUSK_WARNING/NIGHT에만 owl_min~max 간격 랜덤, fade-in/hold/out, 음소거·음량 준수). 오디오 파일 없음(pck 무게 증가 0)"
+  },
+  "bg_v2_island_grade": {
+    "day_strength": 0.55,
+    "night_strength": 0.36,
+    "night_sky_cool": [
+      0.88,
+      0.97,
+      1.1
+    ],
+    "night_sky_accent_mix": 0.12,
+    "night_sky_luma": 0.96,
+    "note": "Sprint 35: 배경 v2 섬별 색감 — regions[i].bg_profile.accent(색감 데이터)를 기준으로 기존 v2 레이어 modulate에 곱하는 은은한 틴트(새 draw call 없음). 낮·황혼·새벽=day_strength, 밤=night_strength(루마 1.0 유지). 밤 하늘·달은 night_sky_cool에 accent를 night_sky_accent_mix만큼만 섞어 깊은 남색 유지"
   }
 }
