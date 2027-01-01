@@ -57,5 +57,8 @@
 - 조건부 히든 이벤트·한강 뱃길 미니 스테이지·섬별 고유 목표/보스/엔딩은 여전히 범위 밖(미구현).
 
 ## 6. 배포 / 해시 (2027-01-02)
-- 라이브: https://minkh-pixel.github.io/kingdom-of-joseon/
-- 커밋/해시·pck 검색 결과는 `sprint35/deploy.log` · `sprint35/pck-probe.txt` 참조.
+- 라이브: https://minkh-pixel.github.io/kingdom-of-joseon/ — 원격 브라우저로 타이틀 화면 로드 확인(`sprint35/live-01-title.png`), **HTTP 200 · `mainPack 'index.pck?v=1897728&h=15614aed'`** (타이틀 뒤 HUD에 새 `이야기 도감` 버튼 노출)
+- **main `f022095`** (코드·테스트·문서 `342b45c` → 웹 빌드 `b787c62` → 핀 `f022095`) / **gh-pages `ada6096`** (빌드 `cd8ea1a` → 핀)
+- **index.pck 1,897,728B `h=15614aed`** — 직전 1,882,496B(`15f1ab37`) 대비 **+15,232B(+0.81%)**. Pages / raw@cd8ea1a / jsDelivr@cd8ea1a / fastly@cd8ea1a / raw@ada6096 / jsDelivr@ada6096 모두 `15614aed` 일치
+- `export_presets.cfg` exclude(`docs/*, assets/chars/*, data/chars_v2.json`) 그대로 — pck 검색: `chars_v2` 0 · `assets/chars/` 0 · `test_core_loop` 0 · `design-references`/`docs/`/`.webp` 각 1건은 `data/chars_sheet_v1.json`의 source 표기뿐. pck에 `bg_v2_island_grade`(1) · `island_desc`(1) · `unlock_features`(4) 포함 확인, 프로젝트 스크립트에서 신규 메서드 8종 로드 확인(`sprint35/pck-probe.txt`)
+- 배포 로그: `sprint35/deploy.log` (빌드·커밋·핀 스크립트 실행 후 정책 거부로 첫 `git push`가 막혀, github 스킬 확인 뒤 `main`/`gh-pages` 푸시와 해시 검증을 이어서 수행)
