@@ -1874,7 +1874,7 @@ func _init() -> void:
 	_assert(main.is_sector_unlocked_at(-4710.0) == true and main.is_sector_unlocked_at(6420.0) == true and is_equal_approx(main.get_unlocked_x_range().y, main.world_max_x) and is_equal_approx(main.get_unlocked_x_range().x, main.world_min_x), "S17: 본진 3단계 = 맵 끝까지 전 구역 해금")
 	# 먼 구역 POI 분산
 	_assert(main.jade_chests.size() == 6 and main.jade_chests[0]["x"] > 15000.0 and main.jade_chests[5]["x"] > 32000.0, "S15/S19: 보석 상자 6곳이 오른쪽 끝 탐험 보상(동쪽 황무지~끝자락 15,595~32,200)에 배치")
-	_assert(not main.quarry.is_empty() and absf(float(main.quarry["x"])) < 1012.0 and float(main.quarry["x"]) < 0.0 and str(main.quarry["label"]).contains("성벽 안쪽") and not main.hermit.is_empty() and main.hermit["x"] < -4500.0, "S15/S23: 유배도 채석장은 성벽 안쪽(%.0f — 궁장 없는 유배도에서 방어 가능) · 은둔자 장수(먼 유적) 배치" % float(main.quarry["x"]))
+	_assert(not main.quarry.is_empty() and float(main.quarry["x"]) < float(main.walls[0]["x"]) and float(main.quarry["x"]) > float(main.small_gates[0]["x"]) and str(main.quarry["label"]).contains("서쪽 귀문 앞") and not main.hermit.is_empty() and main.hermit["x"] < -4500.0, "S15/S23/S25: 유배도 채석장은 성벽(-1012)과 첫 번째 서쪽 귀문(-3476) 사이 서쪽 귀문 바로 안쪽(%.0f) · 은둔자 장수(먼 유적) 배치" % float(main.quarry["x"]))
 	_assert(main.stone_statues.size() == 2 and main.stone_statues[0]["x"] < -3000.0 and main.stone_statues[1]["x"] > 4000.0, "S15: 석상 2곳(호위 -3450 / 풍요 4600) 배치")
 	_assert(float(main.companion_site["x"]) < -4500.0 and float(main._get_landmark("treasure")["x"]) > 6000.0 and main.signposts.size() >= 3, "S15: 삽살개·보물·이정표(%d곳) 먼 구역 배치" % main.signposts.size())
 	_assert(main._mount_sites_runtime.is_empty() and float(main.balance.data["mount_sites"]["haetae"]["x"]) > 30000.0 and float(main.balance.data["mount_sites"]["noru"]["x"]) > 30000.0, "S15/S23: 유배도에는 탈것 지대 0곳(조랑말 시작) · 해태·노루 제단은 동쪽 끝자락(섬별 배치)")
@@ -2709,7 +2709,7 @@ func _init() -> void:
 				continue
 			if absf(float(pp17["x"]) - float(ev17f["x"])) < 200.0:
 				ev_spacing_ok17 = false
-	_assert(pts17.size() == 136 and min_gap17 >= 200.0 and ev_spacing_ok17, "S17/S21/S23/S24: 건물·POI·작은 귀문·외성 터·이정표·이벤트 %d곳(섬 옥 획득처 1+섬 고유 이벤트 2 포함) 최소 간격 %.0fpx (≥200 · 채석장 제외) · 이벤트 47곳 모두 월드 안·겹침 없음 (유배도 활 상점·탈것 지대 없음, 채석장 성벽 안쪽)" % [pts17.size(), min_gap17])
+	_assert(pts17.size() == 137 and min_gap17 >= 200.0 and ev_spacing_ok17, "S17/S21/S23/S24/S25: 건물·POI·작은 귀문·외성 터·이정표·이벤트 %d곳(섬 옥 획득처 1+섬 고유 이벤트 2+유배도 활 상점 복구 1 포함) 최소 간격 %.0fpx (≥200 · 채석장 제외) · 이벤트 47곳 모두 월드 안·겹침 없음 (채석장 서쪽 귀문 앞)" % [pts17.size(), min_gap17])
 	# 이벤트 완료 동작: 옥 상자(엽전 투입 → 옥 획득), 자원 노드(목재), 신사(깊은 곳 부적)
 	main.restart_game()
 	main.king_coins = 10
@@ -3168,7 +3168,7 @@ func _init() -> void:
 	var times18: Dictionary = main.balance.get_value("construction", "times_sec", {})
 	_assert(is_equal_approx(float(times18.get("wall_tier_1", 0.0)), 2.0) and is_equal_approx(float(times18.get("wall_tier_2", 0.0)), 4.0) and is_equal_approx(float(times18.get("wall_tier_3", 0.0)), 7.0) and is_equal_approx(float(times18.get("tower_tier_1", 0.0)), 3.5) and is_equal_approx(float(times18.get("tower_tier_2", 0.0)), 6.0) and is_equal_approx(float(times18.get("farm_plot", 0.0)), 2.5) and is_equal_approx(float(times18.get("fire_cart_tier_1", 0.0)), 5.0) and is_equal_approx(float(times18.get("fire_cart_tier_2", 0.0)), 8.0) and is_equal_approx(float(times18.get("town_tier_2", 0.0)), 10.0) and is_equal_approx(float(times18.get("town_tier_3", 0.0)), 16.0) and is_equal_approx(float(times18.get("outpost", 0.0)), 8.0), "S18-7: 건축 시간 표 — 목책 2·석벽 4·성벽3 7 / 망루 3.5·석탑 6 / 논 2.5 / 화차 5·신기전 8 / 본진 10·16 / 전초 8초")
 	var facs18: Array = main.balance.get_value("construction", "builder_factor", [])
-	_assert(facs18.size() >= 4 and is_equal_approx(float(facs18[1]), 1.0) and is_equal_approx(float(facs18[2]), 1.6) and is_equal_approx(float(facs18[3]), 2.1) and int(main.balance.get_value("construction", "max_builders_per_site", 0)) == 3 and bool(main.balance.get_value("construction", "night_pause", false)) == true, "S18-7: 목수 수 가속표 1명 x1.0 · 2명 x1.6 · 3명 x2.1 (사이트당 최대 3명) · 밤 공사 중단")
+	_assert(facs18.size() >= 6 and is_equal_approx(float(facs18[1]), 1.0) and is_equal_approx(float(facs18[2]), 1.6) and is_equal_approx(float(facs18[3]), 2.1) and is_equal_approx(float(facs18[4]), 2.5) and is_equal_approx(float(facs18[5]), 2.8) and int(main.balance.get_value("construction", "max_builders_per_site", 0)) == 5 and bool(main.balance.get_value("construction", "night_pause", false)) == true, "S18-7/S25: 목수 수 가속표 1명 x1.0 · 2명 x1.6 · 3명 x2.1 · 4명 x2.5 · 5명 x2.8 (사이트당 최대 5명) · 밤 공사 중단")
 
 	# --- 18-8. 도깨비 강화 + 돌진 공격: 예비 동작 → 돌진 → 적중 시 엽전 튐 · 피할 여지 · 개체별 차이 ---
 	main.restart_game()
@@ -3466,7 +3466,7 @@ func _init() -> void:
 		min_gap19 = minf(min_gap19, g19)
 		if g19 < 200.0:
 			overlap19 += 1
-	_assert(pts19.size() == 136 and overlap19 == 0 and min_gap19 >= 200.0, "S19/S21/S23/S24: 전체 POI %d곳 최소 간격 %.0fpx (≥200 · 채석장 제외) · 겹침 %d건" % [pts19.size(), min_gap19, overlap19])
+	_assert(pts19.size() == 137 and overlap19 == 0 and min_gap19 >= 200.0, "S19/S21/S23/S24/S25: 전체 POI %d곳 최소 간격 %.0fpx (≥200 · 채석장 제외) · 겹침 %d건" % [pts19.size(), min_gap19, overlap19])
 	var ha19 := float(main.balance.data["mount_sites"]["haetae"]["x"])
 	var noru19 := float(main.balance.data["mount_sites"]["noru"]["x"])
 	var ch6x19 := float(main.jade_chests[5]["x"])
@@ -4665,13 +4665,13 @@ func _init() -> void:
 	var intro23: String = main.get_campaign_intro_text()
 	_assert(intro23.contains("활잡이") and intro23.contains("어보") and intro23.contains("한양") and intro23.contains("유배"), "S23-4: 인트로 — 활잡이 한 명이 도깨비에게 점령된 한양에서 어보를 들고 유배된 세자를 찾아옴")
 	_assert(main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.BUILDER) == 1 and main.count_units(main.Job.FARMER) == 0 and main.count_units(main.Job.VAGRANT) == 3, "S23-4: 시작 구성 — 활잡이 1명 + 목수 1명 (+방랑자 3) · 농민 0")
-	_assert(main.general_present == false and main.general_joined == false and main._get_region().get("has_general", true) == false and main._get_region().get("has_archer_shop", true) == false, "S23-4: 유배도에는 궁장 없음 · 활 상점 없음")
+	_assert(main.general_present == false and main.general_joined == false and main._get_region().get("has_general", true) == false and main._get_region().get("has_archer_shop", true) == true and main._get_region().get("archer_shop_requires_general", true) == false, "S23-4/S25: 유배도에는 궁장 없음 · Sprint 25에서 기본 활 상점 복구 (has_archer_shop true · 궁장 조건 없음)")
 	var has_bow_shop23 := false
 	for sh23 in main.shops:
 		if str(sh23.get("id", "")) == "shop_bow":
 			has_bow_shop23 = true
-	_assert(main.shops.size() == 2 and not has_bow_shop23, "S23-4: 유배도 상점은 대장간·연장점 2곳뿐 (활 상점 %d곳)" % (1 if has_bow_shop23 else 0))
-	_assert(absf(float(main.quarry["x"]) - (-880.0)) < 1.0 and absf(float(main.quarry["x"])) < absf(float(main.walls[0]["x"])) and str(main.quarry["label"]).contains("성벽 안쪽"), "S23-4: 궁장 없는 유배도 — 채석장을 성벽 안쪽(%.0f, 성벽 %.0f)으로 옮겨 방어 가능" % [float(main.quarry["x"]), float(main.walls[0]["x"])])
+	_assert(main.shops.size() == 3 and has_bow_shop23, "S23-4/S25: 유배도 상점 3곳 — 활 상점(2)·대장간·연장점 (활 상점 복구)")
+	_assert(absf(float(main.quarry["x"]) - (-3160.0)) < 1.0 and float(main.quarry["x"]) < float(main.walls[0]["x"]) and float(main.quarry["x"]) > float(main.small_gates[0]["x"]) and str(main.quarry["label"]).contains("서쪽 귀문 앞"), "S23-4/S25: 채석장을 첫 번째 서쪽 귀문 바로 안쪽(%.0f, 성벽 %.0f·서쪽 귀문 %.0f)으로 이동" % [float(main.quarry["x"]), float(main.walls[0]["x"]), float(main.small_gates[0]["x"])])
 	# 더 큰 섬(2단계): 궁장 합류 이벤트
 	main._init_world(1, false)
 	main.cleared_regions = [0]
@@ -4980,7 +4980,7 @@ func _init() -> void:
 	for p24l in main.get_layout_points():
 		if str(p24l["name"]) == "섬옥획득처_seal_chest_r0" or str(p24l["name"]) == "isl_r0_story":
 			has_poi24 = true
-	_assert(has_poi24, "S24-2: 섬 보장 옥 획득처·섬 고유 이벤트가 POI 간격 검사 목록에 포함 (유배도 136곳)")
+	_assert(has_poi24, "S24-2: 섬 보장 옥 획득처·섬 고유 이벤트가 POI 간격 검사 목록에 포함 (유배도 137곳)")
 	main.king_coins = 10
 	main.king_jades = 0
 	main.vault_jades = 0
@@ -5204,6 +5204,278 @@ func _init() -> void:
 	_assert(pd_ok24 == true and main.get_pouch_ui_state()["visible"] == true, "S24-6: 디버그 F7 — 엽전 주머니 표시")
 	_assert(main.apply_debug_action("replay_intro") == false, "S24-6: 디버그 F6 replay_intro는 헤드리스에서 비활성 (라이브 전용)")
 	main.debug_mode = false
+
+	# =========================================================
+	# [Sprint 25] 13) 유배도 활 상점 복구 · 14) 채석장 서쪽 귀문 바로 안쪽 이동 · 15) 도깨비 망루 표적 확인 · 16) 목수 분산·협동 건설
+	# =========================================================
+	# --- 25-1. 유배도 활 상점 복구 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var bow25: Dictionary = {}
+	for sh25 in main.shops:
+		if str(sh25.get("id", "")) == "shop_bow":
+			bow25 = sh25
+	_assert(main._get_region().get("has_archer_shop", false) == true and main._get_region().get("archer_shop_requires_general", true) == false and main.general_joined == false, "S25-1: 유배도 활 상점 복구 — 궁장 없이 기본 활 상점 운영 (has_archer_shop true · requires_general false)")
+	_assert(not bow25.is_empty() and str(bow25.get("label", "")) == "활 상점(2)" and is_equal_approx(float(bow25.get("x", 0.0)), 1265.0) and int(bow25.get("cost", 0)) == 2 and int(bow25.get("job", -1)) == main.Job.ARCHER and main.shops.size() == 3, "S25-1: 활 상점 위치 x=%.0f · 가격 %d엽전 · 직업=활잡이 · 유배도 상점 3곳" % [float(bow25.get("x", 0.0)), int(bow25.get("cost", 0))])
+	# 실제 고용: 방랑자 1명 → 백성(1엽전) → 활 상점 2엽전 → 활잡이
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 10
+	var bow_x25: float = float(bow25.get("x", 1265.0))
+	main._spawn_unit(main.Job.VAGRANT, bow_x25)
+	main.king_x = bow_x25
+	main.drop_coin()
+	_assert(main.count_units(main.Job.PEASANT) == 1 and main.count_units(main.Job.VAGRANT) == 0, "S25-1: 활 상점 앞 방랑자에게 1엽전 → 백성으로 모집")
+	main.king_coins = 10
+	main.dropped_coins.clear()
+	main.drop_coin()
+	_assert(int(bow25.get("stock", 0)) == 1 and main.count_units(main.Job.ARCHER) == 0, "S25-1: 활 상점 비용 슬롯 1/2 — 아직 활잡이 아님")
+	main.drop_coin()
+	_assert(int(bow25.get("stock", 0)) == 0 and main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.PEASANT) == 0, "S25-1: 활 상점 2엽전 완납 → 백성이 활잡이로 전직 (유배도에서 추가 활잡이 고용 가능)")
+	# 세이브 라운드트립에 활 상점 stock 포함
+	main.king_coins = 10
+	main.dropped_coins.clear()
+	main.drop_coin()
+	main._autosave("s25_shop_roundtrip")
+	main.restart_game()
+	var bow_stock_after_restart25: int = 0
+	for sh25r in main.shops:
+		if str(sh25r.get("id", "")) == "shop_bow":
+			bow_stock_after_restart25 = int(sh25r.get("stock", 0))
+	var loaded25: bool = main.load_game()
+	var bow_stock_loaded25: int = 0
+	for sh25l in main.shops:
+		if str(sh25l.get("id", "")) == "shop_bow":
+			bow_stock_loaded25 = int(sh25l.get("stock", 0))
+	_assert(bow_stock_after_restart25 == 0 and loaded25 == true and main.shops.size() == 3 and bow_stock_loaded25 == 1 and int(main._serialize_state().get("version", 0)) == 12, "S25-1: 세이브에 활 상점 stock(1/2) 포함 복원 — 상점 3곳 · 세이브 v12 유지")
+	# 2단계(더 큰 섬)는 기존처럼 궁장 합류 전까지 활 상점 잠김
+	main.restart_game()
+	main._init_world(1, false)
+	main.cleared_regions = [0]
+	main.region_idx = 1
+	main.game_started = true
+	var bow_r1_before25 := false
+	for sh25b in main.shops:
+		if str(sh25b.get("id", "")) == "shop_bow":
+			bow_r1_before25 = true
+	_assert(main.general_joined == false and main._get_region().get("archer_shop_requires_general", false) == true and not bow_r1_before25 and main.shops.size() == 2, "S25-1: 더 큰 섬(2단계)은 궁장 합류 전까지 활 상점 잠김 유지 (기존 2단계 흐름 보존)")
+	main.debug_join_general()
+	var bow_r1_after25: Dictionary = {}
+	for sh25c in main.shops:
+		if str(sh25c.get("id", "")) == "shop_bow":
+			bow_r1_after25 = sh25c
+	_assert(not bow_r1_after25.is_empty() and str(bow_r1_after25.get("label", "")) == "활 상점(2)" and main.shops.size() == 3, "S25-1: 궁장 합류 시 활 상점(2) 개방 — 2단계 합류 연출·흐름 유지")
+	main._init_world(2, false)
+	main.game_started = true
+	var bow_r2_25 := false
+	for sh25d in main.shops:
+		if str(sh25d.get("id", "")) == "shop_bow":
+			bow_r2_25 = true
+	_assert(main.general_joined == true and bow_r2_25 and main.shops.size() == 3, "S25-1: 강화도 이상 섬은 궁장 기본 합류 + 활 상점 운영 (기존과 동일)")
+
+	# --- 25-2. 채석장 위치 조정(첫 번째 서쪽 귀문 바로 안쪽) + 무관·귀문 없이 조기 해금 ---
+	main.restart_game()
+	main.has_quarry_tech = false
+	main.quarry["opened"] = false
+	main.quarry["coins"] = 0
+	var qx25: float = float(main.quarry["x"])
+	var wall_l25: float = float(main.walls[0]["x"])
+	var gate_l25: float = float(main.small_gates[0]["x"])
+	_assert(absf(qx25 - (-3160.0)) < 1.0 and qx25 < wall_l25 and qx25 > gate_l25 and str(main.quarry["label"]).contains("서쪽 귀문 앞"), "S25-2: 채석장 좌표 x=%.0f — 성벽(-1012)보다 바깥, 첫 번째 서쪽 귀문(%.0f) 바로 안쪽" % [qx25, gate_l25])
+	_assert(is_equal_approx(absf(qx25 - float(main.town_center["x"])), 3160.0) and is_equal_approx(absf(qx25 - wall_l25), 2148.0) and is_equal_approx(absf(qx25 - gate_l25), 316.0), "S25-2: 거리 수치 — 본진에서 3,160px · 성벽에서 2,148px · 서쪽 귀문에서 316px (기존 -880은 성벽 안쪽 132px)")
+	# 수비 도깨비가 있어도 채석장 앞에서는 추격당하지 않는다 (귀문 공격 반경 밖)
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.dokkaebis.clear()
+	main.king_x = qx25
+	main.king_coins = 12
+	main.king_hit_count = 0
+	main._ensure_small_gate_guards()
+	var guard_home25: float = gate_l25 + float(main.balance.get_value("small_gates", "guard_home_offset", 55.0))
+	var aggro25: float = float(main.balance.get_value("small_gates", "guard_aggro_radius", 230.0))
+	_assert(absf(qx25 - guard_home25) > aggro25, "S25-2: 채석장(%.0f)과 서쪽 귀문 수비 도깨비 거점(%.0f) 거리 %.0fpx > 추격 반경 %.0fpx" % [qx25, guard_home25, absf(qx25 - guard_home25), aggro25])
+	for _i25g in range(10):
+		main.step_simulation(0.1)
+	var guard_stayed25 := true
+	for e25g in main.dokkaebis:
+		if str(e25g.get("role", "")) == "gate_guard":
+			if absf(float(e25g["x"]) - float(e25g.get("gate_home_x", e25g["x"]))) > 30.0:
+				guard_stayed25 = false
+	_assert(guard_stayed25 and main.king_hit_count == 0, "S25-2: 채석장 앞 1초 대기 — 수비 도깨비가 추격하지 않음 (피격 0)")
+	_assert(main.get_nearby_guide_text().contains("채석장") and main.get_nearby_guide_text().contains("엽전 떨어뜨리기"), "S25-2: 채석장 근접 안내 — '%s'" % main.get_nearby_guide_text().substr(0, 34))
+	_assert(main.count_units(main.Job.OFFICER) == 0 and not bool(main.small_gates[0]["destroyed"]) and not main.has_quarry_tech, "S25-2: 해금 전 상태 — 무관 0 · 작은 귀문 미파괴 · 석재 기술 미해금")
+	for _i25q in range(10):
+		main.drop_coin()
+	_assert(main.quarry["opened"] == true and main.has_quarry_tech == true and main.autosave_events.has("open_quarry") and not bool(main.small_gates[0]["destroyed"]) and main.count_units(main.Job.OFFICER) == 0, "S25-2: 무관 없이·귀문을 깨지 않고도 엽전 10닢만으로 채석장 조기 해금 (석재 기술 해금 · 귀문 생존)")
+
+	# --- 25-3. 도깨비 표적 우선순위 확인: 망루는 때리지 않는다 (거대 도깨비 바위 교란만 존재) ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dropped_coins.clear()
+	main.units.clear()
+	main.dokkaebis.clear()
+	main.king_x = 0.0
+	main.towers[2]["tier"] = 1
+	main.towers[2]["disrupted_timer"] = 0.0
+	var tw_x25: float = float(main.towers[2]["x"])
+	var tower_has_hp25: bool = main.towers[2].has("hp") or main.towers[2].has("max_hp")
+	main.dokkaebis.append({"side": -1, "variant": "normal", "x": tw_x25, "hp": 10.0, "max_hp": 10.0, "attack_timer": 1.0, "speed_mult": 1.0, "cd_mult": 1.0, "damage_mult": 1.0, "wall_damage_mult": 1.0, "dash_cd_timer": 0.0, "dash_state": "", "dash_timer": 0.0})
+	main._update_dokkaebis(0.5)
+	_assert(not tower_has_hp25 and int(main.towers[2]["tier"]) == 1, "S25-3: 망루에는 체력(HP) 필드가 없다 — 도깨비가 부술 내구도 자체가 없음 (표적: 성벽·세자·주민·엽전·어보)")
+	_assert(float(main.dokkaebis[0]["x"]) > tw_x25 + 20.0, "S25-3: 망루 위를 지나는 일반 도깨비는 망루를 때리지 않고 세자 방향(+x)으로 그대로 통과 (%.0f→%.0f)" % [tw_x25, float(main.dokkaebis[0]["x"])])
+	main.towers[2]["disrupted_timer"] = 0.0
+	var brute_e25: Dictionary = {"side": -1, "variant": "brute", "x": tw_x25 - 100.0, "hp": 10.0, "max_hp": 10.0}
+	main._brute_throw_rock(brute_e25, main.get_variant_cfg("brute"))
+	_assert(is_equal_approx(float(main.towers[2].get("disrupted_timer", 0.0)), float(main.balance.get_value("dokkaebi", "variants", {}).get("brute", {}).get("tower_disrupt_sec", 3.0))) and float(main.balance.get_value("dokkaebi", "variants", {}).get("brute", {}).get("tower_disrupt_sec", 0.0)) > 0.0, "S25-3: 망루에 대한 유일한 도깨비 대응은 거대 도깨비의 바위 교란(%.1f초 사격 중단) — 파괴는 없음" % float(main.towers[2].get("disrupted_timer", 0.0)))
+
+	# --- 25-4. 목수 분산 · 협동 건설 ---
+	_assert(main.has_method("_pick_construction_site") and is_equal_approx(main._builder_factor(1), 1.0) and is_equal_approx(main._builder_factor(2), 1.6) and is_equal_approx(main._builder_factor(3), 2.1) and is_equal_approx(main._builder_factor(4), 2.5) and is_equal_approx(main._builder_factor(5), 2.8) and int(main.balance.get_value("construction", "max_builders_per_site", 0)) == 5, "S25-4: 협동 배율 — 1명 x1.0 · 2명 x1.6 · 3명 x2.1 · 4명 x2.5 · 5명 x2.8 (사이트당 최대 5명)")
+	# 2개 현장 + 목수 2명 → 흩어져 1명씩
+	var f0x25: float = float(main.farm_plots[0]["x"])
+	var f1x25: float = float(main.farm_plots[1]["x"])
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 20
+	main.king_x = f0x25
+	for _i25a in range(3):
+		main.drop_coin()
+	main.king_coins = 20
+	main.king_x = f1x25
+	for _i25b in range(3):
+		main.drop_coin()
+	_assert(bool(main.farm_plots[0].get("constructing", false)) and bool(main.farm_plots[1].get("constructing", false)), "S25-4: 논 2곳 동시 건설 요청 (서쪽 x=%.0f · 동쪽 x=%.0f)" % [f0x25, f1x25])
+	main._spawn_unit(main.Job.BUILDER, 0.0)
+	main._spawn_unit(main.Job.BUILDER, 0.0)
+	main.step_simulation(0.05)
+	_assert(int(main.farm_plots[0]["assigned_builders"]) == 1 and int(main.farm_plots[1]["assigned_builders"]) == 1, "S25-4: 목수 2명 · 현장 2곳 → 흩어져 각자 다른 건물 담당 (%d / %d)" % [int(main.farm_plots[0]["assigned_builders"]), int(main.farm_plots[1]["assigned_builders"])])
+	# 2개 현장 + 목수 3명 → 1 + 2 (균형 배분 후 가까운 현장에 추가)
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 20
+	main.king_x = f0x25
+	for _i25c in range(3):
+		main.drop_coin()
+	main.king_coins = 20
+	main.king_x = f1x25
+	for _i25d in range(3):
+		main.drop_coin()
+	main._spawn_unit(main.Job.BUILDER, 0.0)
+	main._spawn_unit(main.Job.BUILDER, 0.0)
+	main._spawn_unit(main.Job.BUILDER, 0.0)
+	main.step_simulation(0.05)
+	var asg25a: int = int(main.farm_plots[0]["assigned_builders"])
+	var asg25b: int = int(main.farm_plots[1]["assigned_builders"])
+	_assert(mini(asg25a, asg25b) == 1 and maxi(asg25a, asg25b) == 2 and asg25a == 2, "S25-4: 목수 3명 · 현장 2곳 → 먼저 1명씩 흩고 남는 1명은 가까운 서쪽 현장에 합류 (%d / %d)" % [asg25a, asg25b])
+	# 2개 현장 + 목수 4명 → 2 / 2
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 20
+	main.king_x = f0x25
+	for _i25e in range(3):
+		main.drop_coin()
+	main.king_coins = 20
+	main.king_x = f1x25
+	for _i25f in range(3):
+		main.drop_coin()
+	for _i25g2 in range(4):
+		main._spawn_unit(main.Job.BUILDER, 0.0)
+	main.step_simulation(0.05)
+	_assert(int(main.farm_plots[0]["assigned_builders"]) == 2 and int(main.farm_plots[1]["assigned_builders"]) == 2, "S25-4: 목수 4명 · 현장 2곳 → 2명씩 균형 협동 (%d / %d)" % [int(main.farm_plots[0]["assigned_builders"]), int(main.farm_plots[1]["assigned_builders"])])
+	# 2개 현장 + 목수 1명 → 가까운 현장 하나만, 멀리 있는 목수는 가까운 현장 선택
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 20
+	main.king_x = f0x25
+	for _i25h in range(3):
+		main.drop_coin()
+	main.king_coins = 20
+	main.king_x = f1x25
+	for _i25i in range(3):
+		main.drop_coin()
+	main._spawn_unit(main.Job.BUILDER, f1x25 + 120.0)
+	main.step_simulation(0.05)
+	_assert(int(main.farm_plots[0]["assigned_builders"]) == 0 and int(main.farm_plots[1]["assigned_builders"]) == 1, "S25-4: 목수 1명은 가까운 현장(동쪽 x=%.0f)부터 배정 (%d / %d)" % [f1x25, int(main.farm_plots[0]["assigned_builders"]), int(main.farm_plots[1]["assigned_builders"])])
+	# 1개 현장 + 목수 6명 → 사이트 상한 5명 협동, 6번째는 다른 작업/대기
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 20
+	main.king_x = f0x25
+	for _i25j in range(3):
+		main.drop_coin()
+	for _i25k in range(6):
+		main._spawn_unit(main.Job.BUILDER, f0x25)
+	main.step_simulation(0.05)
+	_assert(int(main.farm_plots[0]["assigned_builders"]) == 5 and int(main.farm_plots[0]["working_builders"]) == 5, "S25-4: 한 현장에 목수 6명 → 최대 5명까지 협동 배정(상한), 6번째는 다른 작업/대기 (%d명 작업)" % int(main.farm_plots[0]["working_builders"]))
+	# 협동 완공 시간: 논 2.5초 · 목수 4명 x2.5 → 1.0초 / 목수 5명 x2.8 → 0.89초
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 20
+	main.king_x = f0x25
+	for _i25l in range(3):
+		main.drop_coin()
+	for _i25m in range(4):
+		main._spawn_unit(main.Job.BUILDER, f0x25)
+	var t4_25 := 0.0
+	for _i25n in range(60):
+		if bool(main.farm_plots[0].get("built", false)):
+			break
+		main.step_simulation(0.1)
+		t4_25 += 0.1
+	_assert(bool(main.farm_plots[0].get("built", false)) == true and absf(t4_25 - 1.0) < 0.25, "S25-4: 목수 4명이 같은 논을 %.2f초에 완공 (x2.5 — 2.5/2.5=1.0초)" % t4_25)
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 20
+	main.king_x = f0x25
+	for _i25o in range(3):
+		main.drop_coin()
+	for _i25p in range(5):
+		main._spawn_unit(main.Job.BUILDER, f0x25)
+	var t5_25 := 0.0
+	for _i25q in range(60):
+		if bool(main.farm_plots[0].get("built", false)):
+			break
+		main.step_simulation(0.1)
+		t5_25 += 0.1
+	_assert(bool(main.farm_plots[0].get("built", false)) == true and absf(t5_25 - 0.89) < 0.25 and t5_25 <= t4_25 + 0.05, "S25-4: 목수 5명이 같은 논을 %.2f초에 완공 (x2.8 — 2.5/2.8=0.89초, 4명 %.2f초보다 빠름)" % [t5_25, t4_25])
 
 	main.queue_free()
 

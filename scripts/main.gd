@@ -981,8 +981,11 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	}
 	for sc in shop_cfg:
 		var sid := str(sc.get("id", "shop_bow"))
-		if sid == "shop_bow" and not (bool(regp.get("has_archer_shop", true)) and general_joined):
-			# Sprint 23: 유배도에는 궁장·활 상점이 없다 (더 큰 섬에서 궁장 합류 후 개방)
+		# Sprint 25: 유배도는 기본 활 상점을 다시 연다(궁장 없음) · 궁장이 있는 섬은 궁장 합류 후 개방(archer_shop_requires_general)
+		var shop_open := bool(regp.get("has_archer_shop", true))
+		if shop_open and bool(regp.get("archer_shop_requires_general", false)) and not general_joined:
+			shop_open = false
+		if sid == "shop_bow" and not shop_open:
 			continue
 		var sm: Dictionary = shop_meta.get(sid, shop_meta["shop_bow"])
 		shops.append({"id": sid, "label": str(sm["label"]), "x": float(sc.get("x", 290.0)), "job": int(sm["job"]), "cost": int(balance.get_value("costs", str(sm["cost_key"]), 2)), "stock": 0})
@@ -1242,7 +1245,7 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 			"coins": 0, "opened": false,
 		}
 		if region_idx == 0:
-			quarry["label"] = str(q_cfg.get("label", "채석장")) + " (성벽 안쪽)"
+			quarry["label"] = str(q_cfg.get("label", "채석장")) + " (서쪽 귀문 앞)"
 	hermit = {}
 	var h_cfg: Dictionary = balance.data.get("hermit", {})
 	if h_cfg is Dictionary and not (h_cfg as Dictionary).is_empty():
@@ -1431,10 +1434,35 @@ func _begin_construction(site: Dictionary, key: String, target_tier: int = 0) ->
 
 
 func _builder_factor(cnt: int) -> float:
-	var arr: Array = balance.get_value("construction", "builder_factor", [0.0, 1.0, 1.6, 2.1, 2.5])
+	var arr: Array = balance.get_value("construction", "builder_factor", [0.0, 1.0, 1.6, 2.1, 2.5, 2.8])
 	if cnt <= 0:
 		return 0.0
 	return float(arr[clampi(cnt, 0, arr.size() - 1)])
+
+
+func _pick_construction_site(sites: Array[Dictionary], ux: float, max_builders: int) -> Dictionary:
+	# Sprint 25: 목수 분산·협동 배정 규칙
+	#  ① 이번 프레임에 배정된 목수가 가장 적은 현장(→ 건설 요청이 여러 개면 목수들이 흩어진다)
+	#  ② 같으면 목수와 가장 가까운 현장 ③ 그래도 같으면 왼쪽 현장
+	#  → 목수가 현장 수보다 많으면 모든 현장에 1명씩 선 뒤, 가까운 현장에 추가 인원이 붙어 협동 가속(x1.6·x2.1·x2.5·x2.8)
+	var best: Dictionary = {}
+	var best_assigned := 1_000_000
+	var best_dist := INF
+	var best_x := INF
+	for site in sites:
+		if not (bool(site.get("constructing", false)) or bool(site.get("site_ready", false))):
+			continue
+		var assigned := int(site.get("assigned_builders", 0))
+		if assigned >= max_builders:
+			continue
+		var sx := float(site.get("x", 0.0))
+		var dist := absf(sx - ux)
+		if assigned < best_assigned or (assigned == best_assigned and (dist < best_dist - 0.01 or (absf(dist - best_dist) <= 0.01 and sx < best_x))):
+			best = site
+			best_assigned = assigned
+			best_dist = dist
+			best_x = sx
+	return best
 
 
 func _get_construction_sites() -> Array[Dictionary]:
@@ -8333,7 +8361,7 @@ func _update_units(delta: float) -> void:
 	var off_range := float(balance.get_value("officer", "attack_range", 180.0))
 	var off_cd := float(balance.get_value("officer", "attack_cooldown_sec", 0.9))
 	var cn_cfg: Dictionary = balance.data.get("construction", {}) if balance.data.get("construction", {}) is Dictionary else {}
-	var max_builders := int(cn_cfg.get("max_builders_per_site", 3))
+	var max_builders := int(cn_cfg.get("max_builders_per_site", 5))
 	var night_pause := bool(cn_cfg.get("night_pause", true))
 	var sites: Array[Dictionary] = _get_construction_sites()
 	for site in sites:
@@ -8417,23 +8445,18 @@ func _update_units(delta: float) -> void:
 							play_sfx("build")
 					busy = true
 				if not busy and (not night_pause or (phase != Phase.NIGHT)):
-					# ② 건축 사이트 — 목수가 많을수록 같은 건물을 더 빨리 짓는다 (최대 3명)
-					for site in sites:
-						if not (bool(site.get("constructing", false)) or bool(site.get("site_ready", false))):
-							continue
-						if int(site.get("assigned_builders", 0)) >= max_builders:
-							continue
+					# ② 건축 사이트 — Sprint 25: 여러 현장이면 흩어서 배정, 한 현장에 여럿이면 협동 가속 (사이트당 최대 5명)
+					var site := _pick_construction_site(sites, ux, max_builders)
+					if not site.is_empty():
 						site["assigned_builders"] = int(site.get("assigned_builders", 0)) + 1
-						var cnt := int(site["assigned_builders"])
 						var sx := float(site.get("x", 0.0))
 						u["x"] = move_toward(ux, sx, speed * 1.1 * delta)
 						if absf(float(u["x"]) - sx) < 40.0:
 							# 실제 작업 중인 목수 수를 세어 두고, 유닛 루프가 끝난 뒤 한 번에 진행률을 올린다
-							# (목수 수 가속: 1명 x1.0 · 2명 x1.6 · 3명 x2.1 — build_sec는 목수 1명 기준)
+							# (목수 수 가속: 1명 x1.0 · 2명 x1.6 · 3명 x2.1 · 4명 x2.5 · 5명 x2.8 — build_sec는 목수 1명 기준)
 							site["working_builders"] = int(site.get("working_builders", 0)) + 1
 							u["attack_timer"] = 0.25
 						busy = true
-						break
 				if not busy:
 					# ③ 벌목 (숲 cut_orders만큼 나무 베기)
 					for f in forests:
@@ -8535,7 +8558,7 @@ func _update_units(delta: float) -> void:
 				else:
 					u["x"] = move_toward(ux, 150.0, off_spd * delta)
 
-	# 건축 진행률: 이번 프레임에 실제로 작업한 목수 수(1~3명)에 따라 가속해 한 번에 반영
+	# 건축 진행률: 이번 프레임에 실제로 작업한 목수 수(1~5명)에 따라 가속해 한 번에 반영
 	for site in sites:
 		var wb := int(site.get("working_builders", 0))
 		if wb <= 0 or not bool(site.get("constructing", false)):

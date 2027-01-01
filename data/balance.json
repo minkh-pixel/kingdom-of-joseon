@@ -674,14 +674,15 @@
         "note": "표준 구성"
       },
       "unlock_features": [
-        "활잡이 1·목수 1 시작 (궁장·활 상점 없음)",
-        "채석장이 성벽 안쪽",
+        "활잡이 1·목수 1 시작 · 궁장 없음 · 기본 활 상점 운영",
+        "채석장이 첫 번째 서쪽 귀문 바로 안쪽",
         "조랑말 시작 탈것",
         "히든피스: 장승·솟대·돌탑"
       ],
       "has_general": false,
-      "has_archer_shop": false,
-      "quarry_x": -880.0,
+      "has_archer_shop": true,
+      "archer_shop_requires_general": false,
+      "quarry_x": -3160.0,
       "mount_unlock": "horse",
       "bg_profile": {
         "style": "misty_exile",
@@ -806,6 +807,7 @@
       ],
       "has_general": true,
       "has_archer_shop": true,
+      "archer_shop_requires_general": true,
       "mount_unlock": "bull",
       "general_join": {
         "x": 5600.0,
@@ -2064,7 +2066,7 @@
     },
     {
       "id": "dt_30",
-      "x": -3199.0,
+      "x": -2656.0,
       "zone": "서쪽 내곽",
       "label": "서쪽 들판 소나무",
       "thick": false
@@ -3396,9 +3398,10 @@
       1.0,
       1.6,
       2.1,
-      2.5
+      2.5,
+      2.8
     ],
-    "max_builders_per_site": 3,
+    "max_builders_per_site": 5,
     "night_pause": true,
     "times_sec": {
       "wall_tier_1": 2.0,
