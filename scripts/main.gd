@@ -6539,7 +6539,7 @@ func apply_debug_action(action: String) -> bool:
 			for ui_ob in range(units.size() - 1, -1, -1):
 				if int(units[ui_ob]["job"]) == Job.OFFICER:
 					units.remove_at(ui_ob)
-			_spawn_unit(Job.OFFICER, -120.0)
+			_spawn_unit(Job.OFFICER, -300.0)
 			for k_ob in range(2):
 				_spawn_dokkaebi(-1, "normal")
 				var de_ob: Dictionary = dokkaebis[dokkaebis.size() - 1]
@@ -11001,7 +11001,8 @@ func _get_debug_status_text() -> String:
 	for w in walls:
 		if bool(w.get("outer", false)):
 			outer_txt.append("%s:%s" % [str(w.get("id", "")).replace("wall_", ""), "Lv%d" % int(w["tier"]) if int(w["tier"]) > 0 else "\u2014"])
-	var ap_dbg := get_archer_defense_plan([])
+	var gp_dbg := get_gate_attack_party()
+	var ap_dbg := get_archer_defense_plan(gp_dbg.get("archers", []))
 	var off_dbg: Array = []
 	for u_dbg in units:
 		if int(u_dbg["job"]) == Job.OFFICER:
@@ -11010,6 +11011,8 @@ func _get_debug_status_text() -> String:
 	var ap_txt := "서 %d · 동 %d" % [int(ap_dbg["west"]), int(ap_dbg["east"])]
 	if int(ap_dbg["center"]) > 0:
 		ap_txt += " · 중앙 %d" % int(ap_dbg["center"])
+	if bool(gp_dbg.get("active", false)):
+		ap_txt += " (공략 파견 %d)" % int(gp_dbg.get("support_count", 0))
 	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n활잡이 %s · 무관 [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · K 어보낙하 · L 어보탈취 · Q/H/J/2/3 먼 구역 · - 궁수배치 · = 무관벽 · , 무관몸빵 · . 귀문공략 · /·\\ 시점" % [
 		king_x, get_sector_name_at(king_x), rng.x, rng.y,
 		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(), terr_b.x, terr_b.y,
