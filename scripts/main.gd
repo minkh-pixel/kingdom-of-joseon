@@ -6087,7 +6087,7 @@ func get_nearby_guide_text() -> String:
 # ---------------- Sprint 13: 디버그 단축 (F9) ----------------
 func toggle_debug_mode() -> bool:
 	debug_mode = not debug_mode
-	add_banner(("개발자 모드 ON — 좌표·웨이브·디버그 키 표시 (N 밤/낮 · R 비 · C 엽전 · W 엽전 드롭 · E 성벽 · B 전투 · F2 탈것 · F3 보장옥 · F4 섬이벤트 · F5 성벽티어 · F6 인트로 · F7 주머니)" if debug_mode else "유저 모드로 전환했습니다"), 2.5)
+	add_banner(("개발자 모드 ON — 좌표·웨이브·디버그 키 표시 (N 밤/낮 · R 비 · C 엽전 · W 엽전 드롭 · E 성벽 · B 전투 · F2 탈것 · F3 보장옥 · F4 섬이벤트 · F5 성벽티어 · F6 인트로 · F7 주머니 · F8 활 상점 · F9 목수 분산 · F10 목수 협동)" if debug_mode else "유저 모드로 전환했습니다"), 2.5)
 	if btn_dev != null:
 		btn_dev.text = "개발자 모드: 켬 (F1)" if debug_mode else "개발자 모드: 끔 (F1)"
 	if debug_label != null:
@@ -6136,6 +6136,9 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_F5: action = "wall_tier"
 		KEY_F6: action = "replay_intro"
 		KEY_F7: action = "pouch_demo"
+		KEY_F8: action = "shop_bow"
+		KEY_F9: action = "builder_spread_demo"
+		KEY_F10: action = "builder_coop_demo"
 	if action == "":
 		return false
 	return apply_debug_action(action)
@@ -6406,6 +6409,46 @@ func apply_debug_action(action: String) -> bool:
 			else:
 				pouch_ui_trigger("gain", 3)
 			add_banner("디버그: 엽전 주머니 표시", 1.5)
+			return true
+		"shop_bow":
+			# Sprint 25 라이브 확인: 유배도 활 상점 위치로 이동
+			for sh_dbg in shops:
+				if str(sh_dbg.get("id", "")) == "shop_bow":
+					king_x = float(sh_dbg["x"])
+					return true
+			return false
+		"builder_spread_demo":
+			# Sprint 25 라이브 확인: 인접한 두 현장(성벽 Lv.3 7초 · 망루 Lv.2 6초)에 목수 2명이 흩어져 1명씩 짓는다
+			var hp_arr_bs: Array = balance.get_value("walls", "hp_by_tier", [0, 30, 70, 140])
+			var wd_bs: Dictionary = walls[0]
+			wd_bs["tier"] = 2
+			wd_bs["max_hp"] = float(hp_arr_bs[2])
+			wd_bs["hp"] = float(hp_arr_bs[2])
+			_begin_construction(wd_bs, "wall_tier_3", 3)
+			for twd in towers:
+				if str(twd.get("id", "")) == "tower_L":
+					twd["tier"] = 1
+					_begin_construction(twd, "tower_tier_2", 2)
+					break
+			for ui_bs in range(units.size() - 1, -1, -1):
+				if int(units[ui_bs]["job"]) == Job.BUILDER:
+					units.remove_at(ui_bs)
+			_spawn_unit(Job.BUILDER, -885.0)
+			_spawn_unit(Job.BUILDER, -885.0)
+			king_x = -885.0
+			add_banner("디버그: 목수 분산 데모 — 목수 2명이 성벽 Lv.3·망루 Lv.2에 1명씩", 2.5)
+			return true
+		"builder_coop_demo":
+			# Sprint 25 라이브 확인: 한 현장(본진 3단계 16초)에 목수 4명이 협동(x2.5 → 6.4초)
+			town_center["tier"] = 2
+			_begin_construction(town_center, "town_tier_3", 3)
+			for ui_bc in range(units.size() - 1, -1, -1):
+				if int(units[ui_bc]["job"]) == Job.BUILDER:
+					units.remove_at(ui_bc)
+			for bi_bc in range(4):
+				_spawn_unit(Job.BUILDER, 0.0)
+			king_x = 0.0
+			add_banner("디버그: 목수 협동 데모 — 본진 3단계 공사에 목수 4명 (x2.5 → 6.4초)", 2.5)
 			return true
 		"battle":
 			# 야간 전투 테스트: 밤으로 전환하고 세자 쪽 성벽 앞에 단단한 도깨비 3마리 배치

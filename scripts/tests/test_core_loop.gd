@@ -5477,6 +5477,34 @@ func _init() -> void:
 		t5_25 += 0.1
 	_assert(bool(main.farm_plots[0].get("built", false)) == true and absf(t5_25 - 0.89) < 0.25 and t5_25 <= t4_25 + 0.05, "S25-4: 목수 5명이 같은 논을 %.2f초에 완공 (x2.8 — 2.5/2.8=0.89초, 4명 %.2f초보다 빠름)" % [t5_25, t4_25])
 
+	# --- 25-5. 디버그 키 F8~F10 (라이브 확인용) ---
+	main.debug_mode = true
+	main.restart_game()
+	main.has_quarry_tech = true
+	var f8_ok: bool = main.apply_debug_action("shop_bow")
+	_assert(f8_ok == true and is_equal_approx(main.king_x, 1265.0), "S25-5: 디버그 F8 — 유배도 활 상점(x=1265)으로 이동")
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.dropped_coins.clear()
+	main.king_coins = 10
+	var f9_ok: bool = main.apply_debug_action("builder_spread_demo")
+	main.step_simulation(0.05)
+	_assert(f9_ok == true and bool(main.walls[0].get("constructing", false)) and int(main.walls[0]["build_target"]) == 3 and int(main.towers[0]["tier"]) == 1 and bool(main.towers[0].get("constructing", false)) and int(main.towers[0]["build_target"]) == 2, "S25-5: 디버그 F9 — 인접 두 현장(성벽 Lv.3·망루 Lv.2) 동시 공사 준비")
+	_assert(int(main.walls[0]["assigned_builders"]) == 1 and int(main.towers[0]["assigned_builders"]) == 1 and main.count_units(main.Job.BUILDER) == 2, "S25-5: 디버그 F9 — 목수 2명이 두 현장에 1명씩 분산 (%d / %d)" % [int(main.walls[0]["assigned_builders"]), int(main.towers[0]["assigned_builders"])])
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.dropped_coins.clear()
+	var f10_ok: bool = main.apply_debug_action("builder_coop_demo")
+	main.step_simulation(0.05)
+	_assert(f10_ok == true and bool(main.town_center.get("constructing", false)) and int(main.town_center["build_target"]) == 3 and main.count_units(main.Job.BUILDER) == 4 and int(main.town_center["working_builders"]) == 4 and is_equal_approx(main._builder_factor(4), 2.5), "S25-5: 디버그 F10 — 본진 3단계 공사에 목수 4명 협동 (x2.5 → 6.4초 · 작업 %d명)" % int(main.town_center["working_builders"]))
+	main.debug_mode = false
+
 	main.queue_free()
 
 	if failures.is_empty():
