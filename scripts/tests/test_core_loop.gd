@@ -2564,6 +2564,13 @@ func _init() -> void:
 	main.vault_jades = 0
 	_assert(main.command_squad_attack_small_gate(-1) == false, "S17: 무관이 없으면 작은 귀문 공략 불가")
 	main._spawn_unit(main.Job.OFFICER, float(main.small_gates[0]["x"]) + 100.0)
+	# Sprint 32 (41번): 수비 도깨비가 이제 무관을 실제로 공격한다(무반응 버그 수정) — 이 검사는 귀문 파괴·보상·수비 제거만 보도록 무관 내구도를 잠시 높인다
+	var old_off_max17: float = float(main.balance.data["officer"].get("max_hp", 8.0))
+	main.balance.data["officer"]["max_hp"] = 90.0
+	for _u17o in range(main.units.size()):
+		if int(main.units[_u17o]["job"]) == main.Job.OFFICER:
+			main.units[_u17o]["max_hp"] = 90.0
+			main.units[_u17o]["hp"] = 90.0
 	var cmd_ok17: bool = main.command_squad_attack_small_gate(-1)
 	var sg_elapsed17 := 0.0
 	for _i17 in range(250):
@@ -2576,6 +2583,7 @@ func _init() -> void:
 		if int(e17d.get("gate_guard_side", 0)) == -1:
 			guards_left17 += 1
 	_assert(cmd_ok17 and bool(main.small_gates[0]["destroyed"]) and main.is_victory == false and main.squad_order_active == false, "S17: 낮에 무관 분대가 %.1f초 만에 작은 귀문 파괴 (큰 귀문 승리 조건은 유지)" % sg_elapsed17)
+	main.balance.data["officer"]["max_hp"] = old_off_max17
 	_assert(main.king_coins == 5 and main.dropped_coins.size() >= 6 and main.get_total_jades() == 1 and main.autosave_events.has("small_gate_destroyed_small_gate_L") and guards_left17 == 0, "S17/S18: 작은 귀문 파괴 보상 엽전 6닢(바닥 물리 엽전)·옥 +1 · 수비 도깨비 제거 · 자동 저장")
 	# 유저 모드 안내 (활성화 시점·미션 기한)
 	main.restart_game()
@@ -5034,13 +5042,13 @@ func _init() -> void:
 	main.restart_game()
 	main.has_quarry_tech = true
 	var steps24: Array = main.get_intro_steps()
-	_assert(steps24.size() == 4 and str(steps24[0]["scene"]) == "hanyang_ruins" and str(steps24[1]["scene"]) == "exile_shore" and str(steps24[2]["id"]) == "peddler_gift" and int(steps24[2]["reward_coins"]) == 2 and str(steps24[3]["scene"]) == "base_enter", "S24-3: 인트로 4단계 — 폐허 한양 활잡이 → 세자 상봉 → 보부상 엽전 2닢 → 본진 진입")
-	_assert(str(steps24[0]["text"]).contains("어보") and str(steps24[0]["text"]).contains("활잡이") and str(steps24[2]["text"]).contains("보부상") and bool(main.balance.get_value("intro_flow", "skippable", false)) == true, "S24-3: 스토리 연결(어보 든 활잡이·보부상 지원) · 건너뛰기 가능")
+	_assert(steps24.size() == 6 and str(steps24[0]["scene"]) == "peaceful_palace" and str(steps24[1]["scene"]) == "rebellion_exile" and str(steps24[2]["scene"]) == "hanyang_ruins" and str(steps24[3]["scene"]) == "general_seal" and str(steps24[4]["scene"]) == "exile_shore" and str(steps24[5]["id"]) == "base_start" and int(steps24[5]["reward_coins"]) == 2 and str(steps24[5]["scene"]) == "base_enter", "S24-3 → S32-40: 인트로 6단계 — 평화 궁궐 → 반란·유배 → 찬탈자·귀문 → 장군이 어보 맡김 → 유배 섬 도착 → 픽셀아트 본진(엽전 2닢)")
+	_assert(str(steps24[0]["text"]).contains("어린 세자") and str(steps24[0]["text"]).contains("아버지 왕") and str(steps24[3]["text"]).contains("어보") and str(steps24[3]["text"]).contains("장군") and str(steps24[4]["text"]).contains("활잡이") and bool(main.balance.get_value("intro_flow", "skippable", false)) == true, "S24-3 → S32-40: 스토리 연결(유배 이유·장군이 맡긴 어보·활잡이 도착) · 건너뛰기 가능")
 	_assert(main.intro_active == false and main.intro_completed == true, "S24-3: restart_game은 인트로 없이 바로 시작")
 	var coins_pre24: int = main.king_coins
 	var timer_pre24: float = main.phase_timer
 	main.begin_intro()
-	_assert(main.is_intro_active() == true and main.intro_step_index == 0 and str(main.get_intro_current_step()["id"]) == "hanyang_archer", "S24-3: begin_intro로 첫 장면 시작")
+	_assert(main.is_intro_active() == true and main.intro_step_index == 0 and str(main.get_intro_current_step()["id"]) == "palace_peace", "S24-3 → S32-40: begin_intro로 첫 장면(평화로운 궁궐) 시작")
 	main.step_simulation(0.5)
 	_assert(main.intro_active == true and is_equal_approx(main.phase_timer, timer_pre24), "S24-3: 인트로 동안 낮 타이머·시뮬레이션 정지 (phase_timer %.1f 유지)" % main.phase_timer)
 	var skip_ok24: bool = main.skip_intro()
@@ -5057,7 +5065,7 @@ func _init() -> void:
 	main.wildlife.clear()
 	main.campfire_wildlife_timer = 999.0
 	main.begin_intro()
-	for _s24m in range(3):
+	for _s24m in range(5):
 		for _w24m in range(80):
 			main.step_simulation(0.1)
 		main.advance_intro()
@@ -5065,11 +5073,11 @@ func _init() -> void:
 			main.step_simulation(0.1)
 	for _w24mc in range(80):
 		main.step_simulation(0.1)
-	# Sprint 31 (38번) 의도된 변경: 인트로는 자동으로 넘어가지 않는다 — 3장면을 직접 넘긴 뒤 4장면 마지막 상태에서 [시작하기]를 기다린다
-	_assert(main.intro_active == true and main.intro_completed == false and main.intro_step_index == 3 and main.is_intro_step_settled() == true and main.king_coins == coins_pre24 + 2, "S24-3 → S31-38: 인트로 수동 넘기기(의도된 변경) — 3장면을 넘겨 4장면 마지막 상태에서 대기 · 보부상 엽전 2닢 지급 후 %d닢 유지" % main.king_coins)
+	# Sprint 31 (38번) → Sprint 32 (40번): 6장면 수동 넘기기 — 5장면을 넘긴 뒤 6장면 마지막 상태에서 [시작하기]를 기다린다
+	_assert(main.intro_active == true and main.intro_completed == false and main.intro_step_index == 5 and main.is_intro_step_settled() == true and main.king_coins == coins_pre24, "S24-3 → S32-40: 인트로 수동 넘기기 — 5장면을 넘겨 6장면(픽셀아트 본진) 마지막 상태에서 대기 · 엽전 보상은 [시작하기] 때 %d닢 유지" % main.king_coins)
 	var adv24_ok: bool = main.advance_intro()
 	main.step_simulation(0.2)
-	_assert(adv24_ok == true and main.intro_active == false and main.intro_completed == true and main.king_coins == coins_pre24 + 2 and main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.BUILDER) == 1, "S24-3 → S31-38: 4장면에서 [시작하기](advance_intro) → 게임 진입 — 엽전 %d닢 · 시작 구성 활잡이 1+목수 1 유지" % main.king_coins)
+	_assert(adv24_ok == true and main.intro_active == false and main.intro_completed == true and main.king_coins == coins_pre24 + 2 and main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.BUILDER) == 1, "S24-3 → S32-40: 6장면에서 [시작하기](advance_intro) → 게임 진입 — 엽전 %d닢 · 시작 구성 활잡이 1+목수 1 유지" % main.king_coins)
 
 	# --- 24-4. 섬별 배경 차별화 + 영토는 배경 성벽으로 ---
 	var bg_styles24: Array = []
@@ -6929,9 +6937,9 @@ func _init() -> void:
 	main.campfire_wildlife_timer = 999.0
 	var steps32: Array = main.get_intro_steps()
 	var total32: float = main.get_intro_total_sec()
-	_assert(steps32.size() == 4 and is_equal_approx(total32, 27.0), "S30-32: 인트로 4장면 총 재생 %.1f초 (기존 12.0초에서 27.0초로 확대)" % total32)
-	_assert(is_equal_approx(float(steps32[0]["sec"]), 6.5) and is_equal_approx(float(steps32[1]["sec"]), 7.0) and is_equal_approx(float(steps32[2]["sec"]), 7.0) and is_equal_approx(float(steps32[3]["sec"]), 6.5) and float(steps32[0].get("cam_from", 0.0)) != float(steps32[0].get("cam_to", 0.0)) and float(steps32[1].get("cam_from", 0.0)) != float(steps32[1].get("cam_to", 0.0)) and float(steps32[2].get("cam_from", 0.0)) != float(steps32[2].get("cam_to", 0.0)) and float(steps32[3].get("cam_from", 0.0)) != float(steps32[3].get("cam_to", 0.0)), "S30-32: 장면 체류 6.5·7.0·7.0·6.5초 + 네 장면 모두 카메라 패닝(cam_from→cam_to)")
-	_assert(float(steps32[0].get("fade_in", 0.0)) > 0.0 and float(steps32[0].get("fade_out", 0.0)) > 0.0 and float(steps32[0].get("caption_delay", 0.0)) > 0.0 and float(steps32[0].get("caption_type_sec", 0.0)) > 0.0 and int(steps32[2].get("reward_coins", 0)) == 2, "S30-32: 장면마다 페이드 인/아웃·자막 지연·타이핑 시간, 보부상 장면 보상 2닢 유지")
+	_assert(steps32.size() == 6 and is_equal_approx(total32, 39.5), "S30-32 → S32-40: 인트로 6장면 총 재생 %.1f초 (Sprint 31 4장면 27.0초 → Sprint 32 6장면 39.5초)" % total32)
+	_assert(is_equal_approx(float(steps32[0]["sec"]), 6.0) and is_equal_approx(float(steps32[1]["sec"]), 6.5) and is_equal_approx(float(steps32[2]["sec"]), 7.0) and is_equal_approx(float(steps32[3]["sec"]), 6.5) and is_equal_approx(float(steps32[4]["sec"]), 7.0) and is_equal_approx(float(steps32[5]["sec"]), 6.5) and float(steps32[0].get("cam_from", 0.0)) != float(steps32[0].get("cam_to", 0.0)) and float(steps32[1].get("cam_from", 0.0)) != float(steps32[1].get("cam_to", 0.0)) and float(steps32[2].get("cam_from", 0.0)) != float(steps32[2].get("cam_to", 0.0)) and float(steps32[3].get("cam_from", 0.0)) != float(steps32[3].get("cam_to", 0.0)) and float(steps32[4].get("cam_from", 0.0)) != float(steps32[4].get("cam_to", 0.0)) and float(steps32[5].get("cam_from", 0.0)) != float(steps32[5].get("cam_to", 0.0)), "S30-32 → S32-40: 장면 체류 6.0·6.5·7.0·6.5·7.0·6.5초 + 여섯 장면 모두 카메라 패닝(cam_from→cam_to)")
+	_assert(float(steps32[0].get("fade_in", 0.0)) > 0.0 and float(steps32[0].get("fade_out", 0.0)) > 0.0 and float(steps32[0].get("caption_delay", 0.0)) > 0.0 and float(steps32[0].get("caption_type_sec", 0.0)) > 0.0 and int(steps32[5].get("reward_coins", 0)) == 2, "S30-32 → S32-40: 장면마다 페이드 인/아웃·자막 지연·타이핑 시간, 마지막 장면(base_start) 보상 2닢 유지")
 	main.begin_intro()
 	var st32a: Dictionary = main.get_intro_stage_state()
 	_assert(is_equal_approx(float(st32a["fade"]), 1.0) and is_equal_approx(float(st32a["cam_pan"]), float(steps32[0]["cam_from"])) and is_equal_approx(float(st32a["caption_reveal"]), 0.0) and main.intro_caption_text == "", "S30-32: 장면 시작 — 페이드 인(검은 화면 100%%) · 카메라 %.0f · 자막 타이핑 전" % float(st32a["cam_pan"]))
@@ -6956,9 +6964,9 @@ func _init() -> void:
 	for _adv32 in range(4):
 		main.step_simulation(0.1)
 	var st32d: Dictionary = main.get_intro_stage_state()
-	_assert(main.intro_step_index == 1 and main.intro_active == true and main.intro_step_elapsed < 0.25 and float(st32d["fade"]) > 0.5 and str(main.get_intro_current_step()["scene"]) == "exile_shore", "S30-32 → S31-38: 넘어가기 뒤 2번째 장면(유배도 물가)으로 전환 — 새 장면도 페이드 인(%.2f)부터" % float(st32d["fade"]))
+	_assert(main.intro_step_index == 1 and main.intro_active == true and main.intro_step_elapsed < 0.25 and float(st32d["fade"]) > 0.5 and str(main.get_intro_current_step()["scene"]) == "rebellion_exile", "S30-32 → S32-40: 넘어가기 뒤 2번째 장면(반란·유배)으로 전환 — 새 장면도 페이드 인(%.2f)부터" % float(st32d["fade"]))
 	var sc32 := str(main.get_intro_current_step()["scene"])
-	var _sc32_check: bool = sc32 == "exile_shore"
+	var _sc32_check: bool = sc32 == "rebellion_exile"
 	# 3번째 장면(보부상, 누적 13.5초) 중간에서 건너뛰기 → 엽전 2닢 1회만
 	main.restart_game()
 	main.has_quarry_tech = true
@@ -6969,9 +6977,9 @@ func _init() -> void:
 		main.advance_intro()
 		for _s32w in range(5):
 			main.step_simulation(0.1)
-	_assert(main.intro_active == true and main.intro_step_index == 2 and str(main.get_intro_current_step()["id"]) == "peddler_gift" and main.king_coins == 10, "S30-32 → S31-38: 넘어가기 2번 → 3번째 장면(보부상) 진행 중 · 보부상 보상은 아직 지급 전(엽전 %d)" % main.king_coins)
+	_assert(main.intro_active == true and main.intro_step_index == 2 and str(main.get_intro_current_step()["id"]) == "demon_tide" and main.king_coins == 10, "S30-32 → S32-40: 넘어가기 2번 → 3번째 장면(찬탈자·귀문) 진행 중 · 엽전 보상은 아직 지급 전(엽전 %d)" % main.king_coins)
 	var skip32: bool = main.skip_intro()
-	_assert(skip32 == true and main.intro_active == false and main.intro_completed == true and main.king_coins == 12 and main.skip_intro() == false and main.king_coins == 12, "S30-32: 3번째 장면에서 건너뛰기 — 보부상 엽전 2닢 1회만 지급(%d→%d) · 중복 없음" % [10, main.king_coins])
+	_assert(skip32 == true and main.intro_active == false and main.intro_completed == true and main.king_coins == 12 and main.skip_intro() == false and main.king_coins == 12, "S30-32 → S32-40: 3번째 장면에서 건너뛰기 — 엽전 2닢 1회만 지급(%d→%d) · 중복 없음" % [10, main.king_coins])
 	# Sprint 31 (38번) 의도된 변경: Esc = 전체 건너뛰기(즉시 본진 · 엽전 2닢 1회), Enter/Space = 다음 장면 넘어가기
 	main.restart_game()
 	main.has_quarry_tech = true
@@ -7001,7 +7009,7 @@ func _init() -> void:
 	main.wildlife.clear()
 	main.campfire_wildlife_timer = 999.0
 	main.begin_intro()
-	for _s32e in range(3):
+	for _s32e in range(5):
 		for _w32e in range(80):
 			main.step_simulation(0.1)
 		main.advance_intro()
@@ -7009,10 +7017,10 @@ func _init() -> void:
 			main.step_simulation(0.1)
 	for _w32e3 in range(90):
 		main.step_simulation(0.1)
-	_assert(main.intro_active == true and main.intro_step_index == 3 and main.is_intro_step_settled() == true and main.intro_time >= 28.0 and main.king_coins == 12 and main.get_intro_advance_label() == "시작하기", "S30-32 → S31-38: 장면 3번 넘김 뒤 30초 경과(%.1f초) — 자동 완료 없음 · 4장면(본진 도착) 마지막 상태에서 대기 · 버튼 '%s'" % [main.intro_time, main.get_intro_advance_label()])
+	_assert(main.intro_active == true and main.intro_step_index == 5 and main.is_intro_step_settled() == true and main.intro_time >= 34.0 and main.king_coins == 10 and main.get_intro_advance_label() == "시작하기", "S30-32 → S32-40: 장면 5번 넘김 뒤 40초 경과(%.1f초) — 자동 완료 없음 · 6장면(픽셀아트 본진) 마지막 상태에서 대기 · 버튼 '%s'" % [main.intro_time, main.get_intro_advance_label()])
 	var fin32: bool = main.advance_intro()
-	_assert(fin32 == true and main.intro_active == false and main.intro_completed == true and main.king_coins == 12 and main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.BUILDER) == 1, "S30-32 → S31-38: 마지막 장면에서 [시작하기] → 게임 시작 · 엽전 %d닢 · 활잡이 1+목수 1 시작 구성" % main.king_coins)
-	_assert(is_equal_approx(float(main.balance.get_value("intro_flow", "total_sec", 0.0)), 27.0) and str(main.balance.get_value("intro_flow", "steps", [])[0].get("note", "")).contains("패닝"), "S30-32: balance.json intro_flow에 총 시간(27.0)과 장면별 연출 노트 기록")
+	_assert(fin32 == true and main.intro_active == false and main.intro_completed == true and main.king_coins == 12 and main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.BUILDER) == 1, "S30-32 → S32-40: 마지막 장면에서 [시작하기] → 게임 시작 · 엽전 %d닢 · 활잡이 1+목수 1 시작 구성" % main.king_coins)
+	_assert(is_equal_approx(float(main.balance.get_value("intro_flow", "total_sec", 0.0)), 39.5) and str(main.balance.get_value("intro_flow", "steps", [])[0].get("note", "")).contains("패닝"), "S30-32 → S32-40: balance.json intro_flow에 총 시간(39.5)과 장면별 연출 노트 기록")
 
 	# --- 30-30. 성능 캐시 정확성 (캐시 값 == 원래 순회 계산) ---
 	main.restart_game()
@@ -7257,17 +7265,13 @@ func _init() -> void:
 	for _i38b in range(40):
 		main.step_simulation(0.1)
 	_assert(main.intro_step_index == 0 and main.intro_active == true and main.intro_caption_text == str(main.get_intro_current_step()["text"]) and is_equal_approx(float(main.get_intro_stage_state()["cam_pan"]), float(main.get_intro_current_step()["cam_to"])), "S31-38: 10.5초까지 더 기다려도 자동으로 넘어가지 않는다 — 자막·패닝 마지막 상태 유지, 글을 충분히 읽음")
-	for _s38 in range(2):
+	for _s38 in range(5):
 		main.advance_intro()
 		for _w38 in range(5):
 			main.step_simulation(0.1)
-	_assert(main.intro_step_index == 2 and str(main.get_intro_current_step()["id"]) == "peddler_gift" and main.king_coins == 10 and main.get_intro_advance_label() == "넘어가기", "S31-38: 넘어가기 2번 → 3장면(보부상) · 보상은 장면을 마칠 때 지급(엽전 %d)" % main.king_coins)
+	_assert(main.intro_step_index == 5 and str(main.get_intro_current_step()["id"]) == "base_start" and main.king_coins == 10 and main.get_intro_advance_label() == "시작하기" and main.is_intro_last_step() == true and bool(main.get_intro_stage_state()["is_last"]) == true, "S31-38 → S32-40: 넘어가기 5번 → 6장면(base_start) · 마지막 장면 버튼 '시작하기' · 엽전 보상은 마치기 전까지 %d닢" % main.king_coins)
 	main.advance_intro()
-	for _w38b in range(5):
-		main.step_simulation(0.1)
-	_assert(main.intro_step_index == 3 and main.king_coins == 12 and main.is_intro_last_step() == true and main.get_intro_advance_label() == "시작하기" and bool(main.get_intro_stage_state()["is_last"]) == true, "S31-38: 보부상 장면을 마치며 엽전 2닢 지급(%d→%d) · 4장면 버튼은 '시작하기'" % [10, main.king_coins])
-	main.advance_intro()
-	_assert(main.intro_active == false and main.intro_completed == true and main.king_coins == 12 and main.advance_intro() == false, "S31-38: 4장면 [시작하기] → 게임 진입 · 엽전 2닢은 1회만 · 종료 후 advance_intro 무시")
+	_assert(main.intro_active == false and main.intro_completed == true and main.king_coins == 12 and main.advance_intro() == false, "S31-38 → S32-40: 6장면 [시작하기] → 게임 진입 · 엽전 2닢 1회 지급(10→12) · 종료 후 advance_intro 무시")
 	main.restart_game()
 	main.has_quarry_tech = true
 	main.begin_intro()
@@ -7311,6 +7315,231 @@ func _init() -> void:
 	var fog39: Dictionary = gfx39.get("fog_alpha_by_island", {}) if gfx39.get("fog_alpha_by_island", {}) is Dictionary else {}
 	var motes39: Dictionary = gfx39.get("motes_per_phase", {}) if gfx39.get("motes_per_phase", {}) is Dictionary else {}
 	_assert(fog39.has("misty_exile") and fog39.has("maple_hills") and fog39.has("ganghwa_mudflat") and fog39.has("hanyang_ruins") and int(motes39.get("day", 0)) >= 8 and int(gfx39.get("wind_streaks", 0)) >= 2 and int(gfx39.get("ember_count", 0)) >= 4 and int(gfx39.get("fog_bands", 0)) >= 3, "S31-39: 전 섬 4종 수평선 안개 띠(3겹) · 환경 입자(낮 %d개) · 바람결 %d · 불티 %d개 설정" % [int(motes39.get("day", 0)), int(gfx39.get("wind_streaks", 0)), int(gfx39.get("ember_count", 0))])
+
+	# --- 32-40. 스토리 인트로 6장면 개편 — 세자가 왜 유배됐는지부터, 물건 명칭은 어보(御寶) ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.wildlife.clear()
+	main.campfire_wildlife_timer = 999.0
+	var has_intro_note40: bool = main.has_method("_draw_intro_scene") and main.has_method("_intro_scene_peaceful_palace") and main.has_method("_intro_scene_rebellion_exile") and main.has_method("_intro_scene_hanyang_ruins") and main.has_method("_intro_scene_general_seal") and main.has_method("_intro_scene_exile_shore") and main.has_method("_intro_scene_base_enter") and main.has_method("_intro_seal_icon")
+	_assert(has_intro_note40, "S32-40: 인트로 6장면 그리기 함수 — 평화 궁궐·반란 유배·찬탈자 귀문·장군 어보·유배 섬·픽셀아트 본진 + 어보 아이콘")
+	var i40: Dictionary = main.balance.data.get("intro_flow", {})
+	_assert(str(i40.get("item_name", "")) == "어보" and str(i40.get("item_hanja", "")) == "御寶", "S32-40: 인트로 물건 명칭 확정 — 어보(御寶) (옥 아님)")
+	var st40: Array = i40.get("steps", [])
+	var order40: Array = []
+	var lines_ok40 := true
+	var names_ok40 := true
+	for s40 in st40:
+		order40.append(str(s40.get("scene", "")))
+		var tx40 := str(s40.get("text", ""))
+		if tx40.split("\n").size() > 2 or tx40 == "" or str(s40.get("title", "")) == "":
+			lines_ok40 = false
+		if tx40.contains("옥을") or tx40.contains("옥이") or tx40.contains("옥 3") or tx40.contains("옥을 "):
+			names_ok40 = false
+	_assert(st40.size() == 6 and order40 == ["peaceful_palace", "rebellion_exile", "hanyang_ruins", "general_seal", "exile_shore", "base_enter"], "S32-40: 6장면 순서 — %s" % str(order40))
+	_assert(lines_ok40 and names_ok40, "S32-40: 장면마다 제목·문구 1~2줄 유지 · 물건을 '옥'이 아니라 '어보'로 일관 표기")
+	_assert(str(st40[0].get("text", "")).contains("어린 세자") and str(st40[0].get("text", "")).contains("아버지 왕") and str(st40[1].get("text", "")).contains("반란") and str(st40[1].get("text", "")).contains("유배 섬"), "S32-40: 1장면 평화 궁궐(어린 세자·아버지 왕) → 2장면 반란으로 아버지 밀려나고 세자 유배")
+	var txt3_40 := str(st40[2].get("text", ""))
+	_assert(txt3_40.contains("찬탈") and txt3_40.contains("귀신") and txt3_40.contains("도깨비") and txt3_40.contains("보랏빛 귀문") and txt3_40.contains("폐허"), "S32-40: 3장면 — 찬탈자가 귀신에 씌어 도깨비를 부리고 본토가 폐허·보랏빛 귀문")
+	var txt4_40 := str(st40[3].get("text", ""))
+	_assert(txt4_40.contains("장군") and txt4_40.contains("활잡이") and txt4_40.contains("어보") and txt4_40.contains("이 어보를 세자에게 전해라") and txt4_40.contains("조선을 다시 살릴 수 있다"), "S32-40: 4장면 — 장군이 활잡이에게 어보를 맡김: '이 어보를 세자에게 전해라... 조선을 다시 살릴 수 있다'")
+	_assert(str(st40[4].get("text", "")).contains("목숨") and str(st40[4].get("text", "")).contains("활잡이") and str(st40[4].get("text", "")).contains("세자") and str(st40[5].get("text", "")).contains("어보") and str(st40[5].get("scene", "")) == "base_enter", "S32-40: 5장면 장군 출정·활잡이 세자에게 닿음 → 6장면 픽셀아트 인게임(base_enter)으로 전환")
+	var intro_abo40 := 0
+	for s40b in st40:
+		if str(s40b.get("text", "")).contains("어보"):
+			intro_abo40 += 1
+	_assert(intro_abo40 >= 3 and int(st40[5].get("reward_coins", 0)) == 2 and is_equal_approx(float(i40.get("total_sec", 0.0)), 39.5), "S32-40: 어보 언급 %d개 장면 · 보부상 엽전 2닢 보상은 마지막 장면(base_start) · 총 39.5초" % intro_abo40)
+	# 6장면 전부 커버(좌우 비침 0) — 화면 비율 × 각 장면 패닝 범위
+	var cover_ok40 := true
+	var cover_bad40: Array = []
+	for vp40 in [Vector2(1280.0, 720.0), Vector2(1462.9, 720.0), Vector2(1600.0, 720.0), Vector2(1680.0, 720.0), Vector2(1280.0, 960.0), Vector2(1024.0, 720.0)]:
+		for s40c in st40:
+			for p40n in range(0, 11):
+				var pan40 := lerpf(float(s40c.get("cam_from", 0.0)), float(s40c.get("cam_to", 0.0)), float(p40n) / 10.0)
+				var base40 := 1000.0
+				var half40: float = maxf(780.0, vp40.x * 0.5 + 90.0)
+				var span40: Vector2 = main.get_intro_cover_span(base40, base40 + pan40, half40)
+				var l40: float = span40.x
+				var r40: float = span40.x + span40.y
+				var need_l40: float = minf(base40 - vp40.x * 0.5, base40 + pan40 - 780.0) - 0.01
+				var need_r40: float = maxf(base40 + vp40.x * 0.5, base40 + pan40 + 780.0) + 0.01
+				if l40 > need_l40 or r40 < need_r40:
+					cover_ok40 = false
+					cover_bad40.append("%s %.0fx%.0f pan %.0f" % [str(s40c.get("scene", "")), vp40.x, vp40.y, pan40])
+	var vy_ok40 := true
+	for ys40 in [Vector2(-120.0, 840.0), Vector2(-260.0, 980.0), Vector2(-280.0, 1000.0)]:
+		var vc40: Vector2 = main.get_intro_vertical_cover(ys40)
+		if vc40.x > minf(-260.0, ys40.x) or vc40.x + vc40.y < ys40.y:
+			vy_ok40 = false
+	_assert(cover_ok40 and vy_ok40, "S32-40: 6장면 × 비율 6종 × 패닝 11지점 전부 좌우 커버(비침 0) + 세로 커버 %s" % str(cover_bad40))
+	# 수동 넘기기 6장면 전체 순회 + 마지막 [시작하기] → 엽전 2닢 1회
+	main.begin_intro()
+	var seq_ok40 := true
+	for s40d in range(6):
+		if main.intro_step_index != s40d or str(main.get_intro_current_step()["scene"]) != str(st40[s40d]["scene"]):
+			seq_ok40 = false
+		for _w40a in range(72):
+			main.step_simulation(0.1)
+		if main.is_intro_step_settled() != true or main.intro_caption_text != str(st40[s40d]["text"]):
+			seq_ok40 = false
+		if s40d == 5:
+			if main.get_intro_advance_label() != "시작하기":
+				seq_ok40 = false
+		elif main.get_intro_advance_label() != "넘어가기":
+			seq_ok40 = false
+		if s40d < 5:
+			main.advance_intro()
+			for _w40b in range(6):
+				main.step_simulation(0.1)
+	_assert(seq_ok40 and main.king_coins == 10, "S32-40: 6장면 순회 — 장면마다 연출 종료 후 자막 전문·넘어가기 대기, 마지막만 '시작하기' · 엽전은 마치기 전까지 10닢")
+	main.advance_intro()
+	_assert(main.intro_active == false and main.intro_completed == true and main.king_coins == 12 and main.advance_intro() == false, "S32-40: 마지막 장면 [시작하기] → 게임 시작 · 보부상 엽전 2닢 1회 지급(10→12) · 중복 없음")
+	for s40e in range(6):
+		main.restart_game()
+		main.has_quarry_tech = true
+		main.begin_intro()
+		for _a40 in range(s40e):
+			main.advance_intro()
+			for _w40c in range(6):
+				main.step_simulation(0.1)
+		main.skip_intro()
+		if main.king_coins != 12 or main.skip_intro() != false or main.king_coins != 12:
+			seq_ok40 = false
+	_assert(seq_ok40, "S32-40: 어느 장면에서든 Esc/전체 건너뛰기 → 엽전 2닢 1회만(12닢) · 중복 없음")
+
+	# --- 32-41. 첫 귀문 도깨비 조우(약한 도깨비 1~2마리) + 난이도 수치 + 공격 무반응 수정 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.wildlife.clear()
+	main.campfire_wildlife_timer = 999.0
+	var fe41: Dictionary = main._first_encounter_cfg()
+	var weak41: Dictionary = main.get_variant_cfg("weak")
+	_assert(bool(fe41.get("enabled", false)) == true and bool(fe41.get("once_per_gate", false)) == true and int(fe41.get("count", 0)) >= 1 and int(fe41.get("count", 0)) <= 2 and float(fe41.get("trigger_radius", 0.0)) > 0.0, "S32-41: 첫 귀문 조우 설정 — 켜짐 · 귀문당 1회 · 약한 도깨비 %d마리 · 진입 반경 %.0fpx" % [int(fe41.get("count", 0)), float(fe41.get("trigger_radius", 0.0))])
+	var d1_hp41: float = (float(main.balance.get_value("dokkaebi", "base_hp", 3.4)) + 0.0 * float(main.balance.get_value("dokkaebi", "hp_per_day", 0.95))) * float(weak41.get("hp_mult", 1.0))
+	var w_speed41: float = float(main.balance.get_value("dokkaebi", "speed", 190.0)) * float(weak41.get("speed_mult", 1.0))
+	var w_dmg41: float = float(main.balance.get_value("dokkaebi", "attack_damage", 7.0)) * float(weak41.get("damage_mult", 1.0))
+	var w_cd41: float = float(main.balance.get_value("dokkaebi", "attack_cooldown_sec", 1.1)) * float(weak41.get("cd_mult", 1.0))
+	_assert(str(weak41.get("label", "")) == "약한 도깨비" and int(weak41.get("weight", 99)) == 0 and float(weak41.get("hp_mult", 1.0)) < 1.0 and float(weak41.get("damage_mult", 1.0)) < 1.0 and float(weak41.get("speed_mult", 1.0)) < 1.0 and float(weak41.get("wall_damage_mult", 1.0)) < 1.0 and int(weak41.get("hit_drop_coins", 9)) == 1, "S32-41: weak 변형 — 확률 추첨 제외(weight 0), 일반 도깨비보다 약함(HP x%.2f·피해 x%.2f·속도 x%.2f·쿨 x%.2f·벽 피해 x%.2f), 피격 엽전 드랍 1닢" % [float(weak41.get("hp_mult", 0.0)), float(weak41.get("damage_mult", 0.0)), float(weak41.get("speed_mult", 0.0)), float(weak41.get("cd_mult", 0.0)), float(weak41.get("wall_damage_mult", 0.0))])
+	_assert(is_equal_approx(d1_hp41, 1.53) and w_speed41 < 130.0 and w_dmg41 < 3.0 and w_cd41 > 1.5, "S32-41: 1일차 약한 도깨비 실수치 — HP %.2f · 피해 %.2f · 속도 %.1fpx/s · 쿨 %.2f초 (초반 백성·시설이 순식간에 무너지지 않는 수준)" % [d1_hp41, w_dmg41, w_speed41, w_cd41])
+	# 세자가 멀리 있을 때는 안 나온다
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.king_x = 0.0
+	for _i41a in range(3):
+		main.step_simulation(0.1)
+	_assert(main.dokkaebis.is_empty(), "S32-41: 귀문이 멀리 있을 때(king x=0) 첫 귀문 조우 없음")
+	# 처음 귀문을 보았을 때(진입 반경) 약한 도깨비 2마리가 한 번 나온다
+	var gx41: float = float(main.small_gates[0]["x"])
+	main.king_x = gx41 + 400.0
+	main.step_simulation(0.1)
+	var fe_cnt41 := 0
+	var fe_ok41 := true
+	for e41 in main.dokkaebis:
+		if bool(e41.get("first_encounter", false)):
+			fe_cnt41 += 1
+			if str(e41.get("variant", "")) != "weak" or str(e41.get("from_gate", "")) != "small" or absf(float(e41["x"]) - gx41) > 40.0:
+				fe_ok41 = false
+	_assert(fe_cnt41 == int(fe41.get("count", 2)) and fe_ok41 and bool(main.small_gates[0]["encounter_done"]) == true and main.banner_override_text.contains("첫 귀문") and main.autosave_events.has("first_gate_encounter_small_gate_L"), "S32-41: 처음 귀문을 보았을 때 약한 도깨비 %d마리가 귀문에서 나온다 · 배너 '%s' · 자동 저장" % [fe_cnt41, main.banner_override_text])
+	for _i41b in range(20):
+		main.step_simulation(0.1)
+	_assert(main.dokkaebis.size() == int(fe41.get("count", 2)) and bool(main.small_gates[1].get("encounter_done", false)) == false, "S32-41: 귀문당 1회만 — 같은 귀문에서 추가 소환 없음 · 반대쪽 귀문은 아직")
+	# 다른 귀문도 처음 보면 한 번은 나온다
+	main.king_x = float(main.small_gates[1]["x"]) - 400.0
+	main.step_simulation(0.1)
+	var fe_r41 := 0
+	for e41b in main.dokkaebis:
+		if bool(e41b.get("first_encounter", false)) and int(e41b.get("side", 0)) == 1:
+			fe_r41 += 1
+	_assert(fe_r41 == int(fe41.get("count", 2)) and bool(main.small_gates[1]["encounter_done"]) == true, "S32-41: 동쪽 첫 귀문도 처음 보았을 때 약한 도깨비 %d마리" % fe_r41)
+	# 큰 귀문 파괴 뒤 보복 웨이브(도깨비가 나오는 기존 방식)는 반드시 유지
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.wildlife.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.king_x = 0.0
+	main.damage_portal(0, 999.0)
+	var cw41 := 0
+	var cw_ok41 := true
+	for e41c in main.dokkaebis:
+		cw41 += 1
+		if str(e41c.get("from_gate", "")) != "big":
+			cw_ok41 = false
+	_assert(cw41 >= 3 and cw_ok41 and main.banner_override_text.contains("보복 웨이브"), "S32-41: 큰 귀문 파괴 → 보복 웨이브 %d마리 유지 ('%s')" % [cw41, main.banner_override_text])
+	# --- 공격 무반응 재현·수정 확인 ---
+	# (a) 수비 도깨비가 추격한 무관을 공격하지 않던 버그
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.wildlife.clear()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main._ensure_small_gate_guards()
+	main.king_x = float(main.small_gates[0]["x"]) + 700.0
+	main._spawn_unit(main.Job.OFFICER, float(main.small_gates[0]["x"]) + 60.0)
+	var off_i41 := -1
+	for ui41 in range(main.units.size()):
+		if int(main.units[ui41]["job"]) == main.Job.OFFICER:
+			off_i41 = ui41
+	main.step_simulation(0.1)
+	var off_hp_start41: float = float(main.units[off_i41]["hp"])
+	for _i41c in range(40):
+		main.step_simulation(0.1)
+	var off_hp_end41: float = float(main.units[off_i41]["hp"])
+	_assert(off_i41 != -1 and (off_hp_end41 < off_hp_start41 - 0.01 or bool(main.units[off_i41].get("downed", false))), "S32-41: 수비 도깨비가 곁의 무관을 실제로 공격 (HP %.1f → %.1f, 기존엔 26px 앞에서 멈춰 무반응)" % [off_hp_start41, off_hp_end41])
+	# (b) 수비 도깨비가 근처 거주민(백성)을 표적으로 보지 않던 문제
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.wildlife.clear()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main._ensure_small_gate_guards()
+	main.king_x = float(main.small_gates[0]["x"]) + 700.0
+	main._spawn_unit(main.Job.PEASANT, float(main.small_gates[0]["x"]) + 40.0)
+	main.tools_stolen = 0
+	var p41_job_start: int = int(main.units[0]["job"])
+	for _i41d in range(40):
+		main.step_simulation(0.1)
+	_assert(main.tools_stolen == 0 and int(main.units[0]["job"]) != p41_job_start or main.tools_stolen > 0, "S32-41: 수비 도깨비가 귀문 옆 거주민(백성)도 공격 — 직업 %d→%d · 도구 상실 %d" % [p41_job_start, int(main.units[0]["job"]), main.tools_stolen])
+	# (c) 지나가는 지상 도깨비가 곁의 거주민을 그냥 지나치던 문제(돌진 쿨다운 중)
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.wildlife.clear()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.king_x = 0.0
+	main._spawn_unit(main.Job.PEASANT, -300.0)
+	main.units[0]["home_x"] = -300.0
+	main.units[0]["work_timer"] = 99.0
+	main._spawn_dokkaebi(1, "normal")
+	main.dokkaebis[0]["x"] = -326.0
+	main.dokkaebis[0]["dash_cd_timer"] = 9.0
+	main.tools_stolen = 0
+	var c41_job: int = int(main.units[0]["job"])
+	main.step_simulation(0.1)
+	_assert(main.dokkaebis[0].get("bribed", false) == true or int(main.units[0]["job"]) != c41_job or main.tools_stolen > 0, "S32-41: 근접(30px) 거주민에게 지상 도깨비가 바로 공격 — 돌진 쿨다운 중에도 무반응 아님(직업 %d→%d)" % [c41_job, int(main.units[0]["job"])])
+	# 첫 귀문 조우 상태 저장/복원
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.wildlife.clear()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 300.0
+	main.dokkaebis.clear()
+	main.king_x = float(main.small_gates[0]["x"]) + 400.0
+	main.step_simulation(0.1)
+	var saved_fe41 := bool(main.small_gates[0]["encounter_done"])
+	main.restart_game()
+	var before_load41 := bool(main.small_gates[0]["encounter_done"])
+	var loaded_fe41: bool = main.load_game()
+	_assert(saved_fe41 == true and before_load41 == false and loaded_fe41 == true and bool(main.small_gates[0]["encounter_done"]) == true, "S32-41: 첫 귀문 조우(encounter_done) 세이브 저장·복원 — 다시 불러와도 중복 소환 없음")
 
 	main.queue_free()
 
