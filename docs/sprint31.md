@@ -46,7 +46,7 @@
 - `_draw_intro_scene()`: 위 커버로 4장면 하늘·지면·바다·숲·페이드 아웃 레이어를 모두 채움, 지면 높이 `ground_h = view_bot - ground_y`, 장면 3 숲 타일 수를 화면 폭에 맞춰 확장. 요소 배치는 `cam_x` 기준 그대로(패닝 유지).
 - `_draw()`: `view_l/view_w`를 `get_visible_world_half_width(60)` 기준으로, 하늘 밴드·지면 깊이도 세로 span 기준(헤드리스 720은 기존과 동일값 → 기준선 성능 동일).
 - 테스트: S31-37 — 비율 6종(1280×720 · 1462.9×720 · 1600×720 · 1680×720 · 4:3 · 1024×720) × 패닝 7종(−70~+110) 전 42조합 커버 검증 + 세로 커버 3종 + 재현 조건(패닝 +110에서 예전 왼쪽 커버 330 → 새 커버 160).
-- 라이브 수정 후 스크린샷: `s31-after-01-intro-s1-pan-end`(장면 1 끝) · `s31-after-02-intro-s2`(장면 2) — 좌우 가장자리 띠 0px (PIL 픽셀 검사: leakcols 0).
+- 라이브 수정 후 스크린샷: `s31-after-01-intro-s1-hanyang-settled-2027-01-01-212220.png`(장면 1 마지막 패닝 +110) · `s31-after-02-intro-s2-exile-settled-2027-01-01-212246.png`(장면 2 패닝 +60→-30) — 좌우 가장자리 띠 0px (PIL 픽셀 검사 leakcols 0, 전·후 확대 비교 `s31-before-02-left-edge-zoom.png` / `s31-after-02-left-edge-zoom.png`).
 
 ---
 
@@ -61,7 +61,7 @@
 - 연출 끝나면 버튼이 `modulate` 0.86↔1.00 으로 숨쉬듯 빛나 '이제 넘어갈 수 있다'를 표시.
 - `get_intro_stage_state()`에 `manual · settled · can_advance · is_last · advance_fade · advance_label` 추가 (그리기·테스트 공용).
 - 의도된 테스트 갱신: S24-3 자동 완료 → 4장면 대기 + `시작하기` 진입 / S30-32 자동 전환·스킵 키 → 수동 전환·Enter/Space = 넘어가기·Esc = 전체 스킵·28초 대기. 신규 S31-38 테스트 11개.
-- 라이브 스크린샷: `s31-after-03-intro-s1` ~ `s31-after-06-intro-s4` (1장면 폐허 한양 포함 4장면 + 버튼 `넘어가기 ▶`/`시작하기 ▶`), `s31-after-06b-intro-s4-finish`(시작하기).
+- 라이브 스크린샷(모두 '연출 종료 후 마지막 상태에서 대기' 화면): `s31-after-01-intro-s1-hanyang-settled-2027-01-01-212220.png`(1장면 폐허 한양, 패닝 +110, `넘어가기 ▶`) · `s31-after-02-intro-s2-exile-settled-2027-01-01-212246.png`(2장면) · `s31-after-03-intro-s3-peddler-settled-2027-01-01-212310.png`(3장면) · `s31-after-04-intro-s4-base-enter-start-button-2027-01-01-212330.png`(4장면, 버튼 `시작하기 ▶`) · `s31-after-07-play-day-island1-2027-01-01-212346.png`(`시작하기 ▶` 클릭 후 게임 진입). 1장면→2장면→3장면→4장면 전환은 라이브에서 Enter 키로 수행.
 
 ---
 
@@ -111,3 +111,38 @@
 - 헤드리스 누적 회귀: **1158/1158 PASS** (`kingdom-sprint31-tests-1158pass.txt`). 신규 Sprint 31 검사 31개(36: 10 · 37: 4 · 38: 11 · 39: 6) + 의도된 갱신(36 이름 7단언 · 38 인트로 자동→수동으로 검사 6개 증가).
 - 웹 빌드/배포: `tools/build_deploy.sh` — 해시는 완료 보고 참조.
 - 산출물: `/workspace/kingdom-of-joseon-screenshots/sprint31/`.
+
+---
+
+## 배포 (최종)
+- `main`: `5b69cf4`(Sprint 31 구현·테스트) → `196fb94`(인트로 패널 높이 166으로 축소 — 지면 540 위 인물 연출을 가리지 않게) → `fe17724`(웹 빌드 v2) → **`8ad43c9`**(pck 미러 핀 `bc10dec`)
+- `gh-pages`: **`73b726a`** (미러 고정 커밋 `bc10dec`)
+- `index.pck`: **1,737,044B · sha256 `c4c323ec`**
+  - Pages `https://minkh-pixel.github.io/kingdom-of-joseon/index.pck` → c4c323ec ✅
+  - raw@bc10dec / raw@73b726a / jsDelivr@bc10dec / fastly@bc10dec / gcore@bc10dec → 모두 c4c323ec ✅
+  - Pages index.html `'mainPack': 'index.pck?v=1737044&h=c4c323ec'`, `pckMirrors` = jsDelivr/fastly/raw @bc10dec ✅
+- `index.wasm.gz`: 미변경 **9,550,068B · sha256 `4a7d6093`** — `wasmGzMirrors` 핀 `9b97ddd` 유지, jsDelivr/fastly/gcore/raw@9b97ddd 모두 4a7d6093 ✅
+- (참고: 1차 배포 `a6e1da4`→`bdfaf5e` / gh-pages `31bbff9` / pck `55d55a29`는 패널 높이 조정 전 빌드로 2차 배포가 대체. 로그 `deploy.log` → `deploy2.log`)
+
+## 산출물 (`/workspace/kingdom-of-joseon-screenshots/sprint31/`)
+- 테스트: `kingdom-sprint31-tests-1158pass.txt`
+- 성능: `perf-after-s31.{txt,json}` · `perf-after-s31-rep1.json` · `perf-after-s31-rep2.json` (비교 기준 `sprint30/perf-after-gfx.{txt,json}`)
+- 배포 로그: `deploy.log`, `deploy2.log`
+- 인트로 37번 수정 전(라이브 Sprint 30): `s31-before-01-intro-s1-pan-end-2027-01-01-210105.png` · `s31-before-01-intro-s1-pan-late-2027-01-01-210138.png`(왼쪽 5~9px 게임 하늘 띠) · `s31-before-02-left-edge-zoom.png` · `s31-before-00-title-2027-01-01-210012.png`(타이틀 '궁장' 문구) · `s31-before-01-intro-s1-pan-2027-01-01-210029.png`
+- 인트로 37·38번 수정 후: `s31-after-01-intro-s1-hanyang-settled-…212220.png` · `s31-after-02-intro-s2-exile-settled-…212246.png` · `s31-after-03-intro-s3-peddler-settled-…212310.png` · `s31-after-04-intro-s4-base-enter-start-button-…212330.png` · `s31-after-02-left-edge-zoom.png` · `s31-after-00-title-…212159.png`
+- 36번 장군: `s31-after-05-general-encounter-found-fx-…212434.png`(발견 배너·합류 안내) · `s31-after-05b-general-join-fx-debug-…212444.png`(합류 배너 '장군 합류!' · 장군 이름표 · 청록 깃발) · `s31-after-05c-general-join-banner-crop.png`(크롭) · `s31-after-08-island2-day-town-dancheong-general-…212532.png` · `s31-after-08b-dancheong-hanok-zoom.png`(장군 깃발·단청 확대)
+- 39번 디자인(4섬·낮/밤): `s31-after-07-play-day-island1-…212346.png`(유배도 낮) · `s31-after-08-…island2-day…212532.png` · `s31-after-09-island2-night-…212554.png` · `s31-after-10b-island3-ganghwa-day-clean-…212642.png` · `s31-after-11-island3-night-…212703.png` · `s31-after-12-island4-hanyang-day-…212734.png` · `s31-after-13-island4-hanyang-night-…212759.png` (디버그 HUD 포함 원본 `s31-after-10-island3-day-…212632.png`은 참고용)
+- 작업 스크립트·중간 저장: `work/` (`patch_*.py`, `main.gd.s30`, `balance.json.s30`, `test_core_loop.gd.s30`)
+
+## 주인님이 직접 확인할 점
+1. 인트로 4장면을 직접 넘겨 보며 — 자막을 다 읽을 시간이 충분한지, [넘어가기 ▶]/[시작하기 ▶] 버튼 위치·크기(모바일 가로에서 손가락으로 누르기 편한지), 0.45초 전환 페이드 속도.
+2. 2섬 장군 합류 지점(x=3036)에서의 1.6초 금빛 조우 연출이 과하지 않고 '발견'이 확실히 느껴지는지, 이름 '장군'·'장군 합류!', 은둔자 장수 문구 '장군 각성'이 자연스러운지.
+3. 전체 톤: 낮 mute 0.20이 너무 흐리거나 칙칙하지 않은지, 단청(본진·사당·궁궐문·성루) 밀도, 빛 입자·바람결·안개 강도.
+4. 실제 휴대폰 가로(20:9)에서 인트로 좌우 가장자리와 인트로 패널(논리 1000×166) 배치.
+5. 35번 최종 전투는 이번에도 미구현 — 기획 확정이 필요.
+
+## 미검증 한계
+- 모바일 실기기 터치·스와이프·실기 FPS는 미측정(헤드리스 CPU 벤치 + 1920×945 Chrome 스크린샷만 확보). 버튼 터치 영역은 논리 px(244×58, 약 320×76 물리 px @1.31배) 기준으로만 확인.
+- 1920×945 외 화면 비율(1280×720·1600×720·1680×720·4:3·1024×720)은 브라우저 세션 크기가 고정이라 실제 캡처를 못 했고, 커버 계산 함수의 단위 테스트(6비율×7패닝=42조합 + 세로 3종)로만 검증.
+- 오디오는 변경 없음(미청취). 색약 대비·장시간 누적 draw 비용·모바일 GPU의 알파 레이어 비용은 미검증.
+- 1·2장면 라이브 캡처는 '연출 종료 후 마지막 상태' 기준이며, 조우 연출의 1.6초 애니메이션 중간 프레임은 스크린샷 지연 때문에 잡지 못함(발견 배너·합류 직후 화면·확대 크롭으로 대체).
