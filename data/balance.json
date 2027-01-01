@@ -295,10 +295,28 @@
   },
   "officer": {
     "post_x": 165.0,
-    "attack_damage": 3.0,
-    "attack_range": 180.0,
+    "attack_damage": 4.0,
+    "attack_range": 96.0,
     "attack_cooldown_sec": 0.9,
-    "speed": 135.0
+    "speed": 135.0,
+    "spear_knockback": 20.0,
+    "thrust_anim_sec": 0.26,
+    "max_hp": 36.0,
+    "damage_taken_mult": 0.5,
+    "regen_delay_sec": 3.0,
+    "downed_regen_per_sec": 4.0,
+    "night_engage_radius": 620.0,
+    "wall_stab_inside_offset": 40.0,
+    "wall_stab_band": 48.0,
+    "block_stand_offset": 34.0,
+    "aggro_radius": 240.0
+  },
+  "squad": {
+    "archers_per_officer": 1,
+    "archers_max": 2,
+    "archer_defense_offset": 70.0,
+    "archer_defense_slot_spacing": 26.0,
+    "note": "Sprint 26 — 귀문 공략 파티(무관 1명당 궁수 1명 · 최대 2명)와 궁수 동·서 균등 배치(성벽 안쪽 70px부터 26px 간격)"
   },
   "fire_master": {
     "name": "화포장",
@@ -1644,7 +1662,9 @@
     "emergency_rebuild_sec": 3.0,
     "emergency_rebuild_hp_ratio": 0.5,
     "builder_rush_mult": 1.6,
-    "builder_repair_shrine_mult": 1.25
+    "builder_repair_shrine_mult": 1.25,
+    "repair_inside_offset": 72.0,
+    "note": "Sprint 26 — 목수 긴급 복구·성벽 수리는 성벽선에서 안쪽으로 72px 지점에서 하고, 이동 경로도 안쪽을 벗어나지 않는다"
   },
   "hunting_grounds": [
     {

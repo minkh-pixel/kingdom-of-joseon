@@ -6139,6 +6139,12 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_F8: action = "shop_bow"
 		KEY_BRACKETLEFT: action = "builder_spread_demo"
 		KEY_BRACKETRIGHT: action = "builder_coop_demo"
+		KEY_MINUS: action = "archer_balance_demo"
+		KEY_EQUAL: action = "officer_wall_demo"
+		KEY_COMMA: action = "officer_block_demo"
+		KEY_PERIOD: action = "gate_squad_demo"
+		KEY_SLASH: action = "view_east_wall"
+		KEY_BACKSLASH: action = "view_west_wall"
 	if action == "":
 		return false
 	return apply_debug_action(action)
@@ -6450,6 +6456,130 @@ func apply_debug_action(action: String) -> bool:
 			king_x = 0.0
 			add_banner("디버그: 목수 협동 데모 — 본진 3단계 공사에 목수 4명 (x2.5 → 6.4초)", 2.5)
 			return true
+		"archer_balance_demo":
+			# Sprint 26 라이브 확인 (17번): 궁수 4명 → 서 2·동 2 균등 배치. 밤 방어선(서 -942/-916 · 동 942/916)에 선다
+			if phase != Phase.NIGHT:
+				_enter_night()
+			tonight_wave_plan.clear()
+			wave_spawn_queue = 0
+			wave_spawn_index = 0
+			dokkaebis.clear()
+			night_dokkaebi_spawned = 0
+			phase_timer = maxf(phase_timer, 60.0)
+			var hp_arr_ab: Array = balance.get_value("walls", "hp_by_tier", [0, 30, 70, 140])
+			for wi_ab in range(mini(2, walls.size())):
+				if int(walls[wi_ab]["tier"]) <= 0:
+					walls[wi_ab]["tier"] = 1
+					walls[wi_ab]["max_hp"] = float(hp_arr_ab[1])
+					walls[wi_ab]["hp"] = float(hp_arr_ab[1])
+			for ui_ab in range(units.size() - 1, -1, -1):
+				if int(units[ui_ab]["job"]) == Job.ARCHER:
+					units.remove_at(ui_ab)
+			for ui_ao in range(units.size() - 1, -1, -1):
+				if int(units[ui_ao]["job"]) == Job.OFFICER:
+					units.remove_at(ui_ao)
+			_spawn_unit(Job.ARCHER, -890.0)
+			_spawn_unit(Job.ARCHER, 890.0)
+			_spawn_unit(Job.ARCHER, -900.0)
+			_spawn_unit(Job.ARCHER, 900.0)
+			king_x = -780.0
+			add_banner("디버그: 궁수 4명 균등 배치 — 서 2 · 동 2 ( / · \\ 로 시점 이동)", 2.5)
+			return true
+		"view_east_wall":
+			king_x = 780.0
+			return true
+		"view_west_wall":
+			king_x = -780.0
+			return true
+		"officer_wall_demo":
+			# Sprint 26 라이브 확인 (19·21번): 성벽이 서 있을 때 무관이 성벽 안쪽(-972)에서 창으로 찌른다
+			if phase != Phase.NIGHT:
+				_enter_night()
+			tonight_wave_plan.clear()
+			wave_spawn_queue = 0
+			wave_spawn_index = 0
+			dokkaebis.clear()
+			night_dokkaebi_spawned = 0
+			phase_timer = maxf(phase_timer, 60.0)
+			for wi_ow in range(mini(2, walls.size())):
+				walls[wi_ow]["tier"] = 2
+				walls[wi_ow]["max_hp"] = 600.0
+				walls[wi_ow]["hp"] = 600.0
+				walls[wi_ow]["collapsed"] = false
+			for ui_ow in range(units.size() - 1, -1, -1):
+				if int(units[ui_ow]["job"]) == Job.OFFICER:
+					units.remove_at(ui_ow)
+			_spawn_unit(Job.OFFICER, -820.0)
+			for k_ow in range(2):
+				_spawn_dokkaebi(-1, "normal")
+				var de_ow: Dictionary = dokkaebis[dokkaebis.size() - 1]
+				de_ow["x"] = -1040.0 - float(k_ow) * 6.0
+				de_ow["hp"] = 60.0
+				de_ow["max_hp"] = 60.0
+				de_ow["from_gate"] = "big"
+			night_dokkaebi_spawned = 40
+			king_x = -840.0
+			add_banner("디버그: 무관 야간 성벽 안쪽 창 찌르기 (성벽 HP 600)", 2.5)
+			return true
+		"officer_block_demo":
+			# Sprint 26 라이브 확인 (19번): 성벽이 무너지고 도깨비가 안으로 들어오면 무관이 앞에서 몸빵(어그로)
+			if phase != Phase.NIGHT:
+				_enter_night()
+			tonight_wave_plan.clear()
+			wave_spawn_queue = 0
+			wave_spawn_index = 0
+			dokkaebis.clear()
+			night_dokkaebi_spawned = 0
+			phase_timer = maxf(phase_timer, 60.0)
+			if walls.size() >= 1:
+				walls[0]["tier"] = 0
+				walls[0]["max_hp"] = 0.0
+				walls[0]["hp"] = 0.0
+				walls[0]["collapsed"] = false
+			for ui_ob in range(units.size() - 1, -1, -1):
+				if int(units[ui_ob]["job"]) == Job.OFFICER:
+					units.remove_at(ui_ob)
+			_spawn_unit(Job.OFFICER, -120.0)
+			for k_ob in range(2):
+				_spawn_dokkaebi(-1, "normal")
+				var de_ob: Dictionary = dokkaebis[dokkaebis.size() - 1]
+				de_ob["x"] = -430.0 - float(k_ob) * 90.0
+				de_ob["hp"] = 60.0
+				de_ob["max_hp"] = 60.0
+				de_ob["from_gate"] = "big"
+			night_dokkaebi_spawned = 40
+			king_x = -220.0
+			add_banner("디버그: 성벽 붕괴·진입 — 무관 몸빵(어그로) ", 2.5)
+			return true
+		"gate_squad_demo":
+			# Sprint 26 라이브 확인 (20번): 작은 귀문 공략 — 무관 2 + 궁수 지원 2, 남은 궁수 2명은 서·동 1/1 방어 유지
+			if phase != Phase.DAY:
+				phase = Phase.DAY
+				phase_timer = day_duration
+				dokkaebis.clear()
+				dusk_triggered_today = false
+			wave_spawn_queue = 0
+			if small_gates.is_empty():
+				return false
+			var sgx_gs := float(small_gates[0]["x"])
+			small_gates[0]["destroyed"] = false
+			small_gates[0]["hp"] = 200.0
+			small_gates[0]["max_hp"] = 200.0
+			for ui_gs in range(units.size() - 1, -1, -1):
+				var j_gs := int(units[ui_gs]["job"])
+				if j_gs == Job.ARCHER or j_gs == Job.OFFICER:
+					units.remove_at(ui_gs)
+			_spawn_unit(Job.ARCHER, _inner_wall_x_for_side(-1.0) + float(balance.get_value("squad", "archer_defense_offset", 70.0)))
+			_spawn_unit(Job.ARCHER, _inner_wall_x_for_side(1.0) - float(balance.get_value("squad", "archer_defense_offset", 70.0)))
+			_spawn_unit(Job.ARCHER, sgx_gs + 430.0)
+			_spawn_unit(Job.ARCHER, sgx_gs + 470.0)
+			_spawn_unit(Job.OFFICER, sgx_gs + 300.0)
+			_spawn_unit(Job.OFFICER, sgx_gs + 340.0)
+			king_x = sgx_gs + 360.0
+			if command_squad_attack_small_gate(-1):
+				add_banner("디버그: 귀문 합동 공략 — 무관 2 · 궁수 지원 2 (본진 방어 궁수 서1·동1 유지)", 2.5)
+				return true
+			return false
 		"battle":
 			# 야간 전투 테스트: 밤으로 전환하고 세자 쪽 성벽 앞에 단단한 도깨비 3마리 배치
 			if phase != Phase.NIGHT:
@@ -7429,6 +7559,10 @@ func promote_officer() -> bool:
 	_spawn_slot_burst(float(units[archer_idx]["x"]), cost, cost)
 	units[archer_idx]["job"] = Job.OFFICER
 	units[archer_idx]["attack_timer"] = 0.0
+	units[archer_idx]["max_hp"] = 0.0
+	_ensure_officer_stats(units[archer_idx])
+	units[archer_idx]["downed"] = false
+	units[archer_idx]["officer_mode"] = "idle"
 	_autosave("promote_officer")
 	return true
 
@@ -8379,6 +8513,17 @@ func _find_closest_unit(x_pos: float, job_filter: int) -> int:
 	return best_idx
 
 
+func _is_wall_between_x(x_from: float, x_to: float) -> bool:
+	# Sprint 26 (19·21번): 서 있는 성벽이 두 지점 사이를 막고 있는지 — 성벽 너머로는 돌진할 수 없다
+	for w in walls:
+		if int(w.get("tier", 0)) <= 0 or float(w.get("hp", 0.0)) <= 0.0:
+			continue
+		var wx := float(w["x"])
+		if (x_from - wx) * (x_to - wx) < 0.0:
+			return true
+	return false
+
+
 func _find_closest_wildlife(x_pos: float, max_dist: float) -> int:
 	var best_idx := -1
 	var best_d := max_dist
@@ -8388,6 +8533,364 @@ func _find_closest_wildlife(x_pos: float, max_dist: float) -> int:
 			best_d = d
 			best_idx = i
 	return best_idx
+
+
+func _inner_wall_dict_for_side(side: float) -> Dictionary:
+	# Sprint 26: 안쪽(기본) 성벽 딕셔너리 — 무관 야간 전투 기준
+	for w in walls:
+		if not bool(w.get("outer", false)) and signf(float(w["x"])) == signf(side):
+			return w
+	return {}
+
+
+func get_wall_inside_x(wall: Dictionary) -> float:
+	# Sprint 26 (18번): 성벽 복구 위치 = 성벽선에서 성 안쪽으로 repair_inside_offset(72px)
+	var wx := float(wall.get("x", 0.0))
+	var side := signf(float(wall.get("side", -1 if wx < 0.0 else 1)))
+	var off := float(balance.get_value("wall_defense", "repair_inside_offset", 72.0))
+	return wx - side * off
+
+
+func _step_inside_wall_x(ux: float, target_x: float, wx: float, side: float, step: float) -> float:
+	# Sprint 26 (18번): 성벽 안쪽 유지 이동 — 안쪽선(target_x)보다 벽 쪽으로 나가지 않고,
+	# 벽 밖에 있던 유닛은 벽선(wx)을 넘는 순간 안쪽선으로 들어선다 (노출 구간 최소화)
+	var nx := move_toward(ux, target_x, step)
+	if side < 0.0:
+		if ux >= target_x:
+			nx = maxf(nx, target_x)
+		elif nx > wx - 1.0:
+			nx = target_x
+	else:
+		if ux <= target_x:
+			nx = minf(nx, target_x)
+		elif nx < wx + 1.0:
+			nx = target_x
+	return nx
+
+
+func get_archer_defense_plan(excluded_unit_indices: Array = []) -> Dictionary:
+	# Sprint 26 (17번): 궁수 동·서 방어선 균등 분배
+	#  - 현재 궁수를 유닛 순서로 세어 짝수 순번=서쪽(-1), 홀수 순번=동쪽(+1)로 번갈아 배정
+	#  - 궁수 1명: 본진 중앙(x=0)에서 양쪽 수비 (기존 초반 규칙 유지)
+	#  - 2명 이상: 서/동 인원 차이는 항상 1명 이내 (홀수면 서쪽이 1명 많음)
+	#  - 같은 편에 여럿이면 성벽 안쪽 70px부터 26px 간격으로 나란히 선다
+	#  - 신규 고용·귀문 공략 복귀·재전직 때마다 이 함수를 다시 계산하므로 자동으로 재균형
+	var archer_ids: Array = []
+	for ui in range(units.size()):
+		if int(units[ui]["job"]) != Job.ARCHER:
+			continue
+		if excluded_unit_indices.has(ui):
+			continue
+		archer_ids.append(ui)
+	var off := float(balance.get_value("squad", "archer_defense_offset", 70.0))
+	var spacing := float(balance.get_value("squad", "archer_defense_slot_spacing", 26.0))
+	var entries: Array = []
+	var west := 0
+	var east := 0
+	var center := 0
+	for rank in range(archer_ids.size()):
+		var ui2 := int(archer_ids[rank])
+		if archer_ids.size() == 1:
+			entries.append({"unit_idx": ui2, "side": 0, "x": 0.0})
+			center += 1
+			continue
+		var side := -1.0 if rank % 2 == 0 else 1.0
+		var slot := rank / 2
+		var x := _inner_wall_x_for_side(side) - side * (off + float(slot) * spacing)
+		entries.append({"unit_idx": ui2, "side": int(side), "x": x})
+		if side < 0.0:
+			west += 1
+		else:
+			east += 1
+	return {"total": archer_ids.size(), "west": west, "east": east, "center": center, "entries": entries}
+
+
+func _archer_move_to_defense_slot(u: Dictionary, ui: int, delta: float, speed: float, slots: Dictionary) -> void:
+	if not slots.has(ui):
+		return
+	var x_t := float((slots[ui] as Dictionary)["x"])
+	u["x"] = move_toward(float(u["x"]), x_t, speed * delta)
+
+
+func get_gate_attack_party() -> Dictionary:
+	# Sprint 26 (20번): 귀문 공략 합동 파티 — 무관 전원 + 궁수 지원(min(무관 수 x1, 최대 2명))
+	#  지원 궁수는 궁수 순번의 뒤쪽부터 뽑으므로, 남은 궁수는 17번 균등 배치로 다시 계산해도 차이가 1명 이내다.
+	#  무관이 없으면 active=false (공략 자체가 열리지 않는다 — 기존 조건 유지)
+	var officers: Array = []
+	var archers: Array = []
+	for ui in range(units.size()):
+		var j := int(units[ui]["job"])
+		if j == Job.OFFICER:
+			officers.append(ui)
+		elif j == Job.ARCHER:
+			archers.append(ui)
+	var out := {"active": false, "kind": "", "officers": officers, "archers": [], "home_archers": archers, "total_archers": archers.size(), "support_count": 0}
+	if not squad_order_active or officers.is_empty():
+		return out
+	var kind := ""
+	if squad_target_small_side != 0:
+		var gi := get_small_gate_index(squad_target_small_side)
+		if gi == -1 or bool(small_gates[gi].get("destroyed", false)) or phase != Phase.DAY:
+			return out
+		kind = "small_gate"
+	elif squad_target_portal_idx >= 0 and squad_target_portal_idx < portals.size():
+		if bool(portals[squad_target_portal_idx].get("destroyed", false)):
+			return out
+		kind = "portal"
+	else:
+		return out
+	var per_off := int(balance.get_value("squad", "archers_per_officer", 1))
+	var cap := int(balance.get_value("squad", "archers_max", 2))
+	var k := mini(mini(officers.size() * per_off, cap), archers.size())
+	k = maxi(0, k)
+	var support: Array = []
+	var home: Array = []
+	for r in range(archers.size()):
+		if r >= archers.size() - k:
+			support.append(archers[r])
+		else:
+			home.append(archers[r])
+	out["active"] = true
+	out["kind"] = kind
+	out["archers"] = support
+	out["home_archers"] = home
+	out["support_count"] = k
+	return out
+
+
+func _update_archer_gate_attack(u: Dictionary, delta: float, speed: float, archer_dmg: float, archer_cd: float) -> void:
+	# Sprint 26 (20번): 공략 파티 궁수 — 귀문 사거리 안이면 지원 사격, 아니면 귀문으로 이동
+	var ux := float(u["x"])
+	var small := squad_target_small_side != 0
+	var px := 0.0
+	if small:
+		var gi := get_small_gate_index(squad_target_small_side)
+		if gi == -1:
+			return
+		px = float(small_gates[gi]["x"])
+	else:
+		if squad_target_portal_idx < 0 or squad_target_portal_idx >= portals.size():
+			return
+		px = float(portals[squad_target_portal_idx]["x"])
+	var eff := get_effective_archer_range(ux)
+	if absf(px - ux) <= eff:
+		if float(u["attack_timer"]) <= 0.0:
+			u["attack_timer"] = archer_cd * get_unit_cooldown_mult()
+			if small:
+				damage_small_gate(get_small_gate_index(squad_target_small_side), archer_dmg * get_unit_damage_mult())
+			else:
+				damage_portal(squad_target_portal_idx, archer_dmg * get_unit_damage_mult())
+			_add_fx("arrow", ux, px, 0.25)
+			play_sfx("bow")
+	else:
+		u["x"] = move_toward(ux, px, speed * delta)
+
+
+func get_officer_max_hp() -> float:
+	return float(balance.get_value("officer", "max_hp", 36.0))
+
+
+func _ensure_officer_stats(u: Dictionary) -> void:
+	# Sprint 26 (19번): 무관 내구도 필드 지연 초기화 (구 세이브·전직 직후 호환)
+	if float(u.get("max_hp", 0.0)) <= 0.0:
+		u["max_hp"] = get_officer_max_hp()
+		u["hp"] = float(u["max_hp"])
+	if not u.has("downed"):
+		u["downed"] = false
+	if not u.has("facing"):
+		u["facing"] = 1.0
+	if not u.has("thrust_timer"):
+		u["thrust_timer"] = 0.0
+	if not u.has("officer_mode"):
+		u["officer_mode"] = ""
+	if not u.has("regen_delay"):
+		u["regen_delay"] = 0.0
+
+
+func _officer_take_hit(ui: int, e: Dictionary) -> void:
+	# Sprint 26 (19번): 무관 내구도 — 한 번에 도구를 빼앗기지 않고 HP가 깎인다. HP 0 → 쓰러짐(잠시 뒤 자동 회복)
+	if ui < 0 or ui >= units.size():
+		return
+	var u: Dictionary = units[ui]
+	if int(u["job"]) != Job.OFFICER:
+		return
+	_ensure_officer_stats(u)
+	if bool(u.get("downed", false)):
+		return
+	var base := float(balance.get_value("dokkaebi", "attack_damage", 7.0)) * float(e.get("damage_mult", 1.0))
+	var dmg := base * float(balance.get_value("officer", "damage_taken_mult", 0.5))
+	u["hp"] = maxf(0.0, float(u["hp"]) - dmg)
+	u["regen_delay"] = float(balance.get_value("officer", "regen_delay_sec", 3.0))
+	_spawn_particles("hit", float(u["x"]), 6)
+	play_sfx("hit")
+	_add_float_text("무관 HP %d/%d" % [int(ceil(float(u["hp"]))), int(float(u["max_hp"]))], float(u["x"]), Color(1.0, 0.72, 0.72))
+	if float(u["hp"]) <= 0.0:
+		u["downed"] = true
+		u["officer_mode"] = "downed"
+		u["attack_timer"] = 0.0
+		add_banner("무관이 쓰러졌습니다! 잠시 쉬면 다시 일어납니다", 2.4)
+
+
+func _apply_spear_knockback(idx: int, dir: float) -> void:
+	if idx < 0 or idx >= dokkaebis.size():
+		return
+	var e: Dictionary = dokkaebis[idx]
+	if bool(e.get("flying", false)) or bool(e.get("carrying_seal", false)):
+		return
+	if str(e.get("role", "")) == "gate_guard":
+		return
+	var kb := float(balance.get_value("officer", "spear_knockback", 20.0))
+	if str(e.get("variant", "")) == "brute":
+		kb *= 0.35
+	e["x"] = clampf(float(e["x"]) + dir * kb, world_min_x + 40.0, world_max_x - 40.0)
+
+
+func _find_closest_ground_dokkaebi_for_officer(x_pos: float, max_dist: float) -> int:
+	var best := -1
+	var best_d := max_dist
+	for i in range(dokkaebis.size()):
+		var e: Dictionary = dokkaebis[i]
+		if bool(e.get("flying", false)) or bool(e.get("bribed", false)):
+			continue
+		if bool(e.get("carrying_seal", false)):
+			continue
+		if str(e.get("role", "")) == "gate_guard":
+			continue
+		if float(e.get("hp", 0.0)) <= 0.0:
+			continue
+		var d := absf(float(e["x"]) - x_pos)
+		if d <= best_d:
+			best_d = d
+			best = i
+	return best
+
+
+func get_officer_night_plan(ux: float) -> Dictionary:
+	# Sprint 26 (19번): 밤마다 무관이 능동 전투
+	#  ① 성벽이 무너졌거나 도깨비가 안쪽으로 들어오면 → 몸빵(도깨비와 본진 사이에 서서 막고 어그로)
+	#  ② 성벽이 서 있고 도깨비가 성벽에 붙으면 → 성벽 안쪽(wall - side*40)에서 창으로 찌르기
+	#  ③ 위협이 없으면 빈 딕셔너리 → 대기 위치(150)로 복귀
+	var engage := float(balance.get_value("officer", "night_engage_radius", 620.0))
+	var stab_off := float(balance.get_value("officer", "wall_stab_inside_offset", 40.0))
+	var band := float(balance.get_value("officer", "wall_stab_band", 48.0))
+	var block_off := float(balance.get_value("officer", "block_stand_offset", 34.0))
+	var best := {}
+	var best_score := INF
+	for i in range(dokkaebis.size()):
+		var e: Dictionary = dokkaebis[i]
+		if bool(e.get("flying", false)) or bool(e.get("bribed", false)):
+			continue
+		if bool(e.get("carrying_seal", false)):
+			continue
+		if str(e.get("role", "")) == "gate_guard":
+			continue
+		if float(e.get("hp", 0.0)) <= 0.0:
+			continue
+		var ex := float(e["x"])
+		var side := -1.0 if ex < 0.0 else 1.0
+		var wall := _inner_wall_dict_for_side(side)
+		var wx := float(wall.get("x", side * 1012.0)) if not wall.is_empty() else side * 1012.0
+		var wall_up := not wall.is_empty() and int(wall.get("tier", 0)) > 0 and float(wall.get("hp", 0.0)) > 0.0 and not bool(wall.get("collapsed", false))
+		var intruded := (side < 0.0 and ex > wx) or (side > 0.0 and ex < wx)
+		if intruded or not wall_up:
+			# 몸빵: 도깨비가 무관 또는 세자 반경 안에 들어왔을 때만
+			if absf(ex - ux) > engage and absf(ex - king_x) > engage:
+				continue
+			var inward := -signf(ex) if absf(ex) > 1.0 else signf(ux - ex)
+			if absf(inward) < 0.5:
+				inward = -side
+			var stand_x := ex + inward * block_off
+			var score := absf(ex - ux) - 60.0
+			if score < best_score:
+				best_score = score
+				best = {"mode": "block", "enemy_idx": i, "stand_x": stand_x, "enemy_x": ex, "side": int(side), "wall_x": wx}
+		else:
+			if absf(ex - wx) > band:
+				continue
+			var stand_x2 := wx - side * stab_off
+			if absf(stand_x2 - ux) > engage and absf(ex - ux) > engage:
+				continue
+			var score2 := absf(stand_x2 - ux)
+			if score2 < best_score:
+				best_score = score2
+				best = {"mode": "wall", "enemy_idx": i, "stand_x": stand_x2, "enemy_x": ex, "side": int(side), "wall_x": wx}
+	return best
+
+
+func _update_officer_night(u: Dictionary, i: int, delta: float, off_spd: float, off_dmg: float, off_range: float, off_cd: float) -> void:
+	var ux := float(u["x"])
+	var plan := get_officer_night_plan(ux)
+	if plan.is_empty():
+		u["officer_mode"] = "idle"
+		if absf(150.0 - ux) > 4.0:
+			u["facing"] = signf(150.0 - ux)
+		u["x"] = move_toward(ux, 150.0, off_spd * delta)
+		return
+	var mode := str(plan["mode"])
+	u["officer_mode"] = mode
+	var stand_x := float(plan["stand_x"])
+	var nx := move_toward(ux, stand_x, off_spd * delta)
+	if mode == "block":
+		# 몸빵: 이미 도깨비와 막아설 간격(block_stand_offset+8) 안이고 본진 쪽에 서 있으면 그 자리를 지킨다
+		# (도깨비가 다가올 때 무관이 밀려나지 않게 — 전방 고정 어그로)
+		var ex_b := float(plan["enemy_x"])
+		var hold_dist := float(balance.get_value("officer", "block_stand_offset", 34.0)) + 8.0
+		var on_guard_side := (ex_b < 0.0 and ux >= ex_b) or (ex_b >= 0.0 and ux <= ex_b)
+		if on_guard_side and absf(ex_b - ux) <= hold_dist and absf(ex_b - ux) >= 12.0:
+			nx = ux
+	if mode == "wall":
+		nx = _step_inside_wall_x(ux, stand_x, float(plan["wall_x"]), float(int(plan["side"])), off_spd * delta)
+	if absf(nx - ux) > 0.5:
+		u["facing"] = signf(nx - ux)
+	u["x"] = nx
+	var tgt := _find_closest_ground_dokkaebi_for_officer(float(u["x"]), off_range)
+	if tgt != -1 and float(u["attack_timer"]) <= 0.0:
+		var dir := signf(float(dokkaebis[tgt]["x"]) - float(u["x"]))
+		if absf(dir) < 0.5:
+			# 겹쳐 있을 때는 막아설 상대 쪽(성벽/들판 방향)을 향해 찌른다 — 안쪽(본진 쪽)으로 밀어내지 않는다
+			dir = signf(float(plan["enemy_x"]) - float(u["x"]))
+		if absf(dir) < 0.5:
+			dir = float(int(plan["side"]))
+		if absf(dir) < 0.5:
+			dir = float(u.get("facing", 1.0))
+		u["facing"] = dir
+		u["attack_timer"] = off_cd * get_unit_cooldown_mult()
+		u["thrust_timer"] = float(balance.get_value("officer", "thrust_anim_sec", 0.26))
+		_add_fx("thrust", float(u["x"]), float(dokkaebis[tgt]["x"]), 0.18)
+		play_sfx("hit")
+		var killed := _apply_dokkaebi_damage(tgt, off_dmg * get_unit_damage_mult(), "officer", i)
+		if not killed:
+			_apply_spear_knockback(tgt, dir)
+
+
+func _find_taunting_officer(x_pos: float, max_dist: float) -> int:
+	# Sprint 26 (19번): 몸빵 중인 무관 — 도깨비가 이 무관을 먼저 상대하게 어그로
+	var best := -1
+	var best_d := max_dist
+	for ui in range(units.size()):
+		var u: Dictionary = units[ui]
+		if int(u["job"]) != Job.OFFICER:
+			continue
+		if bool(u.get("downed", false)):
+			continue
+		if str(u.get("officer_mode", "")) != "block":
+			continue
+		var d := absf(float(u["x"]) - x_pos)
+		if d <= best_d:
+			best_d = d
+			best = ui
+	return best
+
+
+func _restore_officers_after_night() -> void:
+	# Sprint 26 (19번): 밤이 끝나면 무관 HP 만회·쓰러짐 해제
+	for u in units:
+		if int(u["job"]) != Job.OFFICER:
+			continue
+		_ensure_officer_stats(u)
+		u["hp"] = float(u["max_hp"])
+		u["downed"] = false
+		u["officer_mode"] = "idle"
 
 
 func _update_units(delta: float) -> void:
@@ -8400,9 +8903,16 @@ func _update_units(delta: float) -> void:
 	var farm_interval := get_farm_interval()
 	var repair_rate := float(balance.get_value("walls", "repair_per_sec", 4.0))
 	var off_spd := float(balance.get_value("officer", "speed", 135.0))
-	var off_dmg := float(balance.get_value("officer", "attack_damage", 3.0))
-	var off_range := float(balance.get_value("officer", "attack_range", 180.0))
+	var off_dmg := float(balance.get_value("officer", "attack_damage", 4.0))
+	var off_range := float(balance.get_value("officer", "attack_range", 96.0))
 	var off_cd := float(balance.get_value("officer", "attack_cooldown_sec", 0.9))
+	# Sprint 26 (17·20번): 이번 프레임 귀문 공략 파티와 궁수 동·서 균등 배치를 먼저 계산한다
+	var gate_party := get_gate_attack_party()
+	var gate_party_archers: Array = gate_party.get("archers", [])
+	var archer_plan := get_archer_defense_plan(gate_party_archers)
+	var archer_slots: Dictionary = {}
+	for ent in (archer_plan.get("entries", []) as Array):
+		archer_slots[int(ent["unit_idx"])] = ent
 	var cn_cfg: Dictionary = balance.data.get("construction", {}) if balance.data.get("construction", {}) is Dictionary else {}
 	var max_builders := int(cn_cfg.get("max_builders_per_site", 5))
 	var night_pause := bool(cn_cfg.get("night_pause", true))
@@ -8426,40 +8936,42 @@ func _update_units(delta: float) -> void:
 			Job.ARCHER:
 				u["attack_timer"] = maxf(0.0, float(u["attack_timer"]) - delta)
 				var eff_range := get_effective_archer_range(ux)
-				var enemy_idx := _find_closest_dokkaebi(ux, eff_range, false)
-				if enemy_idx != -1:
-					if float(u["attack_timer"]) <= 0.0:
-						u["attack_timer"] = archer_cd * get_unit_cooldown_mult()
-						play_sfx("bow")
-						if _apply_dokkaebi_damage(enemy_idx, archer_dmg * get_unit_damage_mult(), "archer", i):
-							_spawn_particles("hit", ux, 4)
-				elif is_archer_hunting_allowed():
-					var w_idx := _find_closest_wildlife(ux, get_archer_hunt_search_range(ux))
-					if w_idx != -1:
-						var wx := float(wildlife[w_idx]["x"])
-						var dist := absf(wx - ux)
-						if dist <= eff_range:
-							if float(u["attack_timer"]) <= 0.0:
-								wildlife[w_idx]["hp"] = float(wildlife[w_idx]["hp"]) - archer_dmg * get_unit_damage_mult()
-								u["attack_timer"] = archer_cd * get_unit_cooldown_mult()
-								play_sfx("bow")
-								if float(wildlife[w_idx]["hp"]) <= 0.0:
-									var reward := get_hunt_reward(int(wildlife[w_idx]["reward"]))
-									wildlife.remove_at(w_idx)
-									total_wildlife_hunted += 1
-									total_hunt_coins += reward
-									# Sprint 18: 사냥 엽전은 자동 입금되지 않는다 — 활잡이가 들고 있다가 세자 앞에서 뱉는다 (상한 11)
-									_give_unit_coins(u, reward, ux)
-						else:
-							u["x"] = move_toward(ux, wx, speed * 0.85 * delta)
-					else:
-						var side := -1.0 if i % 2 == 0 else 1.0
-						u["x"] = move_toward(ux, side * 820.0, speed * 0.7 * delta)
+				# Sprint 26 (20번): 귀문 공략 파티에 뽑힌 궁수는 귀문으로 가서 지원 사격
+				if gate_party_archers.has(i):
+					_update_archer_gate_attack(u, delta, speed, archer_dmg, archer_cd)
 				else:
-					var dside := -1.0 if i % 2 == 0 else 1.0
-					# Sprint 14: 활잡이가 1명뿐이면(초반) 본진 중앙에서 양쪽을 모두 수비
-					var def_x := 0.0 if count_units(Job.ARCHER) <= 1 else _inner_wall_x_for_side(dside) - dside * 70.0
-					u["x"] = move_toward(ux, def_x, speed * delta)
+					var enemy_idx := _find_closest_dokkaebi(ux, eff_range, false)
+					if enemy_idx != -1:
+						if float(u["attack_timer"]) <= 0.0:
+							u["attack_timer"] = archer_cd * get_unit_cooldown_mult()
+							play_sfx("bow")
+							if _apply_dokkaebi_damage(enemy_idx, archer_dmg * get_unit_damage_mult(), "archer", i):
+								_spawn_particles("hit", ux, 4)
+					elif is_archer_hunting_allowed():
+						var w_idx := _find_closest_wildlife(ux, get_archer_hunt_search_range(ux))
+						if w_idx != -1:
+							var wx := float(wildlife[w_idx]["x"])
+							var dist := absf(wx - ux)
+							if dist <= eff_range:
+								if float(u["attack_timer"]) <= 0.0:
+									wildlife[w_idx]["hp"] = float(wildlife[w_idx]["hp"]) - archer_dmg * get_unit_damage_mult()
+									u["attack_timer"] = archer_cd * get_unit_cooldown_mult()
+									play_sfx("bow")
+									if float(wildlife[w_idx]["hp"]) <= 0.0:
+										var reward := get_hunt_reward(int(wildlife[w_idx]["reward"]))
+										wildlife.remove_at(w_idx)
+										total_wildlife_hunted += 1
+										total_hunt_coins += reward
+										# Sprint 18: 사냥 엽전은 자동 입금되지 않는다 — 활잡이가 들고 있다가 세자 앞에서 뱉는다 (상한 11)
+										_give_unit_coins(u, reward, ux)
+							else:
+								u["x"] = move_toward(ux, wx, speed * 0.85 * delta)
+						else:
+							# Sprint 26 (17번): 사냥감이 없으면 귀문 공략에서 복귀한 궁수도 자기 방어선(균등 배치)으로 돌아간다
+							_archer_move_to_defense_slot(u, i, delta, speed, archer_slots)
+					else:
+						# Sprint 26 (17번): 밤/해질녘 방어선도 균등 배치 슬롯(서/동 번갈아)으로 이동
+						_archer_move_to_defense_slot(u, i, delta, speed, archer_slots)
 			Job.BUILDER:
 				# Sprint 18 목수 우선순위 — ① 무너진 성벽 긴급 복구 → ② 건축 사이트(여러 목수 가속, 밤 중단) → ③ 벌목 → ④ 성벽 수리
 				var busy := false
@@ -8469,8 +8981,10 @@ func _update_units(delta: float) -> void:
 						collapsed_idx = wi
 						break
 				if collapsed_idx != -1:
-					var cwx := float(walls[collapsed_idx]["x"])
-					u["x"] = move_toward(ux, cwx, speed * 1.15 * delta)
+					# Sprint 26 (18번): 긴급 복구는 성벽 안쪽(벽선에서 안쪽 72px)에서 — 이동 경로도 안쪽 유지
+					var cw_wall: Dictionary = walls[collapsed_idx]
+					var cwx := get_wall_inside_x(cw_wall)
+					u["x"] = _step_inside_wall_x(ux, cwx, float(cw_wall["x"]), signf(float(cw_wall.get("side", -1 if float(cw_wall["x"]) < 0.0 else 1))), speed * 1.15 * delta)
 					if absf(float(u["x"]) - cwx) < 35.0:
 						walls[collapsed_idx]["emergency_work"] = float(walls[collapsed_idx].get("emergency_work", 0.0)) + delta * get_builder_repair_mult()
 						if float(walls[collapsed_idx]["emergency_work"]) >= float(balance.get_value("wall_defense", "emergency_rebuild_sec", 3.0)):
@@ -8536,11 +9050,14 @@ func _update_units(delta: float) -> void:
 				if not busy:
 					var damaged := _find_damaged_wall()
 					if damaged != -1:
-						var wx := float(walls[damaged]["x"])
-						u["x"] = move_toward(ux, wx, speed * delta)
-						if absf(float(u["x"]) - wx) < 35.0:
+						# Sprint 26 (18번): 성벽 수리도 벽 위가 아니라 안쪽 72px 지점에서 (도깨비 타격 밴드 32px 밖 + 여유)
+						var dw_wall: Dictionary = walls[damaged]
+						var dwx := get_wall_inside_x(dw_wall)
+						var dw_wx := float(dw_wall["x"])
+						u["x"] = _step_inside_wall_x(ux, dwx, dw_wx, signf(float(dw_wall.get("side", -1 if dw_wx < 0.0 else 1))), speed * delta)
+						if absf(float(u["x"]) - dwx) < 35.0:
 							# Sprint 14: 도깨비가 성벽에 붙어 있는 동안에는 수리가 막힌다 (긴장감)
-							if _find_closest_dokkaebi(wx, 80.0) == -1:
+							if _find_closest_dokkaebi(dw_wx, 80.0) == -1:
 								walls[damaged]["hp"] = minf(float(walls[damaged]["max_hp"]), float(walls[damaged]["hp"]) + repair_rate * get_builder_repair_mult() * delta)
 					else:
 						u["x"] = move_toward(ux, 40.0, speed * 0.6 * delta)
@@ -8566,39 +9083,70 @@ func _update_units(delta: float) -> void:
 				else:
 					u["x"] = move_toward(ux, 0.0, speed * delta)
 			Job.OFFICER:
+				_ensure_officer_stats(u)
 				u["attack_timer"] = maxf(0.0, float(u["attack_timer"]) - delta)
-				if squad_order_active and squad_target_small_side != 0:
+				u["thrust_timer"] = maxf(0.0, float(u.get("thrust_timer", 0.0)) - delta)
+				if bool(u.get("downed", false)):
+					# Sprint 26 (19번): HP 0 → 쓰러짐. 3초 뒤부터 초당 4HP 회복, 가득 차면 다시 일어난다
+					u["officer_mode"] = "downed"
+					u["regen_delay"] = maxf(0.0, float(u.get("regen_delay", 0.0)) - delta)
+					if float(u["regen_delay"]) <= 0.0:
+						u["hp"] = minf(float(u["max_hp"]), float(u["hp"]) + float(balance.get_value("officer", "downed_regen_per_sec", 4.0)) * delta)
+					if float(u["hp"]) >= float(u["max_hp"]):
+						u["downed"] = false
+						add_banner("무관이 다시 일어섰습니다!", 2.0)
+					u["x"] = move_toward(ux, 150.0, off_spd * 0.6 * delta)
+				elif squad_order_active and squad_target_small_side != 0:
 					# Sprint 17: 1차 작은 귀문 공략 — 낮에만 공격, 밤에는 해제되고 수비로 복귀
 					var sg_idx := get_small_gate_index(squad_target_small_side)
 					if sg_idx == -1 or bool(small_gates[sg_idx].get("destroyed", false)) or phase != Phase.DAY:
 						squad_order_active = false
 						squad_target_small_side = 0
+						u["officer_mode"] = "idle"
 						u["x"] = move_toward(ux, 150.0, off_spd * delta)
 					else:
+						# Sprint 26 (21번): 창 근접 공격 — 귀문에 바짝 붙어 창으로 찌른다
+						u["officer_mode"] = "gate"
 						var sgx := float(small_gates[sg_idx]["x"])
 						if absf(sgx - ux) <= off_range:
+							if absf(sgx - ux) > 0.5:
+								u["facing"] = signf(sgx - ux)
 							if float(u["attack_timer"]) <= 0.0:
 								u["attack_timer"] = off_cd * get_unit_cooldown_mult()
+								u["thrust_timer"] = float(balance.get_value("officer", "thrust_anim_sec", 0.26))
 								damage_small_gate(sg_idx, off_dmg * get_unit_damage_mult())
-								_add_fx("arrow", ux, sgx, 0.25)
-								play_sfx("bow")
+								_add_fx("thrust", ux, sgx, 0.18)
+								_spawn_particles("hit", ux + signf(sgx - ux) * off_range, 3)
+								play_sfx("hit")
 						else:
+							u["facing"] = signf(sgx - ux)
 							u["x"] = move_toward(ux, sgx, off_spd * delta)
 				elif squad_order_active and squad_target_portal_idx >= 0 and squad_target_portal_idx < portals.size():
 					var p: Dictionary = portals[squad_target_portal_idx]
 					if not p.get("destroyed", false):
+						u["officer_mode"] = "gate"
 						var px2 := float(p["x"])
-						var dist_p := absf(px2 - ux)
-						if dist_p <= off_range:
+						if absf(px2 - ux) <= off_range:
+							if absf(px2 - ux) > 0.5:
+								u["facing"] = signf(px2 - ux)
 							if float(u["attack_timer"]) <= 0.0:
 								u["attack_timer"] = off_cd * get_unit_cooldown_mult()
+								u["thrust_timer"] = float(balance.get_value("officer", "thrust_anim_sec", 0.26))
 								damage_portal(squad_target_portal_idx, off_dmg * get_unit_damage_mult())
-								play_sfx("bow")
+								_add_fx("thrust", ux, px2, 0.18)
+								play_sfx("hit")
 						else:
+							u["facing"] = signf(px2 - ux)
 							u["x"] = move_toward(ux, px2, off_spd * delta)
 					else:
 						squad_order_active = false
+						u["officer_mode"] = "idle"
+						u["x"] = move_toward(ux, 150.0, off_spd * delta)
+				elif phase == Phase.NIGHT:
+					# Sprint 26 (19번): 밤마다 능동 전투 — 성벽 안쪽 창 찌르기 / 붕괴·진입 시 몸빵 / 위협 없으면 대기 복귀
+					_update_officer_night(u, i, delta, off_spd, off_dmg, off_range, off_cd)
 				else:
+					u["officer_mode"] = "idle"
 					u["x"] = move_toward(ux, 150.0, off_spd * delta)
 
 	# 건축 진행률: 이번 프레임에 실제로 작업한 목수 수(1~5명)에 따라 가속해 한 번에 반영
@@ -8930,7 +9478,11 @@ func _dokkaebi_hit_unit(ui: int, e: Dictionary, flying: bool = false) -> void:
 	var job := int(u["job"])
 	var ux := float(u["x"])
 	var retreat_sec := float(balance.get_value("bribe", "retreat_sec", 6.0))
-	if job in [Job.ARCHER, Job.BUILDER, Job.FARMER, Job.OFFICER]:
+	if job == Job.OFFICER:
+		# Sprint 26 (19번): 무관은 도구를 한 번에 빼앗기지 않고 HP로 버틴다 (내구도)
+		_officer_take_hit(ui, e)
+		return
+	if job in [Job.ARCHER, Job.BUILDER, Job.FARMER]:
 		u["job"] = Job.PEASANT
 		u["attack_timer"] = 0.0
 		u["work_timer"] = 2.0
@@ -9239,7 +9791,14 @@ func _update_dokkaebis(delta: float) -> void:
 			else:
 				var bu := -1
 				var bd := dash_trigger
+				var taunt_d := _find_taunting_officer(float(e["x"]), dash_trigger)
+				if taunt_d != -1:
+					# Sprint 26 (19번): 몸빵 중인 무관에게 우선 돌진
+					bu = taunt_d
+					bd = absf(float(units[taunt_d]["x"]) - float(e["x"]))
 				for ui2 in range(units.size()):
+					if taunt_d != -1:
+						break
 					if int(units[ui2]["job"]) == Job.VAGRANT:
 						continue
 					var ud2 := absf(float(units[ui2]["x"]) - float(e["x"]))
@@ -9251,6 +9810,11 @@ func _update_dokkaebis(delta: float) -> void:
 					dtarget_unit = bu
 					ddir = signf(float(units[bu]["x"]) - float(e["x"])) if bd > 0.5 else 1.0
 			if dtarget_kind != "":
+				var target_px := king_x if dtarget_kind == "king" else float(units[dtarget_unit]["x"])
+				if _is_wall_between_x(float(e["x"]), target_px):
+					# Sprint 26: 성벽을 사이에 둔 돌진 금지 — 성벽 안쪽의 무관·세자를 벽 너머로 덮치지 못한다
+					dtarget_kind = ""
+			if dtarget_kind != "":
 				e["dash_state"] = "windup"
 				e["dash_timer"] = dash_windup
 				e["dash_dir"] = ddir
@@ -9260,6 +9824,17 @@ func _update_dokkaebis(delta: float) -> void:
 				continue
 
 		var target_x := royal_seal_x if royal_seal_dropped else king_x
+		# Sprint 26 (19번): 몸빵 중인 무관이 가까우면 도깨비가 그 무관에게 어그로를 끌린다
+		if not royal_seal_dropped:
+			var taunt_ui := _find_taunting_officer(float(e["x"]), float(balance.get_value("officer", "aggro_radius", 240.0)))
+			if taunt_ui != -1:
+				var tox := float(units[taunt_ui]["x"])
+				if absf(float(e["x"]) - tox) > 30.0:
+					e["x"] = move_toward(float(e["x"]), tox, ground_spd * delta)
+				elif float(e["attack_timer"]) <= 0.0:
+					e["attack_timer"] = cd
+					_officer_take_hit(taunt_ui, e)
+				continue
 		e["x"] = move_toward(float(e["x"]), target_x, ground_spd * delta)
 
 		if royal_seal_dropped and absf(float(e["x"]) - royal_seal_x) < float(_seal_cfg().get("drop_pickup_radius", 28.0)):
@@ -9588,6 +10163,7 @@ func _enter_dawn_summary() -> void:
 		day, night_dokkaebi_defeated, night_dokkaebi_spawned, night_coins_earned, king_coins, extra_txt
 	]
 	dokkaebis.clear()
+	_restore_officers_after_night()
 	phase_changed.emit(phase, day)
 	play_sfx("gong_dawn")
 
@@ -9999,6 +10575,13 @@ func load_game() -> bool:
 				"attack_timer": float(u.get("attack_timer", 0.0)),
 				"carry_coins": int(u.get("carry_coins", 0)),
 				"deliver_timer": float(u.get("deliver_timer", 0.0)),
+				"hp": float(u.get("hp", 0.0)),
+				"max_hp": float(u.get("max_hp", 0.0)),
+				"downed": bool(u.get("downed", false)),
+				"regen_delay": float(u.get("regen_delay", 0.0)),
+				"facing": float(u.get("facing", 1.0)),
+				"thrust_timer": float(u.get("thrust_timer", 0.0)),
+				"officer_mode": str(u.get("officer_mode", "")),
 			})
 	# mount
 	current_mount = str(d.get("current_mount", "horse"))
@@ -10209,6 +10792,13 @@ func _spawn_unit(job: Job, x_pos: float) -> void:
 		"attack_timer": 0.0,
 		"carry_coins": 0,
 		"deliver_timer": 0.0,
+		"hp": 0.0,
+		"max_hp": 0.0,
+		"downed": false,
+		"regen_delay": 0.0,
+		"facing": 1.0,
+		"thrust_timer": 0.0,
+		"officer_mode": "",
 	})
 
 
@@ -10411,11 +11001,21 @@ func _get_debug_status_text() -> String:
 	for w in walls:
 		if bool(w.get("outer", false)):
 			outer_txt.append("%s:%s" % [str(w.get("id", "")).replace("wall_", ""), "Lv%d" % int(w["tier"]) if int(w["tier"]) > 0 else "\u2014"])
-	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · K 어보낙하 · L 어보탈취 · Q/H/J/2/3 먼 구역" % [
+	var ap_dbg := get_archer_defense_plan([])
+	var off_dbg: Array = []
+	for u_dbg in units:
+		if int(u_dbg["job"]) == Job.OFFICER:
+			_ensure_officer_stats(u_dbg)
+			off_dbg.append("%s HP%d/%d%s" % [str(u_dbg.get("officer_mode", "")), int(ceil(float(u_dbg.get("hp", 0.0)))), int(float(u_dbg.get("max_hp", 0.0))), "↓" if bool(u_dbg.get("downed", false)) else ""])
+	var ap_txt := "서 %d · 동 %d" % [int(ap_dbg["west"]), int(ap_dbg["east"])]
+	if int(ap_dbg["center"]) > 0:
+		ap_txt += " · 중앙 %d" % int(ap_dbg["center"])
+	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n활잡이 %s · 무관 [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · K 어보낙하 · L 어보탈취 · Q/H/J/2/3 먼 구역 · - 궁수배치 · = 무관벽 · , 무관몸빵 · . 귀문공략 · /·\\ 시점" % [
 		king_x, get_sector_name_at(king_x), rng.x, rng.y,
 		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(), terr_b.x, terr_b.y,
 		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),
 		wl, float(walls[0]["max_hp"]) if walls.size() >= 2 else 0.0, wlt, wr, float(walls[1]["max_hp"]) if walls.size() >= 2 else 0.0, wrt, ",".join(PackedStringArray(outer_txt)),
+		ap_txt, ", ".join(PackedStringArray(off_dbg)),
 		king_coins, king_max_coins, king_jades, vault_jades, "해금" if has_quarry_tech else "미해금",
 		get_town_tier(), ",".join(PackedStringArray(tower_tiers)), ",".join(PackedStringArray(fc_tiers)),
 		_ready_outposts_count(), outposts.size(),
@@ -11857,6 +12457,13 @@ func _draw() -> void:
 				var rr := 16.0 + ep * 48.0
 				draw_arc(Vector2(float(fx["x2"]), ground_y - 18.0), rr, 0.0, TAU, 20, Color(1.0, 0.60, 0.20, 1.0 - ep), 4.0)
 				draw_circle(Vector2(float(fx["x2"]), ground_y - 18.0), maxf(0.0, 14.0 * (1.0 - ep)), Color(1.0, 0.86, 0.36, 1.0 - ep))
+		elif str(fx["kind"]) == "thrust":
+			# Sprint 26 (21번): 창 찌르기 궤적 — x1(무관)→x2(대상) 방향으로 짧게 뻗었다 사라짐
+			var tx1 := lerpf(float(fx["x1"]), float(fx["x2"]), clampf(0.25 + f_prog * 0.55, 0.0, 1.0))
+			var ty := ground_y - 30.0
+			var alp := 1.0 - f_prog
+			draw_line(Vector2(tx1, ty), Vector2(lerpf(tx1, float(fx["x2"]), 0.35), ty), Color(1.0, 0.96, 0.86, alp), 3.0)
+			draw_line(Vector2(tx1, ty - 3.0), Vector2(lerpf(tx1, float(fx["x2"]), 0.30), ty - 3.0), Color(0.92, 0.94, 0.98, alp * 0.8), 1.5)
 
 	# 3s2. Sprint 13: 밤 횃불 조명 (flicker + glow halo + 지면 반사)
 	_draw_torches()
@@ -12342,26 +12949,51 @@ func _draw_unit(u: Dictionary, ui: int) -> void:
 			draw_arc(Vector2(ux + 20.0, y0 - 28.0 - fa), 7.0, PI * 0.9, PI * 1.7, 8, Color(0.82, 0.84, 0.86), 2.5)
 			_draw_nameplate(ux, gy - 48.0, "농민", Color(1.0, 0.92, 0.56))
 		Job.OFFICER:
-			# 무관: 진홍 군복, 전립·갓끈, 창·깃발, 찌르기 동작
-			draw_rect(Rect2(ux - 10.0, y0 - 34.0, 20.0, 34.0), Color(0.66, 0.18, 0.20))
-			draw_rect(Rect2(ux - 10.0, y0 - 34.0, 6.0, 34.0), Color(0.46, 0.12, 0.14))
-			draw_rect(Rect2(ux + 3.0, y0 - 32.0, 5.0, 28.0), Color(0.82, 0.28, 0.26))
+			# Sprint 26 (21번): 창 근접 공격 — 진홍 군복·전립, 양손으로 수평으로 든 긴 창, 찌르기(lunge) 동작
+			var face := 1.0 if float(u.get("facing", 1.0)) >= 0.0 else -1.0
+			var thrust_sec := float(balance.get_value("officer", "thrust_anim_sec", 0.26))
+			var th_left := float(u.get("thrust_timer", 0.0))
+			var th_env := 0.0
+			if th_left > 0.0 and thrust_sec > 0.0:
+				th_env = sin(clampf(1.0 - th_left / thrust_sec, 0.0, 1.0) * PI)
+			var bx := ux + face * th_env * 9.0
+			# 몸통
+			draw_rect(Rect2(bx - 10.0, y0 - 34.0, 20.0, 34.0), Color(0.66, 0.18, 0.20))
+			draw_rect(Rect2(bx - 10.0, y0 - 34.0, 6.0, 34.0), Color(0.46, 0.12, 0.14))
+			draw_rect(Rect2(bx + 3.0, y0 - 32.0, 5.0, 28.0), Color(0.82, 0.28, 0.26))
 			# 갑옷 흉배·어깨 장식
-			draw_rect(Rect2(ux - 4.0, y0 - 26.0, 8.0, 8.0), Color(0.86, 0.70, 0.30))
-			draw_rect(Rect2(ux - 2.0, y0 - 24.0, 4.0, 4.0), Color(0.30, 0.42, 0.64))
-			draw_rect(Rect2(ux - 10.0, y0 - 34.0, 20.0, 3.0), Color(0.90, 0.76, 0.36))
-			draw_rect(Rect2(ux - 8.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.20, 0.14, 0.12))
-			draw_rect(Rect2(ux + 4.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.20, 0.14, 0.12))
-			draw_rect(Rect2(ux - 7.0, y0 - 46.0, 14.0, 10.0), Color(0.20, 0.20, 0.24))
-			draw_rect(Rect2(ux - 7.0, y0 - 46.0, 14.0, 3.0), Color(0.30, 0.30, 0.36))
-			draw_rect(Rect2(ux - 2.0, y0 - 52.0, 4.0, 6.0), Color(0.86, 0.26, 0.22))
-			# 창 + 깃발
-			var spear_x := ux + 12.0 + atk_swing * 0.8
-			draw_line(Vector2(spear_x, y0 - 6.0), Vector2(spear_x, y0 - 54.0), Color(0.70, 0.62, 0.44), 2.5)
-			draw_colored_polygon(PackedVector2Array([Vector2(spear_x - 4.0, y0 - 54.0), Vector2(spear_x, y0 - 64.0), Vector2(spear_x + 4.0, y0 - 54.0)]), Color(0.90, 0.90, 0.94))
-			var fl := sin(t * 4.0) * 2.5
-			draw_colored_polygon(PackedVector2Array([Vector2(spear_x + 2.0, y0 - 52.0), Vector2(spear_x + 18.0 + fl, y0 - 46.0), Vector2(spear_x + 2.0, y0 - 40.0)]), Color(0.88, 0.24, 0.20))
-			_draw_nameplate(ux, gy - 62.0, "무관", Color(1.0, 0.72, 0.72))
+			draw_rect(Rect2(bx - 4.0, y0 - 26.0, 8.0, 8.0), Color(0.86, 0.70, 0.30))
+			draw_rect(Rect2(bx - 2.0, y0 - 24.0, 4.0, 4.0), Color(0.30, 0.42, 0.64))
+			draw_rect(Rect2(bx - 10.0, y0 - 34.0, 20.0, 3.0), Color(0.90, 0.76, 0.36))
+			draw_rect(Rect2(bx - 8.0 + step, y0 - 4.0, 4.0, 4.0), Color(0.20, 0.14, 0.12))
+			draw_rect(Rect2(bx + 4.0 - step, y0 - 4.0, 4.0, 4.0), Color(0.20, 0.14, 0.12))
+			# 전립
+			draw_rect(Rect2(bx - 7.0, y0 - 46.0, 14.0, 10.0), Color(0.20, 0.20, 0.24))
+			draw_rect(Rect2(bx - 7.0, y0 - 46.0, 14.0, 3.0), Color(0.30, 0.30, 0.36))
+			draw_rect(Rect2(bx - 2.0, y0 - 52.0, 4.0, 6.0), Color(0.86, 0.26, 0.22))
+			# 창: 수평으로 든 자세, 찌를 때 face 방향으로 쭉 뻗는다
+			var butt_x := bx - face * (14.0 - th_env * 6.0)
+			var tip_x := bx + face * (44.0 + th_env * 34.0)
+			var sy := y0 - 28.0
+			draw_line(Vector2(butt_x, sy + 4.0), Vector2(tip_x, sy), Color(0.60, 0.46, 0.28), 3.0)
+			draw_line(Vector2(butt_x, sy + 4.0), Vector2(tip_x, sy), Color(0.76, 0.62, 0.40), 1.2)
+			# 창날 (은빛 촉)
+			draw_colored_polygon(PackedVector2Array([Vector2(tip_x, sy - 4.0), Vector2(tip_x + face * 12.0, sy), Vector2(tip_x, sy + 4.0)]), Color(0.92, 0.94, 0.98))
+			draw_line(Vector2(tip_x - face * 3.0, sy), Vector2(tip_x, sy), Color(1.0, 1.0, 1.0), 2.0)
+			# 붉은 창술 (창날 아래 술)
+			var fl := sin(t * 5.0) * 2.0
+			draw_colored_polygon(PackedVector2Array([Vector2(tip_x - face * 4.0, sy + 3.0), Vector2(tip_x - face * 14.0, sy + 10.0 + fl), Vector2(tip_x - face * 2.0, sy + 8.0)]), Color(0.88, 0.24, 0.20))
+			# 찌르기 궤적
+			if th_env > 0.35:
+				draw_line(Vector2(tip_x - face * 20.0, sy), Vector2(tip_x + face * 6.0, sy), Color(1.0, 0.96, 0.82, 0.75 * th_env), 2.0)
+			# 이름표: 무관 HP (쓰러지면 '쓰러짐')
+			var hp_txt := "무관"
+			if float(u.get("max_hp", 0.0)) > 0.0:
+				if bool(u.get("downed", false)):
+					hp_txt = "무관(쓰러짐)"
+				else:
+					hp_txt = "무관 %d/%d" % [int(ceil(float(u.get("hp", 0.0)))), int(float(u.get("max_hp", 0.0)))]
+			_draw_nameplate(ux, gy - 62.0, hp_txt, Color(1.0, 0.72, 0.72))
 	# Sprint 18: 들고 있는 수입 엽전 (세자 앞에서 뱉는다)
 	var carry18 := int(u.get("carry_coins", 0))
 	if carry18 > 0:

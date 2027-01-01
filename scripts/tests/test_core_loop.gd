@@ -5505,6 +5505,390 @@ func _init() -> void:
 	_assert(f10_ok == true and bool(main.town_center.get("constructing", false)) and int(main.town_center["build_target"]) == 3 and main.count_units(main.Job.BUILDER) == 4 and int(main.town_center["working_builders"]) == 4 and is_equal_approx(main._builder_factor(4), 2.5), "S25-5: 디버그 ] — 본진 3단계 공사에 목수 4명 협동 (x2.5 → 6.4초 · 작업 %d명)" % int(main.town_center["working_builders"]))
 	main.debug_mode = false
 
+	# =========================================================
+	# [Sprint 26] 17) 궁수 동·서 균등 분배 · 18) 목수 성 안쪽 긴급 복구 · 19) 무관 야간 능동 전투 · 20) 귀문 합동 공략 · 21) 창 근접 공격
+	# =========================================================
+	# --- 26-1. 궁수 동·서 방어선 균등 분배 (17번) ---
+	main.restart_game()
+	main.units.clear()
+	var s26_expect := {1: [0, 0, 1], 2: [1, 1, 0], 3: [2, 1, 0], 4: [2, 2, 0], 5: [3, 2, 0], 6: [3, 3, 0]}
+	var s26_plan_ok := true
+	var s26_diff_ok := true
+	var s26_xs4: Array = []
+	var s26_xs6: Array = []
+	for n26 in range(1, 7):
+		main.units.clear()
+		for _k26 in range(n26):
+			main._spawn_unit(main.Job.ARCHER, 0.0)
+		var pl26: Dictionary = main.get_archer_defense_plan([])
+		var ex26: Array = s26_expect[n26]
+		if int(pl26["west"]) != int(ex26[0]) or int(pl26["east"]) != int(ex26[1]) or int(pl26["center"]) != int(ex26[2]) or int(pl26["total"]) != n26:
+			s26_plan_ok = false
+		if absi(int(pl26["west"]) - int(pl26["east"])) > 1:
+			s26_diff_ok = false
+		if n26 == 4:
+			s26_xs4 = []
+			for ent26 in pl26["entries"]:
+				s26_xs4.append(int(round(float(ent26["x"]))))
+		if n26 == 6:
+			s26_xs6 = []
+			for ent26 in pl26["entries"]:
+				s26_xs6.append(int(round(float(ent26["x"]))))
+	_assert(s26_plan_ok and s26_diff_ok, "S26-1: 궁수 균등 배치표 — 1명 중앙 · 2명 1/1 · 3명 2/1 · 4명 2/2 · 5명 3/2 · 6명 3/3 (모든 인원에서 서·동 차이 ≤ 1)")
+	_assert(s26_xs4 == [-942, 942, -916, 916] and s26_xs6 == [-942, 942, -916, 916, -890, 890] and is_equal_approx(float(main.balance.get_value("squad", "archer_defense_offset", 0.0)), 70.0) and is_equal_approx(float(main.balance.get_value("squad", "archer_defense_slot_spacing", 0.0)), 26.0), "S26-1: 방어선 좌표 — 성벽 ±1012 안쪽 70px부터 26px 간격 (4명: %s · 6명: %s)" % [str(s26_xs4), str(s26_xs6)])
+	# 실제 밤 이동: 궁수 4명이 서 2 · 동 2 슬롯에 선다
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.walls[0]["tier"] = 1
+	main.walls[0]["max_hp"] = 300.0
+	main.walls[0]["hp"] = 300.0
+	main.walls[1]["tier"] = 1
+	main.walls[1]["max_hp"] = 300.0
+	main.walls[1]["hp"] = 300.0
+	main._spawn_unit(main.Job.ARCHER, -900.0)
+	main._spawn_unit(main.Job.ARCHER, 900.0)
+	main._spawn_unit(main.Job.ARCHER, -880.0)
+	main._spawn_unit(main.Job.ARCHER, 880.0)
+	for _t26a in range(10):
+		main.step_simulation(0.1)
+	_assert(absf(float(main.units[0]["x"]) - (-942.0)) < 1.0 and absf(float(main.units[1]["x"]) - 942.0) < 1.0 and absf(float(main.units[2]["x"]) - (-916.0)) < 1.0 and absf(float(main.units[3]["x"]) - 916.0) < 1.0, "S26-1: 밤 방어 배치 — 궁수 4명이 서 2(-942/-916) · 동 2(942/916) (%.0f/%.0f/%.0f/%.0f)" % [float(main.units[0]["x"]), float(main.units[1]["x"]), float(main.units[2]["x"]), float(main.units[3]["x"])])
+	# 신규 고용(5번째) → 자동 재균형: 서 3(-890 추가) · 동 2 (차이 1)
+	main._spawn_unit(main.Job.ARCHER, 0.0)
+	for _t26b in range(85):
+		main.step_simulation(0.1)
+	var pl26b: Dictionary = main.get_archer_defense_plan([])
+	_assert(int(pl26b["west"]) == 3 and int(pl26b["east"]) == 2 and absf(float(main.units[4]["x"]) - (-890.0)) < 1.0 and absi(int(pl26b["west"]) - int(pl26b["east"])) == 1, "S26-1: 신규 고용(궁수 5명) → 자동 재균형 서 3 · 동 2 (새 궁수 x=%.0f · 차이 1)" % float(main.units[4]["x"]))
+
+	# --- 26-2. 목수 긴급 복구·성벽 수리는 성 안쪽에서 (18번) ---
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.walls[0]["tier"] = 0
+	main.walls[0]["collapsed"] = true
+	main.walls[0]["max_hp"] = 0.0
+	main.walls[0]["hp"] = 0.0
+	main.walls[0]["emergency_work"] = 0.0
+	main.walls[1]["tier"] = 1
+	main.walls[1]["max_hp"] = 30.0
+	main.walls[1]["hp"] = 30.0
+	var wx26: float = float(main.walls[0]["x"])
+	var inx26: float = main.get_wall_inside_x(main.walls[0])
+	_assert(is_equal_approx(wx26, -1012.0) and is_equal_approx(inx26, -940.0) and is_equal_approx(main.get_wall_inside_x(main.walls[1]), 940.0) and is_equal_approx(float(main.balance.get_value("wall_defense", "repair_inside_offset", 0.0)), 72.0), "S26-2: 성벽 복구 위치 = 성벽선에서 안쪽 72px — 서벽 -1012→-940 · 동벽 +1012→+940")
+	main._spawn_unit(main.Job.BUILDER, -700.0)
+	var min_x26 := 99999.0
+	var rebuilt26 := false
+	for _t26c in range(45):
+		main.step_simulation(0.1)
+		min_x26 = minf(min_x26, float(main.units[0]["x"]))
+		if not bool(main.walls[0]["collapsed"]):
+			rebuilt26 = true
+			break
+	_assert(rebuilt26 and int(main.walls[0]["tier"]) == 1 and float(main.walls[0]["hp"]) >= 14.9 and min_x26 >= inx26 - 0.6 and absf(min_x26 - inx26) < 0.6, "S26-2: 목수가 안쪽 복구선(x=-940)에서만 긴급 복구 (최소 x=%.1f · 벽 위 -1012로 나가지 않음) → Lv.1 HP %.1f" % [min_x26, float(main.walls[0]["hp"])])
+	# 성벽 밖에 있던 목수도 노출 구간(-1012~-940)에 머물지 않고 벽선을 넘는 순간 안쪽선으로 들어선다
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.walls[0]["tier"] = 0
+	main.walls[0]["collapsed"] = true
+	main.walls[0]["max_hp"] = 0.0
+	main.walls[0]["hp"] = 0.0
+	main.walls[0]["emergency_work"] = 0.0
+	main.walls[1]["tier"] = 1
+	main.walls[1]["max_hp"] = 30.0
+	main.walls[1]["hp"] = 30.0
+	main._spawn_unit(main.Job.BUILDER, -1300.0)
+	var band_ok26 := true
+	var arrived26 := false
+	for _t26d in range(60):
+		main.step_simulation(0.1)
+		var bx26: float = float(main.units[0]["x"])
+		if bx26 > wx26 + 0.6 and bx26 < inx26 - 0.6:
+			band_ok26 = false
+		if absf(bx26 - inx26) < 0.6:
+			arrived26 = true
+			break
+	_assert(band_ok26 and arrived26, "S26-2: 성벽 밖(-1300)에서 출발한 목수의 이동 경로도 안쪽 유지 — 노출 구간(-1012~-940)을 한 프레임도 밟지 않고 벽선을 넘어 -940에 선다")
+	# 도깨비가 성벽을 때리는 동안: 목수는 안쪽 -940에서 대기하고 수리는 막힌다 (노출 없음)
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.walls[0]["tier"] = 1
+	main.walls[0]["max_hp"] = 300.0
+	main.walls[0]["hp"] = 200.0
+	main.walls[0]["collapsed"] = false
+	main.walls[1]["tier"] = 1
+	main.walls[1]["max_hp"] = 30.0
+	main.walls[1]["hp"] = 30.0
+	main._spawn_unit(main.Job.BUILDER, -700.0)
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = -1040.0
+	main.dokkaebis[0]["hp"] = 999.0
+	main.dokkaebis[0]["max_hp"] = 999.0
+	main.dokkaebis[0]["wall_damage_mult"] = 0.0
+	main.dokkaebis[0]["attack_timer"] = 1.0
+	for _t26e in range(30):
+		main.step_simulation(0.1)
+	var sep26: float = absf(float(main.units[0]["x"]) - float(main.dokkaebis[0]["x"]))
+	_assert(absf(float(main.units[0]["x"]) - (-940.0)) < 1.0 and int(main.units[0]["job"]) == main.Job.BUILDER and is_equal_approx(float(main.walls[0]["hp"]), 200.0) and sep26 >= 100.0 and float(main.balance.get_value("wall_defense", "repair_inside_offset", 0.0)) > 32.0, "S26-2: 도깨비가 성벽(-1040)을 때리는 2초 동안 목수는 안쪽 -940에서 대기(수리 차단 · HP 200 유지 · 도구 상실 없음) — 거리 %.0fpx = 안쪽 72 + 도깨비 성벽 타격 밴드 32 + 0 (도깨비 근접 28px·돌진 타격 반경 26px보다 큼)" % sep26)
+
+	# --- 26-3. 무관 야간 능동 전투 (19번) ---
+	# (a) 성벽 유지 + 도깨비가 성벽에 붙음 → 성벽 안쪽(벽선 +40px)에서 창으로 찌르기
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.walls[0]["tier"] = 1
+	main.walls[0]["max_hp"] = 300.0
+	main.walls[0]["hp"] = 300.0
+	main.walls[0]["collapsed"] = false
+	main.walls[1]["tier"] = 1
+	main.walls[1]["max_hp"] = 30.0
+	main.walls[1]["hp"] = 30.0
+	main._spawn_unit(main.Job.OFFICER, -820.0)
+	main._ensure_officer_stats(main.units[0])
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = -1040.0
+	main.dokkaebis[0]["hp"] = 40.0
+	main.dokkaebis[0]["max_hp"] = 40.0
+	main.dokkaebis[0]["attack_timer"] = 1.0
+	main.king_x = 0.0
+	for _t26f in range(20):
+		main.step_simulation(0.1)
+	var off26a: Dictionary = main.units[0]
+	_assert(str(off26a.get("officer_mode", "")) == "wall" and absf(float(off26a["x"]) - (-972.0)) < 2.0 and float(off26a["x"]) > float(main.walls[0]["x"]), "S26-3: 성벽이 서 있으면 무관이 성벽 안쪽(x=-972 = 벽 -1012 + 40)에서 창으로 찌른다 (모드 %s · x=%.1f)" % [str(off26a.get("officer_mode", "")), float(off26a["x"])])
+	_assert(float(main.dokkaebis[0]["hp"]) < 40.0 and float(main.dokkaebis[0]["x"]) < -1012.0 and is_equal_approx(float(off26a["hp"]), 36.0) and int(off26a["job"]) == main.Job.OFFICER, "S26-3: 성벽에 붙은 도깨비를 안쪽에서 찌름 — 도깨비 HP %.1f · x=%.0f(벽 밖 유지) · 무관 HP 36/36 (피해 없음)" % [float(main.dokkaebis[0]["hp"]), float(main.dokkaebis[0]["x"])])
+	# 위협이 사라지면 대기 위치(150)로 복귀
+	main.dokkaebis.clear()
+	for _t26g in range(105):
+		main.step_simulation(0.1)
+	_assert(str(off26a.get("officer_mode", "")) == "idle" and absf(float(off26a["x"]) - 150.0) < 2.0, "S26-3: 위협이 사라지면 무관이 대기 위치 x=150으로 복귀 (모드 %s · x=%.0f)" % [str(off26a.get("officer_mode", "")), float(off26a["x"])])
+	# (b) 성벽 붕괴/도깨비 진입 → 몸빵(전방에서 막고 어그로)
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.walls[0]["tier"] = 0
+	main.walls[0]["max_hp"] = 0.0
+	main.walls[0]["hp"] = 0.0
+	main.walls[0]["collapsed"] = false
+	main.walls[1]["tier"] = 1
+	main.walls[1]["max_hp"] = 30.0
+	main.walls[1]["hp"] = 30.0
+	main._spawn_unit(main.Job.OFFICER, 0.0)
+	main._ensure_officer_stats(main.units[0])
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = -420.0
+	main.dokkaebis[0]["hp"] = 80.0
+	main.dokkaebis[0]["max_hp"] = 80.0
+	main.dokkaebis[0]["attack_timer"] = 0.0
+	main.king_x = 0.0
+	main.king_hit_count = 0
+	for _t26h in range(40):
+		main.step_simulation(0.1)
+	var off26b: Dictionary = main.units[0]
+	var dk26b: Dictionary = main.dokkaebis[0]
+	_assert(str(off26b.get("officer_mode", "")) == "block" and float(off26b["x"]) > float(dk26b["x"]) and float(off26b["x"]) - float(dk26b["x"]) <= 60.0, "S26-3: 성벽 붕괴/도깨비 진입 → 무관이 도깨비와 본진 사이에 서서 몸빵 (무관 %.1f · 도깨비 %.1f)" % [float(off26b["x"]), float(dk26b["x"])])
+	_assert(main.king_hit_count == 0 and float(off26b["hp"]) < float(off26b["max_hp"]) and float(dk26b["hp"]) < 80.0, "S26-3: 몸빵 중 도깨비 어그로가 무관에게 쏠려 세자 피격 0 · 무관 HP %.1f/%.0f로 대신 맞고 도깨비 HP %.1f" % [float(off26b["hp"]), float(off26b["max_hp"]), float(dk26b["hp"])])
+	# (c) 무관 내구도 — 타격당 피해·생존·쓰러짐·회복
+	main.restart_game()
+	main.units.clear()
+	main._spawn_unit(main.Job.OFFICER, 0.0)
+	var off26c: Dictionary = main.units[0]
+	main._ensure_officer_stats(off26c)
+	var max_hp26: float = float(off26c["max_hp"])
+	var tl26: int = main.tools_stolen
+	var e26: Dictionary = {"damage_mult": 1.0, "x": -20.0, "dash_dir": 1.0}
+	main._dokkaebi_hit_unit(0, e26)
+	var one_hit26: bool = int(main.units[0]["job"]) == main.Job.OFFICER and main.tools_stolen == tl26 and is_equal_approx(float(main.units[0]["hp"]), max_hp26 - 3.5)
+	var hits26 := 1
+	while int(main.units[0]["job"]) == main.Job.OFFICER and not bool(main.units[0].get("downed", false)) and hits26 < 30:
+		main._dokkaebi_hit_unit(0, e26)
+		hits26 += 1
+	_assert(max_hp26 == 36.0 and is_equal_approx(float(main.balance.get_value("officer", "damage_taken_mult", 0.0)), 0.5) and is_equal_approx(float(main.balance.get_value("dokkaebi", "attack_damage", 0.0)), 7.0) and one_hit26, "S26-3: 무관 내구도 — HP 36 · 도깨비 타격 7 × 내성 0.5 = 3.5/타 → 한 번 맞아도 도구 상실 없음 (HP %.1f)" % float(main.units[0]["hp"]))
+	_assert(hits26 == 11 and int(main.units[0]["job"]) == main.Job.OFFICER and bool(main.units[0].get("downed", false)) and main.tools_stolen == tl26, "S26-3: 도깨비 11대(누적 38.5 피해)에 쓰러짐(downed) — 도구 상실·방랑자 강등 없이 10대까지 버팀 (쓰러진 타수 %d)" % hits26)
+	for _r26 in range(30):
+		main.step_simulation(0.1)
+	var hp_delay26: float = float(main.units[0]["hp"])
+	for _r26b in range(95):
+		main.step_simulation(0.1)
+	_assert(bool(main.units[0].get("downed", false)) == false and is_equal_approx(float(main.units[0]["hp"]), 36.0) and hp_delay26 <= 0.5, "S26-3: 쓰러진 무관은 3초 뒤부터 초당 4HP로 회복해 다시 일어난다 (3초 시점 HP %.1f → 완전 회복 HP %.0f)" % [hp_delay26, float(main.units[0]["hp"])])
+	main.units[0]["hp"] = 10.0
+	main._enter_dawn_summary()
+	_assert(is_equal_approx(float(main.units[0]["hp"]), 36.0) and not bool(main.units[0].get("downed", false)), "S26-3: 밤이 끝나면(새벽 정산) 무관 HP가 가득 차고 쓰러짐 해제")
+
+	# --- 26-4. 귀문 공략 = 무관 + 궁수 합동 (20번) ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 120.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main._spawn_unit(main.Job.ARCHER, -900.0)
+	main._spawn_unit(main.Job.ARCHER, 900.0)
+	_assert(main.command_squad_attack_small_gate(-1) == false and bool(main.get_gate_attack_party()["active"]) == false, "S26-4: 무관이 없으면 귀문 공략 자체가 불가 (명령 거부 · 파티 비활성 — 기존 조건 유지)")
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 500.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.dropped_coins.clear()
+	main.battle_fx.clear()
+	main.small_gates[0]["destroyed"] = false
+	main.small_gates[0]["hp"] = 30.0
+	main.small_gates[0]["max_hp"] = 30.0
+	var sgx26: float = float(main.small_gates[0]["x"])
+	main._spawn_unit(main.Job.ARCHER, -900.0)
+	main._spawn_unit(main.Job.ARCHER, 900.0)
+	main._spawn_unit(main.Job.ARCHER, sgx26 + 470.0)
+	main._spawn_unit(main.Job.ARCHER, sgx26 + 430.0)
+	main._spawn_unit(main.Job.OFFICER, sgx26 + 320.0)
+	main._spawn_unit(main.Job.OFFICER, sgx26 + 280.0)
+	var cmd26: bool = main.command_squad_attack_small_gate(-1)
+	var party26: Dictionary = main.get_gate_attack_party()
+	var home_plan26: Dictionary = main.get_archer_defense_plan(party26["archers"])
+	_assert(cmd26 and bool(party26["active"]) and str(party26["kind"]) == "small_gate" and int(party26["support_count"]) == 2 and (party26["archers"] as Array) == [2, 3] and (party26["home_archers"] as Array) == [0, 1], "S26-4: 공략 파티 — 무관 2명 + 궁수 지원 2명(min(무관 2×1, 최대 2)) · 본진 잔류 궁수 2명")
+	_assert(int(home_plan26["west"]) == 1 and int(home_plan26["east"]) == 1 and int(home_plan26["total"]) == 2, "S26-4: 공략 중에도 본진에 남은 궁수 2명은 서 1 · 동 1로 균등 유지 (17번 분배 유지)")
+	var archer_shot26 := false
+	var officer_thrust26 := false
+	var sg_elapsed26 := 0.0
+	for _t26i in range(200):
+		if bool(main.small_gates[0]["destroyed"]):
+			break
+		main.step_simulation(0.1)
+		sg_elapsed26 += 0.1
+		for f26 in main.battle_fx:
+			var fk26 := str(f26.get("kind", ""))
+			if fk26 == "arrow" and absf(float(f26.get("x2", 0.0)) - sgx26) < 1.0:
+				archer_shot26 = true
+			elif fk26 == "thrust" and absf(float(f26.get("x2", 0.0)) - sgx26) < 1.0:
+				officer_thrust26 = true
+	_assert(bool(main.small_gates[0]["destroyed"]) and archer_shot26 and officer_thrust26 and sg_elapsed26 <= 15.0, "S26-4: 무관(창 찌르기)과 궁수(지원 사격)가 함께 작은 귀문을 %.1f초 만에 파괴 (궁수 화살=%s · 무관 창=%s)" % [sg_elapsed26, str(archer_shot26), str(officer_thrust26)])
+	_assert(bool(main.get_gate_attack_party()["active"]) == false and main.squad_order_active == false, "S26-4: 귀문 파괴 후 공략 파티 해산 · 명령 종료")
+	# 복귀 후 균등 분배: 밤 방어로 돌아가면 궁수 4명이 서 2 · 동 2 슬롯으로 복귀
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 90.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	for _t26j in range(380):
+		main.step_simulation(0.1)
+	var pl26c: Dictionary = main.get_archer_defense_plan([])
+	var xs26c: Array = []
+	for u26r in main.units:
+		if int(u26r["job"]) == main.Job.ARCHER:
+			xs26c.append(int(round(float(u26r["x"]))))
+	xs26c.sort()
+	_assert(int(pl26c["west"]) == 2 and int(pl26c["east"]) == 2 and xs26c.size() == 4 and absi(xs26c[0] - (-942)) <= 1 and absi(xs26c[1] - (-916)) <= 1 and absi(xs26c[2] - 916) <= 1 and absi(xs26c[3] - 942) <= 1, "S26-4: 공략에서 복귀한 궁수 포함 4명이 서 2(-942/-916) · 동 2(916/942)로 재균형 (실제 x=%s)" % str(xs26c))
+
+	# --- 26-5. 무관 창 근접 공격 (21번) ---
+	var s26_cfg26: Dictionary = main.balance.data.get("officer", {}) as Dictionary
+	_assert(is_equal_approx(float(s26_cfg26.get("attack_range", 0.0)), 96.0) and is_equal_approx(float(s26_cfg26.get("attack_damage", 0.0)), 4.0) and is_equal_approx(float(s26_cfg26.get("attack_cooldown_sec", 0.0)), 0.9) and is_equal_approx(float(s26_cfg26.get("spear_knockback", 0.0)), 20.0) and is_equal_approx(float(s26_cfg26.get("thrust_anim_sec", 0.0)), 0.26), "S26-5: 창 근접 공격 수치 — 사거리 96px(기존 180) · 피해 4.0 · 쿨다운 0.9초 · 넉백 20px · 찌르기 연출 0.26초")
+	_assert(float(s26_cfg26.get("attack_range", 0.0)) < float(main.balance.get_value("units", "archer_attack_range", 0.0)) and is_equal_approx(float(s26_cfg26.get("wall_stab_inside_offset", 0.0)) + 32.0, 72.0) and float(s26_cfg26.get("attack_range", 0.0)) >= 72.0, "S26-5: 근접 성립 — 성벽 안쪽 40 + 도깨비 성벽 타격 밴드 32 = 72px ≤ 창 사거리 96px (여유 24px) · 활 사거리 220px의 절반 미만")
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.battle_fx.clear()
+	main.walls[0]["tier"] = 1
+	main.walls[0]["max_hp"] = 300.0
+	main.walls[0]["hp"] = 300.0
+	main.walls[0]["collapsed"] = false
+	main.walls[1]["tier"] = 1
+	main.walls[1]["max_hp"] = 30.0
+	main.walls[1]["hp"] = 30.0
+	main._spawn_unit(main.Job.OFFICER, -972.0)
+	main._ensure_officer_stats(main.units[0])
+	main._spawn_dokkaebi(-1, "normal")
+	main.dokkaebis[0]["x"] = -1040.0
+	main.dokkaebis[0]["hp"] = 10.0
+	main.dokkaebis[0]["max_hp"] = 10.0
+	main.king_x = 0.0
+	main.step_simulation(0.1)
+	var dk26s: Dictionary = main.dokkaebis[0]
+	var off26s: Dictionary = main.units[0]
+	var has_thrust_fx26 := false
+	for f26b in main.battle_fx:
+		if str(f26b.get("kind", "")) == "thrust":
+			has_thrust_fx26 = true
+	_assert(is_equal_approx(float(dk26s["hp"]), 6.0) and float(dk26s["x"]) < -1012.0 and is_equal_approx(float(off26s["attack_timer"]), 0.9) and is_equal_approx(float(off26s.get("thrust_timer", 0.0)), 0.26) and int(round(float(off26s.get("facing", 0.0)))) == -1 and has_thrust_fx26 and is_equal_approx(float(off26s["hp"]), 36.0), "S26-5: 창 찌르기 1회 — 도깨비 HP 10→%.1f · 성벽 밖 유지(x=%.0f, 성벽 너머 돌진 없음 → 무관 HP 36) · 쿨다운 0.9초 · 찌르기 0.26초 · 방향 -1 · 궤적 fx" % [float(dk26s["hp"]), float(dk26s["x"])])
+	main.dokkaebis[0]["x"] = -1040.0
+	main._apply_spear_knockback(0, -1.0)
+	_assert(is_equal_approx(float(main.dokkaebis[0]["x"]), -1060.0) and is_equal_approx(float(main.balance.get_value("officer", "spear_knockback", 0.0)), 20.0), "S26-5: 창 넉백 20px — 성벽에 붙은 도깨비(-1040)를 바깥으로 -1060까지 밀어냄")
+	# 사거리 96px: 150px 밖에서는 때리지 않고 접근 → 96px 안에서만 첫 타격
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 120.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.small_gates[0]["destroyed"] = false
+	main.small_gates[0]["hp"] = 30.0
+	main.small_gates[0]["max_hp"] = 30.0
+	var sgx26b: float = float(main.small_gates[0]["x"])
+	main._spawn_unit(main.Job.OFFICER, sgx26b + 150.0)
+	var cmd26b: bool = main.command_squad_attack_small_gate(-1)
+	var first_hit_dist26 := -1.0
+	var cd_ok26 := true
+	var no_hit_far26 := true
+	for _t26k in range(30):
+		var before_hp26: float = float(main.small_gates[0]["hp"])
+		var dist_before26: float = absf(sgx26b - float(main.units[0]["x"]))
+		main.step_simulation(0.1)
+		if float(main.small_gates[0]["hp"]) < before_hp26:
+			if dist_before26 > 96.0:
+				no_hit_far26 = false
+			first_hit_dist26 = absf(sgx26b - float(main.units[0]["x"]))
+			if not is_equal_approx(float(main.units[0]["attack_timer"]), 0.9):
+				cd_ok26 = false
+			break
+	_assert(cmd26b and first_hit_dist26 > 82.0 and first_hit_dist26 <= 96.0 and cd_ok26 and no_hit_far26, "S26-5: 창 사거리 96px 안에서만 귀문 타격 — 150px에서 접근해 첫 타격 거리 %.1fpx (0.1초당 13.5px 이동) · 쿨다운 0.9초" % first_hit_dist26)
+
+	# --- 26-6. Sprint 26 디버그 데모 키 (라이브 확인용) ---
+	main.debug_mode = true
+	main.restart_game()
+	var dm_ok26: bool = main.apply_debug_action("archer_balance_demo")
+	main.step_simulation(0.2)
+	var dbg_txt26: String = main._get_debug_status_text()
+	var dm_plan26: Dictionary = main.get_archer_defense_plan([])
+	_assert(dm_ok26 and int(dm_plan26["total"]) == 4 and int(dm_plan26["west"]) == 2 and int(dm_plan26["east"]) == 2 and dbg_txt26.contains("활잡이 서 2 · 동 2"), "S26-6: 디버그 '-' 궁수 균등 배치 데모 — 궁수 4명 서2·동2 · 개발자 오버레이에 '활잡이 서 2 · 동 2' 표시")
+	var dm_ok26b: bool = main.apply_debug_action("officer_wall_demo")
+	main.step_simulation(0.5)
+	_assert(dm_ok26b and main.count_units(main.Job.OFFICER) == 1 and main.dokkaebis.size() == 2 and main._get_debug_status_text().contains("wall HP"), "S26-6: 디버그 '=' 무관 야간 성벽 찌르기 데모 — 무관 1 · 도깨비 2 · 오버레이에 무관 모드/HP 표시")
+	var dm_ok26c: bool = main.apply_debug_action("officer_block_demo")
+	main.step_simulation(0.3)
+	_assert(dm_ok26c and main.count_units(main.Job.OFFICER) == 1 and main.dokkaebis.size() == 2, "S26-6: 디버그 ',' 무관 몸빵 데모 — 무관 1 · 도깨비 2 (성벽 붕괴 상태)")
+	var dm_ok26d: bool = main.apply_debug_action("gate_squad_demo")
+	var dm_party26: Dictionary = main.get_gate_attack_party()
+	_assert(dm_ok26d and bool(dm_party26["active"]) and int(dm_party26["support_count"]) == 2 and main.count_units(main.Job.OFFICER) == 2 and main.count_units(main.Job.ARCHER) == 4, "S26-6: 디버그 '.' 귀문 합동 공략 데모 — 무관 2 · 궁수 4(지원 2 · 본진 2)")
+	_assert(main.apply_debug_action("view_east_wall") and is_equal_approx(main.king_x, 780.0) and main.apply_debug_action("view_west_wall") and is_equal_approx(main.king_x, -780.0), "S26-6: 디버그 '/'·'\\' 시점 이동 — 동벽 +780 / 서벽 -780")
+	main.debug_mode = false
+
 	main.queue_free()
 
 	if failures.is_empty():
