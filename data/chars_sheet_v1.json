@@ -1,0 +1,107 @@
+{
+ "version": 1,
+ "atlas": "res://assets/chars_v1_sheet/chars_sheet_v1_atlas.png",
+ "atlas_w": 512,
+ "atlas_h": 256,
+ "source": "docs/design-references/character-sheet-v1.webp (2288x1088)",
+ "order": [
+  "prince",
+  "peasant",
+  "farmer",
+  "builder",
+  "archer",
+  "officer",
+  "general",
+  "dokkaebi"
+ ],
+ "sprites": {
+  "prince": {
+   "rx": 4,
+   "ry": 4,
+   "rw": 65,
+   "rh": 124,
+   "ax": 35.97,
+   "by": 124.0,
+   "dh": 62,
+   "src_h": 655,
+   "src_w": 344
+  },
+  "peasant": {
+   "rx": 73,
+   "ry": 4,
+   "rw": 30,
+   "rh": 114,
+   "ax": 14.94,
+   "by": 114.0,
+   "dh": 57,
+   "src_h": 595,
+   "src_w": 155
+  },
+  "farmer": {
+   "rx": 107,
+   "ry": 4,
+   "rw": 59,
+   "rh": 110,
+   "ax": 23.0,
+   "by": 110.0,
+   "dh": 55,
+   "src_h": 574,
+   "src_w": 309
+  },
+  "builder": {
+   "rx": 170,
+   "ry": 4,
+   "rw": 45,
+   "rh": 110,
+   "ax": 18.02,
+   "by": 110.0,
+   "dh": 55,
+   "src_h": 580,
+   "src_w": 236
+  },
+  "archer": {
+   "rx": 219,
+   "ry": 4,
+   "rw": 52,
+   "rh": 122,
+   "ax": 20.02,
+   "by": 122.0,
+   "dh": 61,
+   "src_h": 640,
+   "src_w": 274
+  },
+  "officer": {
+   "rx": 275,
+   "ry": 4,
+   "rw": 45,
+   "rh": 154,
+   "ax": 18.13,
+   "by": 154.0,
+   "dh": 77,
+   "src_h": 807,
+   "src_w": 238
+  },
+  "general": {
+   "rx": 324,
+   "ry": 4,
+   "rw": 67,
+   "rh": 172,
+   "ax": 44.81,
+   "by": 172.0,
+   "dh": 86,
+   "src_h": 902,
+   "src_w": 350
+  },
+  "dokkaebi": {
+   "rx": 395,
+   "ry": 4,
+   "rw": 56,
+   "rh": 102,
+   "ax": 28.33,
+   "by": 102.0,
+   "dh": 51,
+   "src_h": 540,
+   "src_w": 295
+  }
+ }
+}

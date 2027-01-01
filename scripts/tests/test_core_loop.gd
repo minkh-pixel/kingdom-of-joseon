@@ -8718,6 +8718,159 @@ func _init() -> void:
 	var cart_got_f4: bool = int(main.fire_carts[0]["coins"]) == 1 and int(main.walls[0]["coins"]) == 1
 	_assert(is_equal_approx(fcL_f4, -972.0) and is_equal_approx(fcR_f4, 972.0) and inside_f4 and is_equal_approx(distL_f4, 40.0) and is_equal_approx(distR_f4, 40.0) and distL_f4 >= 30.0 and reach1_f4 >= 300.0 and reach2_f4 >= 400.0 and hit1_f4 and hit2_f4 and cart_safe_f4 and wall_got_f4 and cart_got_f4, "S34F-4: 화차 전진 배치 — 서벽 %.0f 안쪽 %.0f·%.0f(-506→±972, 466px 전진 · 성벽 안쪽 40px 유지) · 사거리 %.0f/%.0f로 성벽 밖 %.0f/%.0fpx 타격 · 실제 성벽 밖 적 명중(1단계 %s · 2단계 %s) · 성벽/화차 엽전 가까운 쪽 선택(%s/%s)" % [wl_f4, fcL_f4, fcR_f4, r1_f4, r2_f4, reach1_f4, reach2_f4, str(hit1_f4), str(hit2_f4), str(wall_got_f4), str(cart_got_f4)])
 
+	# =========================================================
+	# [Sprint 34] 뮤즈 캐릭터 시트 v1 (docs/design-references/character-sheet-v1.webp) 아틀라스 통합 (S34C)
+	# =========================================================
+	# --- S34C-1. 아틀라스 1장 로드 · 8종 영역 유효 · 모서리 알파 0 · 순검정 박스 0 · 여백 투명 ---
+	var cs_names: Array = ["prince", "peasant", "farmer", "builder", "archer", "officer", "general", "dokkaebi"]
+	var cs_loaded_c1: bool = main.char_sheet_loaded and main.char_sheet_tex != null
+	var cs_img: Image = null
+	if cs_loaded_c1:
+		cs_img = main.char_sheet_tex.get_image()
+	var cs_regions_ok := cs_loaded_c1 and cs_img != null
+	var cs_min_opaque := 1.0
+	var cs_black_total := 0
+	var cs_corner_max := 0.0
+	var cs_outside_opaque := 0
+	var cs_sizes: Dictionary = {}
+	var cs_dh_ok := true
+	if cs_img != null:
+		var iw := cs_img.get_width()
+		var ih := cs_img.get_height()
+		var inside_mask := Image.create(iw, ih, false, Image.FORMAT_L8)
+		for nm_c in cs_names:
+			if not main.char_sheet_sprites.has(nm_c):
+				cs_regions_ok = false
+				continue
+			var sp_c: Dictionary = main.char_sheet_sprites[nm_c]
+			var rx_c := int(sp_c["rx"]); var ry_c := int(sp_c["ry"])
+			var rw_c := int(sp_c["rw"]); var rh_c := int(sp_c["rh"])
+			if rw_c < 8 or rh_c < 32 or rx_c < 0 or ry_c < 0 or rx_c + rw_c > iw or ry_c + rh_c > ih:
+				cs_regions_ok = false
+				continue
+			var opq_c := 0
+			var blk_c := 0
+			for yy_c in range(ry_c, ry_c + rh_c):
+				for xx_c in range(rx_c, rx_c + rw_c):
+					inside_mask.set_pixel(xx_c, yy_c, Color(1, 1, 1))
+					var px_c: Color = cs_img.get_pixel(xx_c, yy_c)
+					if px_c.a > 0.5:
+						opq_c += 1
+						if px_c.r < 0.04 and px_c.g < 0.04 and px_c.b < 0.04:
+							blk_c += 1
+			var frac_c := float(opq_c) / float(rw_c * rh_c)
+			cs_min_opaque = minf(cs_min_opaque, frac_c)
+			cs_black_total += blk_c
+			for cn_c in [[rx_c, ry_c], [rx_c + rw_c - 1, ry_c], [rx_c, ry_c + rh_c - 1], [rx_c + rw_c - 1, ry_c + rh_c - 1]]:
+				cs_corner_max = maxf(cs_corner_max, cs_img.get_pixel(int(cn_c[0]), int(cn_c[1])).a)
+			cs_sizes[nm_c] = Vector2i(rw_c, rh_c)
+			var dh_c := float(sp_c.get("dh", 0.0))
+			if dh_c < 40.0 or dh_c > 100.0:
+				cs_dh_ok = false
+		# 스프라이트 영역 밖(여백)은 완전 투명해야 한다 (검은 사각형/후광 잔재 0)
+		for yy_o in range(ih):
+			for xx_o in range(iw):
+				if cs_img.get_pixel(xx_o, yy_o).a > 0.02 and inside_mask.get_pixel(xx_o, yy_o).r < 0.5:
+					cs_outside_opaque += 1
+	_assert(cs_loaded_c1 and cs_regions_ok and cs_sizes.size() == 8 and cs_min_opaque >= 0.30 and cs_black_total <= 200 and cs_corner_max <= 0.02 and cs_outside_opaque == 0 and cs_dh_ok, "S34C-1: 캐릭터 시트 v1 아틀라스 1장(%dx%d) 로드 · 8종 영역 유효(최소 불투명 %.2f) · 모서리 알파 최대 %.2f · 순검정 %dpx · 여백 불투명 %dpx · 표시높이 40~100 %s · prince %s · peasant %s · archer %s · officer %s · general %s · dokkaebi %s" % [cs_img.get_width() if cs_img != null else 0, cs_img.get_height() if cs_img != null else 0, cs_min_opaque, cs_corner_max, cs_black_total, cs_outside_opaque, str(cs_dh_ok), str(cs_sizes.get("prince", Vector2i.ZERO)), str(cs_sizes.get("peasant", Vector2i.ZERO)), str(cs_sizes.get("archer", Vector2i.ZERO)), str(cs_sizes.get("officer", Vector2i.ZERO)), str(cs_sizes.get("general", Vector2i.ZERO)), str(cs_sizes.get("dokkaebi", Vector2i.ZERO))])
+
+	# --- S34C-2. 아틀라스·메타 경로/용량 — Lossy q0.9 임포트 1장, PNG 원본 < 200KB, pck 폭증 없음 ---
+	var cs_png_path := "res://assets/chars_v1_sheet/chars_sheet_v1_atlas.png"
+	var cs_png_size := 0
+	if FileAccess.file_exists(cs_png_path):
+		cs_png_size = FileAccess.get_file_as_bytes(cs_png_path).size()
+	var cs_import_txt := ""
+	if FileAccess.file_exists(cs_png_path + ".import"):
+		cs_import_txt = FileAccess.get_file_as_string(cs_png_path + ".import")
+	var cs_lossy_ok := cs_import_txt.contains("compress/mode=1") and cs_import_txt.contains("compress/lossy_quality=0.9")
+	var cs_pck_size := 0
+	if FileAccess.file_exists("res://build/web/index.pck"):
+		cs_pck_size = FileAccess.get_file_as_bytes("res://build/web/index.pck").size()
+	var cs_pck_ok := cs_pck_size == 0 or (cs_pck_size <= 2500000 and cs_pck_size >= 1500000)
+	var cs_meta_txt := FileAccess.get_file_as_string("res://data/chars_sheet_v1.json") if FileAccess.file_exists("res://data/chars_sheet_v1.json") else ""
+	var cs_meta_ok := cs_meta_txt.contains("character-sheet-v1.webp") and cs_meta_txt.contains("chars_sheet_v1_atlas.png")
+	_assert(cs_png_size > 20000 and cs_png_size <= 220000 and cs_lossy_ok and cs_pck_ok and cs_meta_ok and main.char_sheet_sprites.size() == 8, "S34C-2: 아틀라스 1장 Lossy q0.9 임포트(%s) · PNG %dKB(≤220KB) · 메타 JSON 8종·시트 출처 표기(%s) · index.pck %dB(≤2.5MB, 1회 빌드 전이면 0)" % [str(cs_lossy_ok), int(cs_png_size / 1024), str(cs_meta_ok), cs_pck_size])
+
+	# --- S34C-3. 실제 _draw() 라인업 프레임에서 8종 스프라이트 드로우콜 발생 + 변환 누수 0 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.debug_mode = true
+	main.game_started = true
+	main.intro_active = false
+	main.is_game_over = false
+	var ld_c: bool = main.apply_debug_action("lineup_demo")
+	main.phase = main.Phase.DAY
+	if main.cam != null:
+		main.cam.position.x = main.king_x
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var rs_c: Dictionary = main.read_frame_stats
+	main.debug_lineup_freeze = false
+	main.debug_mode = false
+	var cs_per_role := 0
+	for nm2 in cs_names:
+		if int(rs_c.get("sheet_" + nm2, 0)) >= 1:
+			cs_per_role += 1
+	_assert(ld_c and cs_per_role == 8 and int(rs_c.get("sheet_total", 0)) >= 13 and int(rs_c["tf_leaked"]) == 0 and int(rs_c["shadow"]) >= 10 and int(rs_c["rim"]) >= 12, "S34C-3: 실제 _draw() 라인업 프레임 스프라이트 드로우콜 8/8종(prince %d · peasant %d · farmer %d · builder %d · archer %d · officer %d · general %d · dokkaebi %d · 합계 %d) · 접지 그림자 %d · 림라이트 %d · 변환 누수 %d" % [int(rs_c.get("sheet_prince", 0)), int(rs_c.get("sheet_peasant", 0)), int(rs_c.get("sheet_farmer", 0)), int(rs_c.get("sheet_builder", 0)), int(rs_c.get("sheet_archer", 0)), int(rs_c.get("sheet_officer", 0)), int(rs_c.get("sheet_general", 0)), int(rs_c.get("sheet_dokkaebi", 0)), int(rs_c.get("sheet_total", 0)), int(rs_c["shadow"]), int(rs_c["rim"]), int(rs_c["tf_leaked"])])
+
+	# --- S34C-4. 로드 실패 폴백: char_sheet_loaded=false 이면 기존 코드 드로잉으로 안전하게 돌아가고, 다시 켜면 스프라이트로 복귀 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.debug_mode = true
+	main.game_started = true
+	main.intro_active = false
+	main.is_game_over = false
+	main.apply_debug_action("lineup_demo")
+	main.phase = main.Phase.DAY
+	if main.cam != null:
+		main.cam.position.x = main.king_x
+	main.char_sheet_loaded = false
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var rs_fb: Dictionary = main.read_frame_stats
+	var fb_no_sheet := int(rs_fb.get("sheet_total", 0)) == 0 and int(rs_fb.get("sheet_prince", 0)) == 0
+	var fb_rim := int(rs_fb["rim"])
+	var fb_shadow := int(rs_fb["shadow"])
+	main.char_sheet_loaded = true
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var rs_re: Dictionary = main.read_frame_stats
+	var re_total := int(rs_re.get("sheet_total", 0))
+	main.debug_lineup_freeze = false
+	main.debug_mode = false
+	_assert(fb_no_sheet and fb_rim >= 12 and fb_shadow >= 10 and re_total >= 13, "S34C-4: 로드 실패 폴백 — char_sheet_loaded=false 프레임에서 스프라이트 드로우 %d(0이어야 함) · 코드 드로잉 림 %d · 그림자 %d, 복귀 후 스프라이트 %d" % [int(rs_fb.get("sheet_total", 0)), fb_rim, fb_shadow, re_total])
+
+	# --- S34C-5. 피격 화이트 플래시 타이머 + 도깨비 변형 크기 구분(같은 스프라이트에 크기·색조) ---
+	main.restart_game()
+	main.phase = main.Phase.NIGHT
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(-1, "normal")
+	var de_c5: Dictionary = main.dokkaebis[main.dokkaebis.size() - 1]
+	de_c5["hp"] = 50.0
+	de_c5["max_hp"] = 50.0
+	main.anim_time = 10.0
+	main._apply_dokkaebi_damage(0, 1.0, "unit", -1)
+	var flash_until_c5 := float(de_c5.get("hit_flash_until", -1.0))
+	var base_mod_c5: Color = main._char_sheet_mod()
+	var flash_mod_c5: Color = main._char_sheet_hit_mod(base_mod_c5.lerp(Color(0.5, 0.5, 0.5, 1.0), 1.0), de_c5)
+	var flash_brighter: bool = flash_mod_c5.r > 0.5 and flash_mod_c5.r > base_mod_c5.r * 0.999 and flash_until_c5 > main.anim_time
+	main.anim_time = 20.0
+	var flash_after_c5: Color = main._char_sheet_hit_mod(Color(0.5, 0.5, 0.5, 1.0), de_c5)
+	var flash_off: bool = absf(flash_after_c5.r - 0.5) < 0.001
+	var dh_norm_c5: float = float(main._sheet_dh("dokkaebi", 0.0))
+	var dh_gen_c5: float = float(main._sheet_dh("general", 0.0))
+	var dh_peas_c5: float = float(main._sheet_dh("peasant", 0.0))
+	var dh_order_ok: bool = dh_norm_c5 > 0.0 and dh_gen_c5 > dh_norm_c5 and dh_peas_c5 > dh_norm_c5 and dh_gen_c5 <= 100.0
+	main.dokkaebis.clear()
+	main.phase = main.Phase.DAY
+	_assert(flash_brighter and flash_off and dh_order_ok, "S34C-5: 피격 화이트 플래시 — hit_flash_until %.2f>anim_time, 플래시 modulate r %.2f→%.2f(밝아짐) · 0.12초 뒤 원복 %s · 변형 크기 기준 도깨비 %.0f < 백성 %.0f < 장군 %.0f px" % [flash_until_c5, base_mod_c5.r, flash_mod_c5.r, str(flash_off), dh_norm_c5, dh_peas_c5, dh_gen_c5])
+
 	main.restart_game()
 
 	main.queue_free()

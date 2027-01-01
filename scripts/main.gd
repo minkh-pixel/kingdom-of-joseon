@@ -612,6 +612,14 @@ const READ_ROLE_COLORS := {
 	"general_teal": Color(0.14, 0.56, 0.66), "general_red": Color(0.86, 0.24, 0.20),
 	"dokkaebi_eye": Color(0.86, 0.56, 1.0),
 }
+# ---------------- Sprint 34: 뮤즈 캐릭터 시트 v1 (docs/design-references/character-sheet-v1.webp) 누끼 아틀라스 ----------------
+const CHAR_SHEET_DIR := "res://assets/chars_v1_sheet/"
+const CHAR_SHEET_ATLAS_FILE := "chars_sheet_v1_atlas.png"
+const CHAR_SHEET_META_PATH := "res://data/chars_sheet_v1.json"
+const CHAR_SHEET_NAMES := ["prince", "peasant", "farmer", "builder", "archer", "officer", "general", "dokkaebi"]
+var char_sheet_tex: Texture2D = null
+var char_sheet_sprites: Dictionary = {}
+var char_sheet_loaded := false
 var bg_v2_tex: Dictionary = {}
 var bg_v2_loaded := false
 var bg_v2_frame_draws := 0   # 이번 프레임에 v2 배경이 그린 텍스처 사각형 수(성능 가드·테스트용)
@@ -868,6 +876,7 @@ var _play_nameplate_count := 0
 
 func _ready() -> void:
 	_load_bg_v2_textures()
+	_load_char_sheet()
 	balance = BalanceScript.load_from_file()
 	_apply_balance()
 	_init_dev_mode_from_url()
@@ -7358,8 +7367,14 @@ func apply_debug_action(action: String) -> bool:
 					de_ld["max_hp"] = 999.0
 					de_ld["stagger_timer"] = 999.0
 					de_ld["speed_mult"] = 0.0
+			# Sprint 34: 장군도 라인업에 세워 캐릭터 시트 v1 8종을 한눈에 비교한다 (제자리 대기)
+			general_present = true
+			general["x"] = -545.0
+			general["state"] = GeneralState.WARN_IMPULSE
+			general["state_timer"] = 99999.0
+			general["bubble"] = ""
 			debug_lineup_freeze = true
-			add_banner("디버그: 가독성 라인업 — 방랑자·백성·활잡이·목수·농민 | 세자 | 무관 | 도깨비", 2.5)
+			add_banner("디버그: 가독성 라인업 — 방랑자·백성·활잡이·목수·농민 | 세자·장군 | 무관 | 도깨비", 2.5)
 			return true
 		"battle":
 			# 야간 전투 테스트: 밤으로 전환하고 세자 쪽 성벽 앞에 단단한 도깨비 3마리 배치
@@ -10261,6 +10276,7 @@ func _officer_take_hit(ui: int, e: Dictionary) -> void:
 	var base := float(balance.get_value("dokkaebi", "attack_damage", 7.0)) * float(e.get("damage_mult", 1.0))
 	var dmg := base * float(balance.get_value("officer", "damage_taken_mult", 0.5))
 	u["hp"] = maxf(0.0, float(u["hp"]) - dmg)
+	u["hit_flash_until"] = anim_time + 0.12
 	u["regen_delay"] = 0.0
 	_spawn_particles("hit", float(u["x"]), 6)
 	play_sfx("hit")
@@ -11347,6 +11363,8 @@ func _apply_dokkaebi_damage(idx: int, dmg: float, source: String = "unit", attac
 	if mult <= 0.0:
 		return false
 	e["hp"] = float(e["hp"]) - dmg * mult
+	if float(e["hp"]) > 0.0:
+		e["hit_flash_until"] = anim_time + 0.12
 	if source == "fire" and vid == "brute":
 		e["stagger_timer"] = maxf(float(e.get("stagger_timer", 0.0)), float(get_variant_cfg("brute").get("stagger_sec", 0.7)))
 	if float(e["hp"]) <= 0.0:
@@ -11532,6 +11550,7 @@ func _dokkaebi_hit_unit(ui: int, e: Dictionary, flying: bool = false) -> void:
 	if ui < 0 or ui >= units.size():
 		return
 	var u: Dictionary = units[ui]
+	u["hit_flash_until"] = anim_time + 0.12
 	var job := int(u["job"])
 	var ux := float(u["x"])
 	var retreat_sec := float(balance.get_value("bribe", "retreat_sec", 6.0))
@@ -14314,6 +14333,557 @@ func _char_tf_end() -> void:
 		_char_tf_on = false
 
 
+func _load_char_sheet() -> void:
+	# Sprint 34: 뮤즈 캐릭터 시트 v1 아틀라스 + 메타데이터 로드 (실패 시 char_sheet_loaded=false → 코드 드로잉 폴백)
+	char_sheet_sprites = {}
+	char_sheet_tex = null
+	char_sheet_loaded = false
+	if not FileAccess.file_exists(CHAR_SHEET_META_PATH):
+		return
+	var raw := FileAccess.get_file_as_string(CHAR_SHEET_META_PATH)
+	var parsed: Variant = JSON.parse_string(raw)
+	if not (parsed is Dictionary):
+		return
+	var sp: Variant = (parsed as Dictionary).get("sprites", {})
+	if not (sp is Dictionary):
+		return
+	for nm in CHAR_SHEET_NAMES:
+		if not (sp as Dictionary).has(nm):
+			return
+	var atlas_path: String = CHAR_SHEET_DIR + CHAR_SHEET_ATLAS_FILE
+	if not ResourceLoader.exists(atlas_path):
+		return
+	var res: Variant = load(atlas_path)
+	if not (res is Texture2D):
+		return
+	char_sheet_tex = res
+	char_sheet_sprites = sp
+	char_sheet_loaded = true
+
+
+func _char_sheet_mod() -> Color:
+	# 낮/밤/해질녘 톤 — 밤에도 스프라이트가 묻히지 않게 최소 밝기 유지(RGB 0.86/0.91/1.0)
+	if phase == Phase.NIGHT:
+		return Color(0.86, 0.91, 1.0)
+	if phase == Phase.DUSK_WARNING:
+		return Color(1.0, 0.93, 0.88)
+	if phase == Phase.DAWN_SUMMARY:
+		return Color(1.0, 0.96, 0.93)
+	return Color(1.0, 1.0, 1.0)
+
+
+func _char_sheet_hit_mod(base: Color, src: Dictionary) -> Color:
+	# 피격 짧은 화이트 플래시 — hit_flash_until 까지 밝기를 끌어올린다
+	var until := float(src.get("hit_flash_until", -1.0))
+	if anim_time >= until:
+		return base
+	var f := clampf((until - anim_time) / 0.12, 0.0, 1.0)
+	var k := 1.0 + 1.35 * f
+	return Color(base.r * k, base.g * k, base.b * k, base.a)
+
+
+func _draw_char_sheet(name: String, cx: float, base_y: float, h_local: float, flip: bool = false, mod: Color = Color(1, 1, 1), rot: float = 0.0, off_x: float = 0.0, off_y: float = 0.0, sx_mul: float = 1.0, sy_mul: float = 1.0) -> bool:
+	# 캐릭터 시트 아틀라스에서 name 스프라이트를 (cx, base_y)=발밑 기준으로 그린다.
+	# _char_tf_begin 배율 좌표계 안에서 동작하며, 끝나면 기존 변환으로 복원한다.
+	# flip=true 면 anchor_x 기준 좌우 반전(왼쪽 향함), rot(rad)는 발밑 anchor 기준 회전.
+	if not char_sheet_loaded or char_sheet_tex == null:
+		return false
+	if not char_sheet_sprites.has(name):
+		return false
+	var sp: Dictionary = char_sheet_sprites[name]
+	var rh := float(sp["rh"])
+	var rw := float(sp["rw"])
+	var k := h_local / maxf(1.0, rh)
+	var cs := _char_tf_s if _char_tf_on else 1.0
+	var cox := _char_tf_ox if _char_tf_on else 0.0
+	var coy := _char_tf_oy if _char_tf_on else 0.0
+	var anchor_screen := Vector2(cox + cs * (cx + off_x), coy + cs * (base_y + off_y))
+	var sx := cs * k * sx_mul
+	if flip:
+		sx = -sx
+	draw_set_transform(anchor_screen, rot, Vector2(sx, cs * k * sy_mul))
+	draw_texture_rect_region(char_sheet_tex, Rect2(-float(sp["ax"]), -float(sp["by"]), rw, rh), Rect2(float(sp["rx"]), float(sp["ry"]), rw, rh), mod)
+	if _char_tf_on:
+		draw_set_transform(Vector2(_char_tf_ox, _char_tf_oy), 0.0, Vector2(_char_tf_s, _char_tf_s))
+	else:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_read_stats_inc("sheet_" + name)
+	_read_stats_inc("sheet_total")
+	return true
+
+
+func _draw_sheet_rim(cx: float, top_y: float, half_w: float, thick: float = 1.5, alpha_mul: float = 1.0) -> void:
+	# 스프라이트용 림라이트 — 머리/관 꼭대기 곡선을 따라 짧은 윗호(弧)로 얹어 막대처럼 뜨지 않게 한다
+	_read_stats_inc("rim")
+	var col := _read_rim_col()
+	var ry := half_w * 0.55
+	var pts := PackedVector2Array()
+	for i in range(7):
+		var a := PI + PI * float(i) / 6.0
+		pts.append(Vector2(cx + cos(a) * half_w, top_y + ry + sin(a) * ry))
+	draw_polyline(pts, Color(col.r, col.g, col.b, col.a * alpha_mul), thick)
+
+
+func _sheet_dh(name: String, fallback: float) -> float:
+	# 캐릭터 시트 메타데이터의 기본 표시 높이(로컬 px) — 아틀라스 재빌드만으로 크기 조율
+	if char_sheet_sprites.has(name):
+		return float((char_sheet_sprites[name] as Dictionary).get("dh", fallback))
+	return fallback
+
+
+func _draw_vagrant_hat(cx: float, head_top: float, dh: float) -> void:
+	# 방랑자 구분 소품: 챙 넓은 삿갓 (백성 스프라이트에 톤 변주와 함께) — 그림체와 맞게 낮은 채도·음영
+	var hw := dh * 0.125
+	var hy := head_top + dh * 0.135
+	var straw := _read_char_col(Color(0.76, 0.66, 0.42))
+	var straw_hi := _read_char_col(Color(0.88, 0.79, 0.55))
+	var straw_d := _read_char_col(Color(0.46, 0.38, 0.24))
+	# 챙 (어두운 밑선 + 짚색 챙)
+	draw_line(Vector2(cx - hw, hy + 0.6), Vector2(cx + hw, hy + 0.6), straw_d, 2.2)
+	draw_line(Vector2(cx - hw * 0.86, hy), Vector2(cx + hw * 0.86, hy), straw, 1.6)
+	# 원뿔 몸통 + 왼쪽 사면 하이라이트 + 꼭지
+	draw_colored_polygon(PackedVector2Array([Vector2(cx - hw * 0.80, hy - 0.4), Vector2(cx, hy - dh * 0.12), Vector2(cx + hw * 0.80, hy - 0.4)]), straw)
+	draw_line(Vector2(cx - hw * 0.62, hy - dh * 0.012), Vector2(cx - dh * 0.008, hy - dh * 0.105), straw_hi, 1.1)
+	draw_line(Vector2(cx + hw * 0.34, hy - dh * 0.055), Vector2(cx + hw * 0.70, hy - dh * 0.012), straw_d, 1.0)
+	draw_rect(Rect2(cx - 1.1, hy - dh * 0.145, 2.2, dh * 0.028), straw_d)
+
+
+func _draw_unit(u: Dictionary, ui: int) -> void:
+	# Sprint 34: 뮤즈 캐릭터 시트 v1 아틀라스 스프라이트로 주민 6역할 렌더링
+	#  - 로드 실패 시 기존 코드 드로잉(_draw_unit_code) 폴백
+	#  - 쓰러진 무관(눕는 자세)은 기존 코드 드로잉 유지
+	if not char_sheet_loaded:
+		_draw_unit_code(u, ui)
+		return
+	var ux := float(u["x"])
+	if ux < _view_l_f or ux > _view_r_f:
+		return
+	var job := int(u["job"])
+	if job == Job.OFFICER and bool(u.get("downed", false)):
+		_draw_unit_code(u, ui)
+		return
+	var gy := ground_y
+	var t := anim_time + float(ui) * 0.73
+	var step := sin(t * 5.5)
+	var bob := absf(step) * 1.7
+	var atk_left := float(u.get("attack_timer", 0.0))
+	var attacking := atk_left > 0.0
+	var atk_swing := 0.0
+	if attacking:
+		atk_swing = sin(t * 11.0)
+	# Sprint 34 Fix 유지: 활잡이 대열 깊이 오프셋 — 슬롯별로 발밑을 0~3px 살짝 어긋나게
+	if job == Job.ARCHER:
+		gy += float(u.get("archer_slot_depth", 0.0))
+	var sc := READ_CHAR_SCALE
+	var spr := "peasant"
+	var dh := 51.0
+	var mod := _char_sheet_hit_mod(_char_sheet_mod(), u)
+	var flip := false
+	var rot := step * 0.018
+	var off_x := 0.0
+	var off_y := -bob
+	var rim_frac := 0.96
+	var rim_hw := 4.6
+	var sh_frac := 0.81
+	var sh_hw := 3.0
+	var name_txt := "백성"
+	var name_col := Color(1.0, 0.98, 0.90)
+	var name_gap := 5.0
+	var face := 1.0 if float(u.get("facing", 1.0)) >= 0.0 else -1.0
+	var th_env := 0.0
+	match job:
+		Job.VAGRANT:
+			spr = "peasant"
+			dh = 51.0
+			mod = mod * Color(0.80, 0.74, 0.62)
+			rim_frac = 1.0
+			rim_hw = 5.4
+			sh_frac = 0.78
+			sh_hw = 2.8
+			name_txt = "방랑자(1)"
+			name_col = Color(0.92, 0.92, 0.94)
+			name_gap = 12.0
+		Job.PEASANT:
+			spr = "peasant"
+			dh = 51.0
+			rim_hw = 2.6
+			sh_frac = 0.81
+			sh_hw = 2.8
+			name_txt = "백성"
+		Job.ARCHER:
+			spr = "archer"
+			dh = 54.0
+			rim_frac = 0.965
+			rim_hw = 6.6
+			sh_frac = 0.765
+			sh_hw = 3.0
+			name_txt = "활잡이"
+			name_col = Color(0.70, 1.0, 0.76)
+			var a_side := int(u.get("archer_slot_side", SLOT_UNASSIGNED))
+			if a_side != SLOT_UNASSIGNED and a_side < 0:
+				flip = true
+			if attacking:
+				# 활 당기기: 몸을 뒤로 살짝 젖히고 시위를 당긴다
+				off_x = -absf(atk_swing) * 2.0
+				rot += -0.03 + atk_swing * 0.03
+		Job.BUILDER:
+			spr = "builder"
+			dh = 49.0
+			rim_frac = 0.94
+			rim_hw = 2.8
+			sh_frac = 0.825
+			sh_hw = 2.8
+			name_txt = "목수"
+			name_col = Color(0.70, 0.86, 1.0)
+			if attacking:
+				# 망치질: 앞뒤로 흔들 + 내려찍기 바운스
+				rot += atk_swing * 0.05
+				off_y += -absf(atk_swing) * 1.5
+		Job.FARMER:
+			spr = "farmer"
+			dh = 49.0
+			rim_frac = 0.962
+			rim_hw = 6.2
+			sh_frac = 0.83
+			sh_hw = 3.0
+			name_txt = "농민"
+			name_col = Color(1.0, 0.92, 0.56)
+			if attacking:
+				# 호미질: 앞뒤 흔들
+				rot += -atk_swing * 0.05
+				off_x = atk_swing * 1.3
+		Job.OFFICER:
+			spr = "officer"
+			dh = 69.0
+			rim_frac = 0.812
+			rim_hw = 3.8
+			sh_frac = 0.615
+			sh_hw = 3.4
+			name_col = Color(1.0, 0.72, 0.72)
+			flip = face < 0.0
+			var thrust_sec := float(balance.get_value("officer", "thrust_anim_sec", 0.26))
+			var th_left := float(u.get("thrust_timer", 0.0))
+			if th_left > 0.0 and thrust_sec > 0.0:
+				th_env = sin(clampf(1.0 - th_left / thrust_sec, 0.0, 1.0) * PI)
+				# 창 찌르기: face 방향으로 몸이 쭉 뻗는다
+				off_x = face * th_env * 10.0
+				rot += face * th_env * 0.14
+			if float(u.get("max_hp", 0.0)) > 0.0:
+				name_txt = "무관 %d/%d" % [int(ceil(float(u.get("hp", 0.0)))), int(float(u.get("max_hp", 0.0)))]
+			else:
+				name_txt = "무관"
+	dh = _sheet_dh(spr, dh)
+	# 접지 그림자 (가독성 패스 유지)
+	_draw_char_shadow(ux, maxf(9.0, dh * 0.19) * sc, gy, 3.2)
+	_char_tf_begin(ux, gy, sc)
+	var ok_sheet := _draw_char_sheet(spr, ux, gy, dh, flip, mod, rot, off_x, off_y)
+	if ok_sheet:
+		# 머리 위 림라이트·어깨 림 (기존 유지 — 스프라이트 머리 꼭대기에 맞춘 위치)
+		_draw_sheet_rim(ux + off_x, gy + off_y - dh * rim_frac, rim_hw, 1.5, 0.95)
+		_draw_sheet_rim(ux + off_x, gy + off_y - dh * sh_frac, sh_hw, 1.3, 0.70)
+		if job == Job.VAGRANT:
+			_draw_vagrant_hat(ux + off_x, gy + off_y - dh, dh)
+		if job == Job.OFFICER and th_env > 0.05:
+			# 창 찌르기 잔상 (밝은 수평 궤적)
+			var tipx := ux + face * (dh * 0.28 + 6.0 + th_env * 14.0)
+			var ly := gy - dh * 0.56
+			draw_line(Vector2(tipx, ly), Vector2(tipx + face * (10.0 + th_env * 20.0), ly), Color(1.0, 0.96, 0.86, 0.80 * th_env), 2.4)
+			draw_line(Vector2(tipx, ly - 3.0), Vector2(tipx + face * (7.0 + th_env * 12.0), ly - 3.0), Color(0.92, 0.94, 0.98, 0.60 * th_env), 1.4)
+	_draw_scaled_nameplate(ux, gy, gy - dh - name_gap, name_txt, name_col)
+	# Sprint 18: 들고 있는 수입 엽전 (세자 앞에서 뱉는다)
+	var carry18 := int(u.get("carry_coins", 0))
+	if carry18 > 0:
+		for ci in range(mini(carry18, 6)):
+			_draw_yeopjeon(Vector2(ux + 13.0 + float(ci % 2) * 8.0, gy - 56.0 - float(ci / 2) * 7.0), 4.5)
+		_draw_scaled_nameplate(ux, gy, gy - 80.0, "엽전 %d" % carry18, Color(1.0, 0.90, 0.52))
+	_char_tf_end()
+
+
+func _draw_dokkaebi(e: Dictionary) -> void:
+	# Sprint 34: 뮤즈 캐릭터 시트 v1 '도깨비' 스프라이트 1종을 변형별 크기·색조(modulate)·날개/효과로 구분
+	#  - 로드 실패 시 기존 코드 드로잉(_draw_dokkaebi_code) 폴백
+	if not char_sheet_loaded:
+		_draw_dokkaebi_code(e)
+		return
+	var ex := float(e["x"])
+	if ex < _view_l_f or ex > _view_r_f:
+		return
+	var gy := ground_y
+	var variant := str(e.get("variant", "normal"))
+	var t := anim_time + ex * 0.013
+	var bribed := bool(e.get("bribed", false))
+	var stagger := float(e.get("stagger_timer", 0.0))
+	var windup := float(e.get("thief_windup", 0.0))
+	var dash_state := str(e.get("dash_state", ""))
+	var dash_dir := float(e.get("dash_dir", 1.0))
+	var side := int(e.get("side", -1))
+	var flip := side > 0
+	if absf(dash_dir) > 0.01:
+		flip = dash_dir < 0.0
+	var facing := -1.0 if flip else 1.0
+	if bool(e.get("carrying_seal", false)):
+		# Sprint 22 유지: 어보를 들고 도망가는 도깨비 — 금빛 오라 · 남은 시간 바 · 머리 위 카운트다운
+		var cfx := float(e["x"])
+		var gate_x := float(e.get("seal_escape_gate_x", cfx))
+		var spd_c := maxf(1.0, float(e.get("seal_escape_speed", 1.0)))
+		var tot_c := maxf(1.0, float(e.get("seal_escape_total_dist", absf(gate_x - cfx))))
+		var prog_c := clampf(1.0 - absf(gate_x - cfx) / tot_c, 0.0, 1.0)
+		draw_circle(Vector2(cfx, gy - 34.0), 38.0, Color(1.0, 0.78, 0.24, 0.14 + 0.06 * sin(t * 9.0)))
+		draw_arc(Vector2(cfx, gy - 34.0), 30.0, 0.0, TAU, 20, Color(1.0, 0.86, 0.36, 0.55), 2.0)
+		draw_rect(Rect2(cfx - 30.0, gy - 132.0, 60.0, 7.0), Color(0.08, 0.07, 0.06, 0.82))
+		draw_rect(Rect2(cfx - 30.0, gy - 132.0, 60.0 * prog_c, 7.0), Color(1.0, 0.42, 0.30))
+		_draw_nameplate(cfx, gy - 138.0, "어보! 귀문까지 %.1fs" % (absf(gate_x - cfx) / spd_c), Color(1.0, 0.86, 0.36))
+	if variant == "flyer":
+		# 날도깨비: 같은 도깨비 스프라이트를 공중에 띄우고 박쥐 날개(코드)를 뒤에 단다
+		var hover := gy - 50.0 + sin(t * 5.5) * 7.0
+		var wing_flap := sin(t * 16.0) * 10.0
+		var f_mod := _char_sheet_hit_mod(_char_sheet_mod(), e) * Color(0.92, 0.74, 0.98)
+		_draw_char_shadow(ex, 12.0 * READ_DOKKAEBI_SCALE, gy, 3.0)
+		_char_tf_begin(ex, gy, READ_DOKKAEBI_SCALE)
+		# 날개 (2겹, 반투명)
+		draw_colored_polygon(PackedVector2Array([Vector2(ex - 8.0, hover - 24.0), Vector2(ex - 34.0, hover - 40.0 - wing_flap), Vector2(ex - 26.0, hover - 18.0), Vector2(ex - 10.0, hover - 14.0)]), Color(0.56, 0.14, 0.44, 0.88))
+		draw_colored_polygon(PackedVector2Array([Vector2(ex + 8.0, hover - 24.0), Vector2(ex + 34.0, hover - 40.0 - wing_flap), Vector2(ex + 26.0, hover - 18.0), Vector2(ex + 10.0, hover - 14.0)]), Color(0.56, 0.14, 0.44, 0.88))
+		draw_colored_polygon(PackedVector2Array([Vector2(ex - 8.0, hover - 22.0), Vector2(ex - 22.0, hover - 12.0), Vector2(ex - 8.0, hover - 10.0)]), Color(0.72, 0.18, 0.50, 0.65))
+		draw_colored_polygon(PackedVector2Array([Vector2(ex + 8.0, hover - 22.0), Vector2(ex + 22.0, hover - 12.0), Vector2(ex + 8.0, hover - 10.0)]), Color(0.72, 0.18, 0.50, 0.65))
+		draw_circle(Vector2(ex, hover - 6.0), 18.0, Color(0.94, 0.22, 0.56, 0.10))
+		var f_dh := _sheet_dh("dokkaebi", 46.0) * 0.92
+		var f_ok := _draw_char_sheet("dokkaebi", ex, hover + 20.0, f_dh, flip, f_mod, sin(t * 5.5) * 0.06, 0.0, 0.0)
+		if f_ok:
+			_draw_sheet_rim(ex, hover - 23.4, 2.8, 1.5, 0.95)
+			_draw_sheet_rim(ex, hover - 6.0, 3.0, 1.3, 0.70)
+		var lbl_f := "날도깨비"
+		if bribed:
+			draw_circle(Vector2(ex, hover - 26.0), 6.0, Color(1.0, 0.86, 0.30))
+			draw_rect(Rect2(ex - 2.0, hover - 28.0, 4.0, 4.0), Color(0.4, 0.3, 0.1))
+		_draw_scaled_nameplate(ex, gy, hover - 30.0, lbl_f, Color(1.0, 0.56, 0.84))
+		_char_tf_end()
+		return
+	# -------- 지상 도깨비 변형: 크기·색조·연출로 구분 --------
+	var base_dh := _sheet_dh("dokkaebi", 46.0)
+	var dh := base_dh
+	var mod := _char_sheet_hit_mod(_char_sheet_mod(), e)
+	var label := str(e.get("label", "도깨비"))
+	var speed_anim := 6.0
+	if variant == "swift":
+		dh = base_dh * 0.74
+		label = "잡귀"
+		speed_anim = 10.0
+		mod = mod * Color(0.80, 0.72, 1.0)
+	elif variant == "brute":
+		dh = base_dh * 1.57
+		label = "거대 도깨비"
+		speed_anim = 4.5
+		mod = mod * Color(1.0, 0.72, 0.66)
+	elif variant == "weak":
+		dh = base_dh * 0.83
+		speed_anim = 8.0
+		mod = mod * Color(0.86, 0.86, 0.94)
+	elif variant == "thief":
+		# 어보도둑: 어두운 먹빛 도깨비 + 금빛 복면 + 어보 자루
+		dh = base_dh * 0.98
+		mod = mod * Color(0.36, 0.32, 0.44)
+	elif bool(e.get("from_peddler", false)):
+		label = "도깨비(꽝)"
+	if bribed:
+		mod = mod.lerp(Color(0.98, 0.80, 0.34), 0.45)
+	var w := dh * 0.55
+	var h := dh
+	# Sprint 18 유지: 돌진 예비 동작(붉은 링 + 느낌표 텔레그래프) / 돌진 잔상
+	if dash_state == "windup":
+		var wp := 1.0 - clampf(float(e.get("dash_timer", 0.0)) / 0.5, 0.0, 1.0)
+		draw_circle(Vector2(ex, gy - h * 0.5), w * 1.5 + wp * 12.0, Color(1.0, 0.30, 0.16, 0.14 + 0.10 * wp))
+		draw_arc(Vector2(ex, gy - h * 0.5), w * 1.15 + wp * 14.0, -PI * 0.5, -PI * 0.5 + TAU * wp, 20, Color(1.0, 0.42, 0.20, 0.95), 3.0)
+		draw_rect(Rect2(ex - 3.0, gy - h - 40.0, 6.0, 16.0), Color(1.0, 0.36, 0.22))
+		draw_rect(Rect2(ex - 3.0, gy - h - 20.0, 6.0, 5.0), Color(1.0, 0.36, 0.22))
+	# 위험 발광 (어둠 속에서 붉은 기운)
+	if phase == Phase.NIGHT:
+		draw_circle(Vector2(ex, gy - h * 0.5), w * 1.25, Color(0.92, 0.20, 0.24, 0.07 + 0.02 * sin(t * 5.0)))
+	# Sprint 33 가독성: 접지 그림자 + 표시 배율(118%)
+	_draw_char_shadow(ex, w * 0.56 * READ_DOKKAEBI_SCALE, gy, 3.2)
+	_char_tf_begin(ex, gy, READ_DOKKAEBI_SCALE)
+	if dash_state == "dash":
+		# 돌진 잔상: 같은 스프라이트를 뒤쪽에 옅게 여러 겹 (돌진 방향으로 앞으로 기울임)
+		for di in range(3, 0, -1):
+			var aix := ex - dash_dir * float(di) * 13.0
+			_draw_char_sheet("dokkaebi", aix, gy, dh, flip, Color(mod.r, mod.g, mod.b, 0.26 - float(di) * 0.06), 0.20 * facing, 0.0, 0.0, 1.10, 0.94)
+	var stride := sin(t * speed_anim) * (1.0 if variant != "brute" else 0.5)
+	var oy := -absf(stride) * 0.7
+	var lean := sin(t * speed_anim * 0.5) * 0.02
+	var sxm := 1.0
+	var sym := 1.0
+	if dash_state == "dash":
+		lean = 0.24 * facing
+		sxm = 1.12
+		sym = 0.94
+	elif stagger > 0.0:
+		lean = sin(t * 9.0) * 0.09
+	elif variant == "brute":
+		oy += sin(t * 3.0) * 1.4
+	var d_ok := _draw_char_sheet("dokkaebi", ex, gy, dh, flip, mod, lean, 0.0, oy, sxm, sym)
+	if d_ok:
+		# Sprint 33 가독성: 이마 위 림라이트 (낮 따뜻한 빛 / 밤 달빛 청백)
+		_draw_sheet_rim(ex, gy + oy - dh * 0.985, maxf(2.6, dh * 0.06), 1.5, 0.95)
+		_draw_sheet_rim(ex, gy + oy - dh * 0.72, maxf(3.0, dh * 0.065), 1.3, 0.70)
+	if variant == "thief":
+		# 금빛 복면 띠 + 등 뒤 어보 자루 + 0.9초 금빛 경고
+		draw_rect(Rect2(ex - facing * 2.0 - 6.0, gy + oy - dh * 0.855, 12.0, 2.4), Color(0.94, 0.80, 0.32))
+		draw_circle(Vector2(ex - facing * 9.0, gy + oy - dh * 0.55), 7.0, Color(0.56, 0.40, 0.22))
+		draw_rect(Rect2(ex - facing * 9.0 - 3.0, gy + oy - dh * 0.64, 6.0, 7.0), Color(1.0, 0.90, 0.32))
+		draw_circle(Vector2(ex, gy + oy - dh * 0.62), 22.0, Color(1.0, 0.72, 0.20, 0.08 + 0.04 * sin(t * 8.0)))
+		if windup > 0.0:
+			var frac := clampf(windup / maxf(0.05, float(e.get("steal_windup_sec", 0.9))), 0.0, 1.0)
+			draw_arc(Vector2(ex, gy + oy - dh * 0.70), 26.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - frac), 20, Color(1.0, 0.86, 0.30, 0.95), 3.5)
+			draw_rect(Rect2(ex - 3.0, gy - dh - 30.0, 6.0, 16.0), Color(1.0, 0.80, 0.20))
+			draw_rect(Rect2(ex - 3.0, gy - dh - 11.0, 6.0, 5.0), Color(1.0, 0.80, 0.20))
+			draw_circle(Vector2(ex, gy + oy - dh * 0.70), 14.0, Color(1.0, 0.86, 0.30, 0.18 + 0.12 * sin(t * 18.0)))
+	# 상태 표시: 경직(별 회전), 뇌물(엽전 + 멍), 체력 바
+	if stagger > 0.0:
+		for k in range(3):
+			var ang := t * 6.0 + float(k) * TAU / 3.0
+			draw_circle(Vector2(ex + cos(ang) * 14.0, gy - dh - 10.0 + sin(ang) * 4.0), 2.5, Color(1.0, 0.90, 0.40))
+	if bribed:
+		draw_circle(Vector2(ex, gy - dh - 14.0), 7.0, Color(1.0, 0.86, 0.30))
+		draw_rect(Rect2(ex - 2.0, gy - dh - 16.0, 4.0, 4.0), Color(0.42, 0.30, 0.10))
+		_draw_scaled_nameplate(ex, gy, gy - dh - 26.0, "뇌물", Color(1.0, 0.90, 0.52))
+		_char_tf_end()
+		return
+	if variant == "brute" or float(e.get("hp", 1.0)) < float(e.get("max_hp", 1.0)) - 0.01:
+		var hr := clampf(float(e["hp"]) / maxf(1.0, float(e["max_hp"])), 0.0, 1.0)
+		draw_rect(Rect2(ex - w * 0.5, gy - dh - 9.0, w, 3.0), Color(0.14, 0.05, 0.06))
+		draw_rect(Rect2(ex - w * 0.5, gy - dh - 9.0, w * hr, 3.0), Color(0.94, 0.34, 0.30))
+	_draw_scaled_nameplate(ex, gy, gy - dh - 13.0, label, Color(0.86, 0.72, 1.0) if variant == "swift" else Color(1.0, 0.58, 0.58))
+	_char_tf_end()
+
+
+func _draw_crown_prince_and_mount() -> void:
+	# Sprint 34: 뮤즈 캐릭터 시트 v1 '세자' 스프라이트를 기존 탈것 위에 올려 기마 자세로 그린다
+	#  - 로드 실패 시 기존 코드 드로잉(_draw_crown_prince_and_mount_code) 폴백
+	if not char_sheet_loaded:
+		_draw_crown_prince_and_mount_code()
+		return
+	var kx := king_x
+	var gy := ground_y
+	var facing := 1.0 if king_facing >= 0.0 else -1.0
+	var moving := king_moving
+	var gallop := sin(ride_cycle)
+	var bob := (absf(gallop) * 2.2) if moving else sin(anim_time * 2.2) * 0.8
+	var saddle_y := gy - 30.0
+	# Sprint 33 가독성: 접지 그림자 + 표시 배율 115% (세자·탈것 함께)
+	_draw_char_shadow(kx, 34.0 * READ_PRINCE_SCALE, gy, 4.0)
+	_char_tf_begin(kx, gy, READ_PRINCE_SCALE)
+	_draw_mount_sprite(current_mount, kx, gy, facing, moving, ride_cycle)
+	# ---------------- 세자 (기마 자세) — 시트 스프라이트 ----------------
+	var body_y := gy - 30.0 - bob
+	var rider_h := _sheet_dh("prince", 62.0)
+	var rider_gy := gy - 9.0 - bob * 0.5
+	var rider_dx := facing * (1.4 if moving else 0.0)
+	var p_mod := _char_sheet_mod()
+	if hit_flash_timer > 0.0:
+		var hf := clampf(hit_flash_timer * 5.0, 0.0, 1.0)
+		p_mod = Color(p_mod.r * (1.0 + 1.1 * hf), p_mod.g * (1.0 + 1.1 * hf), p_mod.b * (1.0 + 1.1 * hf), 1.0)
+	var p_rot := facing * (sin(ride_cycle * 0.5) * 0.02 if moving else sin(anim_time * 2.2) * 0.006)
+	var p_ok := _draw_char_sheet("prince", kx, rider_gy, rider_h, facing < 0.0, p_mod, p_rot, rider_dx, 0.0)
+	if p_ok:
+		_draw_sheet_rim(kx + rider_dx, rider_gy - rider_h * 0.99, 3.4, 1.5, 0.95)
+		_draw_sheet_rim(kx + rider_dx, rider_gy - rider_h * 0.66, 3.2, 1.3, 0.70)
+	# Sprint 24 유지: 손에 든 횃불 (밤이면 불꽃·빛, 낮에는 꺼진 자루)
+	_draw_prince_torch()
+	# 보호 부적 오라
+	if has_protection_talisman:
+		draw_circle(Vector2(kx, body_y - 16.0), 42.0, Color(0.45, 0.95, 0.80, 0.14 + 0.03 * sin(anim_time * 4.0)))
+		draw_arc(Vector2(kx, body_y - 16.0), 34.0, 0.0, TAU, 24, Color(0.60, 1.0, 0.86, 0.22), 1.5)
+	# 어보 (등 뒤 금빛 괘)
+	if has_royal_seal:
+		draw_rect(Rect2(kx - facing * 14.0 - 4.0, body_y - 20.0, 8.0, 10.0), Color(1.0, 0.92, 0.32))
+		draw_rect(Rect2(kx - facing * 14.0 - 2.0, body_y - 17.0, 4.0, 4.0), Color(0.86, 0.30, 0.24))
+	else:
+		draw_circle(Vector2(kx, body_y - 16.0), 30.0, Color(0.20, 0.10, 0.10, 0.18))
+	_draw_scaled_nameplate(kx, gy, rider_gy - rider_h - 6.0, "주머니 가득" if is_pouch_full() else "세자", Color(1.0, 0.46, 0.42) if is_pouch_full() else Color(0.78, 0.90, 1.0))
+	# 탈것 기력 바 (회복 지점에서 반짝)
+	var st_ratio := clampf(mount_stamina / maxf(1.0, mount_max_stamina), 0.0, 1.0)
+	draw_rect(Rect2(kx - 22.0, body_y - 70.0, 44.0, 5.0), Color(0.08, 0.08, 0.10, 0.78))
+	draw_rect(Rect2(kx - 22.0, body_y - 70.0, 44.0 * st_ratio, 5.0), Color(0.52, 0.92, 0.86) if _get_near_stamina_spot() != -1 else Color(0.58, 0.74, 0.94))
+	if _get_near_stamina_spot() != -1 and mount_stamina < mount_max_stamina:
+		draw_circle(Vector2(kx, body_y - 12.0), 36.0, Color(0.56, 1.0, 0.72, 0.10 + 0.04 * sin(anim_time * 8.0)))
+	# 엽전 더미
+	var stack_n := mini(6, int(ceil(float(king_coins) / 3.0)))
+	for si in range(stack_n):
+		_draw_yeopjeon(Vector2(kx - 26.0, body_y - 14.0 - float(si) * 6.0), 4.5)
+	# Sprint 18: 속도 3단계 표시 (걷기·달리기·전력질주 핍 3칸) + 전력질주 속도선
+	var tier_now := speed_tier if moving else 0
+	var tier_cols: Array = [Color(0.64, 0.76, 0.86), Color(0.52, 0.88, 0.98), Color(1.0, 0.72, 0.30)]
+	for ti in range(3):
+		var pip_x := kx - 10.0 + float(ti) * 10.0
+		var pip_y := body_y - 84.0
+		if moving and ti <= tier_now:
+			draw_circle(Vector2(pip_x, pip_y), 3.6, tier_cols[ti])
+		else:
+			draw_arc(Vector2(pip_x, pip_y), 3.2, 0.0, TAU, 10, Color(0.60, 0.66, 0.74, 0.55), 1.2)
+	if moving and tier_now == 2:
+		for si in range(4):
+			var ly := gy - 26.0 - float(si) * 9.0
+			var lx := kx - facing * (46.0 + float(si % 2) * 10.0 + sin(anim_time * 18.0 + float(si)) * 4.0)
+			draw_line(Vector2(lx, ly), Vector2(lx - facing * 26.0, ly), Color(0.92, 0.96, 1.0, 0.55), 2.0)
+	# Sprint 18: 지침(헥헥) — 땀방울 + '헉… 헉…' 말풍선
+	if stamina_tired:
+		var pant := sin(anim_time * 9.0) * 2.0
+		_draw_scaled_nameplate(kx, gy, body_y - 100.0, "헉… 헉…", Color(1.0, 0.62, 0.42))
+		for di in range(3):
+			var dlx := kx + facing * (18.0 + float(di) * 7.0) + sin(anim_time * 7.0 + float(di)) * 3.0
+			var dly := body_y - 40.0 - float(di) * 7.0 - fmod(anim_time * 30.0 + float(di) * 9.0, 14.0) + pant
+			draw_circle(Vector2(dlx, dly), 2.4, Color(0.62, 0.86, 1.0, 0.85))
+	# Sprint 18: 터치 드래그 임계 표시 — 누른 지점 기준 70px(걷기) / 190px(달리기) 눈금과 현재 끌기 위치
+	_char_tf_end()
+	if pointer_held:
+		var vw18 := get_viewport_rect().size.x if get_viewport() != null else 1280.0
+		var cam_wx: float = cam.position.x if cam != null else king_x
+		var origin_wx := cam_wx + (pointer_press_origin.x - vw18 * 0.5)
+		var cur_wx := cam_wx + (pointer_screen_pos.x - vw18 * 0.5)
+		var gy_line := gy - 5.0
+		for thr_pair in [[70.0, Color(0.62, 0.86, 1.0, 0.40)], [190.0, Color(1.0, 0.74, 0.34, 0.40)]]:
+			var thr_d := float(thr_pair[0])
+			var thr_c: Color = thr_pair[1]
+			draw_line(Vector2(origin_wx, gy_line), Vector2(origin_wx + thr_d, gy_line), thr_c, 2.5)
+			draw_line(Vector2(origin_wx, gy_line), Vector2(origin_wx - thr_d, gy_line), thr_c, 2.5)
+			draw_line(Vector2(origin_wx + thr_d, gy_line - 6.0), Vector2(origin_wx + thr_d, gy_line + 6.0), thr_c, 2.5)
+			draw_line(Vector2(origin_wx - thr_d, gy_line - 6.0), Vector2(origin_wx - thr_d, gy_line + 6.0), thr_c, 2.5)
+		draw_circle(Vector2(origin_wx, gy_line), 5.0, Color(1.0, 1.0, 1.0, 0.55))
+		draw_line(Vector2(origin_wx, gy_line), Vector2(cur_wx, gy_line), Color(1.0, 0.92, 0.5, 0.85), 3.0)
+		_draw_nameplate(cur_wx, gy_line - 18.0, ["걷기", "달리기", "전력질주"][clampi(int(speed_tier), 0, 2)], Color(1.0, 0.94, 0.66))
+	_char_tf_end()
+
+
+func _draw_general_sheet() -> void:
+	# Sprint 34: 뮤즈 캐릭터 시트 v1 '장군' 스프라이트(용 깃발 포함) — 로드 실패 시 _draw_general_code 폴백
+	if not char_sheet_loaded:
+		_draw_general_code(float(general["x"]))
+		return
+	var gx := float(general["x"])
+	var gy := ground_y
+	var g_state := int(general.get("state", GeneralState.FOLLOW_KING))
+	var g_facing := 1.0
+	if g_state == GeneralState.IMPULSE_CHASE:
+		g_facing = signf(float(general.get("chase_dir", 1.0)))
+	elif g_state == GeneralState.FOLLOW_KING:
+		g_facing = 1.0 if king_facing >= 0.0 else -1.0
+	elif g_state == GeneralState.DEFEND_WEAK_WALL:
+		g_facing = signf(float(general.get("x", 0.0))) if absf(float(general.get("x", 0.0))) > 1.0 else 1.0
+	var flip := g_facing < 0.0
+	var t := anim_time + gx * 0.011
+	var step := sin(t * 6.0)
+	var bob := absf(step) * 1.8
+	var dh := _sheet_dh("general", 86.0)
+	var mod := _char_sheet_hit_mod(_char_sheet_mod(), general)
+	_draw_char_shadow(gx, 13.0 * READ_GENERAL_SCALE, gy, 3.4)
+	_char_tf_begin(gx, gy, READ_GENERAL_SCALE)
+	var g_ok := _draw_char_sheet("general", gx, gy, dh, flip, mod, step * 0.014 * g_facing, 0.0, -bob)
+	if g_ok:
+		_draw_sheet_rim(gx, gy - bob - dh * 0.748, 4.4, 1.5, 0.95)
+		_draw_sheet_rim(gx, gy - bob - dh * 0.585, 4.0, 1.3, 0.70)
+	_draw_scaled_nameplate(gx, gy, gy - dh - 8.0, str(general["name"]), Color(0.60, 0.96, 1.0))
+	_char_tf_end()
+
+
 func _draw_scaled_nameplate(cx: float, base_y: float, y_local: float, label: String, col: Color = Color(1, 1, 1)) -> void:
 	# 캐릭터 배율 변환 중에도 이름표는 글자 크기를 유지하고 머리 위로만 올린다
 	var s := _char_tf_s
@@ -14418,7 +14988,7 @@ func get_readability_config() -> Dictionary:
 func _draw() -> void:
 	_play_nameplate_count = 0
 	bg_v2_frame_draws = 0
-	read_frame_stats = {"shadow": 0, "outline": 0, "rim": 0, "sparkle": 0, "pulse": 0, "pool": 0, "streak": 0, "tf_leaked": 0}
+	read_frame_stats = {"shadow": 0, "outline": 0, "rim": 0, "sparkle": 0, "pulse": 0, "pool": 0, "streak": 0, "tf_leaked": 0, "sheet_total": 0, "sheet_prince": 0, "sheet_peasant": 0, "sheet_farmer": 0, "sheet_builder": 0, "sheet_archer": 0, "sheet_officer": 0, "sheet_general": 0, "sheet_dokkaebi": 0}
 	_char_tf_on = false
 	var cam_x: float = cam.position.x if cam != null else king_x
 	# Sprint 31 (37번): 화면 비율과 무관하게 좌우 빈틈이 없도록 실제 뷰포트 논리 폭 기준으로 덮는다 (헤드리스 = 기존 1560 기준선)
@@ -15122,46 +15692,9 @@ func _draw() -> void:
 		draw_rect(Rect2(royal_seal_x - 4.0, ground_y - 14.0, 8.0, 8.0), Color(0.80, 0.28, 0.22))
 		_draw_nameplate(royal_seal_x, ground_y - 26.0, "어보!", Color(1.0, 0.96, 0.45))
 
-	# 3r. General AI (장군: teal armor + feathered helmet + 붉은/청록 깃발) — Sprint 23: 유배도에는 없다
+	# 3r. General AI (장군: 캐릭터 시트 v1 스프라이트 — 로드 실패 시 _draw_general_code 폴백)
 	if general_present:
-		var gx := float(general["x"])
-		# Sprint 33 가독성: 접지 그림자 · 외곽선 · 표시 배율 115% · 붉은/청록 두 자락 깃발
-		_draw_char_shadow(gx, 13.0 * READ_GENERAL_SCALE, ground_y, 3.4)
-		_char_tf_begin(gx, ground_y, READ_GENERAL_SCALE)
-		var gen_teal := _read_char_col(Color(0.14, 0.56, 0.66))
-		var gen_teal_d := _read_char_col(Color(0.08, 0.36, 0.44))
-		var gen_teal_hi := _read_char_col(Color(0.32, 0.80, 0.86))
-		var gen_red := _read_char_col(Color(0.86, 0.24, 0.20))
-		var gen_gold := _read_char_col(Color(0.98, 0.84, 0.38))
-		draw_rect(Rect2(gx - 11.0, ground_y - 44.0, 22.0, 44.0), gen_teal)
-		draw_rect(Rect2(gx - 11.0, ground_y - 44.0, 7.0, 44.0), gen_teal_d)
-		draw_rect(Rect2(gx + 4.0, ground_y - 42.0, 6.0, 38.0), gen_teal_hi)
-		for li in range(3):
-			draw_rect(Rect2(gx - 10.0, ground_y - 38.0 + float(li) * 9.0, 20.0, 1.4), Color(0.05, 0.14, 0.18, 0.55))
-		draw_rect(Rect2(gx - 13.0, ground_y - 46.0, 6.0, 7.0), gen_teal_d)
-		draw_rect(Rect2(gx - 13.0, ground_y - 46.0, 6.0, 2.4), gen_teal_hi)
-		draw_rect(Rect2(gx + 7.0, ground_y - 46.0, 6.0, 7.0), gen_teal_d)
-		draw_rect(Rect2(gx + 7.0, ground_y - 46.0, 6.0, 2.4), gen_teal_hi)
-		draw_rect(Rect2(gx - 7.0, ground_y - 54.0, 14.0, 10.0), _read_char_col(Color(0.96, 0.82, 0.68)))
-		draw_rect(Rect2(gx - 10.0, ground_y - 62.0, 20.0, 8.0), _read_char_col(Color(0.14, 0.28, 0.36)))
-		draw_rect(Rect2(gx - 10.0, ground_y - 62.0, 20.0, 2.4), _read_char_col(Color(0.44, 0.52, 0.62)))
-		draw_rect(Rect2(gx - 2.0, ground_y - 74.0, 4.0, 12.0), gen_red)
-		# Sprint 31 (36·39): 금빛 허리띠 + 금빛 흉배
-		draw_rect(Rect2(gx - 11.0, ground_y - 30.0, 22.0, 3.0), gen_gold)
-		draw_rect(Rect2(gx - 4.0, ground_y - 24.0, 8.0, 7.0), gen_gold)
-		draw_rect(Rect2(gx - 2.0, ground_y - 22.0, 4.0, 3.0), _read_char_col(Color(0.24, 0.44, 0.62)))
-		# 깃발: 창대 + 어두운 밑선 + 청록 자락 + 붉은 상단 자락 (금빛 테)
-		draw_rect(Rect2(gx + 11.0, ground_y - 104.0, 3.0, 94.0), _read_char_col(Color(0.88, 0.80, 0.58)))
-		var gflag := sin(anim_time * 5.0) * 3.0
-		draw_colored_polygon(PackedVector2Array([Vector2(gx + 13.0, ground_y - 106.0), Vector2(gx + 45.0 + gflag, ground_y - 98.0), Vector2(gx + 38.0 + gflag * 0.6, ground_y - 83.0), Vector2(gx + 13.0, ground_y - 78.0)]), READ_OUTLINE_COL)
-		draw_colored_polygon(PackedVector2Array([Vector2(gx + 14.0, ground_y - 103.0), Vector2(gx + 42.0 + gflag, ground_y - 96.0), Vector2(gx + 35.0 + gflag * 0.5, ground_y - 85.0), Vector2(gx + 14.0, ground_y - 80.0)]), gen_teal)
-		draw_colored_polygon(PackedVector2Array([Vector2(gx + 14.0, ground_y - 103.0), Vector2(gx + 42.0 + gflag, ground_y - 96.0), Vector2(gx + 38.0 + gflag * 0.75, ground_y - 90.0), Vector2(gx + 14.0, ground_y - 92.0)]), gen_red)
-		draw_rect(Rect2(gx + 14.0, ground_y - 103.0, 27.0, 2.2), gen_gold)
-		draw_rect(Rect2(gx + 14.0, ground_y - 81.0, 21.0, 2.0), gen_gold)
-		_draw_char_rim(gx, ground_y - 74.2, 3.2)
-		_draw_char_shoulder_rim(gx, ground_y - 46.0, 13.0, 5.0)
-		_draw_scaled_nameplate(gx, ground_y, ground_y - 88.0, str(general["name"]), Color(0.60, 0.96, 1.0))
-		_char_tf_end()
+		_draw_general_sheet()
 		_draw_general_encounter_fx()
 	else:
 		_draw_general_join_site()
@@ -16324,7 +16857,7 @@ func _draw_fire_carts() -> void:
 					_draw_nameplate(fx, gy - 88.0, "본진 3단계", Color(0.90, 0.62, 0.56))
 
 
-func _draw_unit(u: Dictionary, ui: int) -> void:
+func _draw_unit_code(u: Dictionary, ui: int) -> void:
 	var ux := float(u["x"])
 	if ux < _view_l_f or ux > _view_r_f:
 		return
@@ -16565,7 +17098,7 @@ func _draw_unit(u: Dictionary, ui: int) -> void:
 	_char_tf_end()
 
 
-func _draw_dokkaebi(e: Dictionary) -> void:
+func _draw_dokkaebi_code(e: Dictionary) -> void:
 	var ex := float(e["x"])
 	if ex < _view_l_f or ex > _view_r_f:
 		return
@@ -17100,7 +17633,7 @@ func _draw_prince_torch() -> void:
 		draw_rect(Rect2(top.x - 3.0 + float(e) * 6.0 + sin(anim_time * 5.0) * 3.0, ty - fh - et * 22.0, 2.0, 2.0), Color(1.0, 0.72, 0.32, (1.0 - et) * 0.8))
 
 
-func _draw_crown_prince_and_mount() -> void:
+func _draw_crown_prince_and_mount_code() -> void:
 	var kx := king_x
 	var gy := ground_y
 	var facing := 1.0 if king_facing >= 0.0 else -1.0
@@ -20330,6 +20863,47 @@ func get_general_join_guide_text() -> String:
 
 
 # ---- Sprint 23 draws ----
+func _draw_general_code(gx: float) -> void:
+	# Sprint 34 이전 코드 드로잉 (캐릭터 시트 로드 실패 시 폴백)
+	# Sprint 33 가독성: 접지 그림자 · 외곽선 · 표시 배율 115% · 붉은/청록 두 자락 깃발
+	_draw_char_shadow(gx, 13.0 * READ_GENERAL_SCALE, ground_y, 3.4)
+	_char_tf_begin(gx, ground_y, READ_GENERAL_SCALE)
+	var gen_teal := _read_char_col(Color(0.14, 0.56, 0.66))
+	var gen_teal_d := _read_char_col(Color(0.08, 0.36, 0.44))
+	var gen_teal_hi := _read_char_col(Color(0.32, 0.80, 0.86))
+	var gen_red := _read_char_col(Color(0.86, 0.24, 0.20))
+	var gen_gold := _read_char_col(Color(0.98, 0.84, 0.38))
+	draw_rect(Rect2(gx - 11.0, ground_y - 44.0, 22.0, 44.0), gen_teal)
+	draw_rect(Rect2(gx - 11.0, ground_y - 44.0, 7.0, 44.0), gen_teal_d)
+	draw_rect(Rect2(gx + 4.0, ground_y - 42.0, 6.0, 38.0), gen_teal_hi)
+	for li in range(3):
+		draw_rect(Rect2(gx - 10.0, ground_y - 38.0 + float(li) * 9.0, 20.0, 1.4), Color(0.05, 0.14, 0.18, 0.55))
+	draw_rect(Rect2(gx - 13.0, ground_y - 46.0, 6.0, 7.0), gen_teal_d)
+	draw_rect(Rect2(gx - 13.0, ground_y - 46.0, 6.0, 2.4), gen_teal_hi)
+	draw_rect(Rect2(gx + 7.0, ground_y - 46.0, 6.0, 7.0), gen_teal_d)
+	draw_rect(Rect2(gx + 7.0, ground_y - 46.0, 6.0, 2.4), gen_teal_hi)
+	draw_rect(Rect2(gx - 7.0, ground_y - 54.0, 14.0, 10.0), _read_char_col(Color(0.96, 0.82, 0.68)))
+	draw_rect(Rect2(gx - 10.0, ground_y - 62.0, 20.0, 8.0), _read_char_col(Color(0.14, 0.28, 0.36)))
+	draw_rect(Rect2(gx - 10.0, ground_y - 62.0, 20.0, 2.4), _read_char_col(Color(0.44, 0.52, 0.62)))
+	draw_rect(Rect2(gx - 2.0, ground_y - 74.0, 4.0, 12.0), gen_red)
+	# Sprint 31 (36·39): 금빛 허리띠 + 금빛 흉배
+	draw_rect(Rect2(gx - 11.0, ground_y - 30.0, 22.0, 3.0), gen_gold)
+	draw_rect(Rect2(gx - 4.0, ground_y - 24.0, 8.0, 7.0), gen_gold)
+	draw_rect(Rect2(gx - 2.0, ground_y - 22.0, 4.0, 3.0), _read_char_col(Color(0.24, 0.44, 0.62)))
+	# 깃발: 창대 + 어두운 밑선 + 청록 자락 + 붉은 상단 자락 (금빛 테)
+	draw_rect(Rect2(gx + 11.0, ground_y - 104.0, 3.0, 94.0), _read_char_col(Color(0.88, 0.80, 0.58)))
+	var gflag := sin(anim_time * 5.0) * 3.0
+	draw_colored_polygon(PackedVector2Array([Vector2(gx + 13.0, ground_y - 106.0), Vector2(gx + 45.0 + gflag, ground_y - 98.0), Vector2(gx + 38.0 + gflag * 0.6, ground_y - 83.0), Vector2(gx + 13.0, ground_y - 78.0)]), READ_OUTLINE_COL)
+	draw_colored_polygon(PackedVector2Array([Vector2(gx + 14.0, ground_y - 103.0), Vector2(gx + 42.0 + gflag, ground_y - 96.0), Vector2(gx + 35.0 + gflag * 0.5, ground_y - 85.0), Vector2(gx + 14.0, ground_y - 80.0)]), gen_teal)
+	draw_colored_polygon(PackedVector2Array([Vector2(gx + 14.0, ground_y - 103.0), Vector2(gx + 42.0 + gflag, ground_y - 96.0), Vector2(gx + 38.0 + gflag * 0.75, ground_y - 90.0), Vector2(gx + 14.0, ground_y - 92.0)]), gen_red)
+	draw_rect(Rect2(gx + 14.0, ground_y - 103.0, 27.0, 2.2), gen_gold)
+	draw_rect(Rect2(gx + 14.0, ground_y - 81.0, 21.0, 2.0), gen_gold)
+	_draw_char_rim(gx, ground_y - 74.2, 3.2)
+	_draw_char_shoulder_rim(gx, ground_y - 46.0, 13.0, 5.0)
+	_draw_scaled_nameplate(gx, ground_y, ground_y - 88.0, str(general["name"]), Color(0.60, 0.96, 1.0))
+	_char_tf_end()
+
+
 func _draw_general_encounter_fx() -> void:
 	# Sprint 31 (36번): 장군 조우 연출 — 금빛 확산 고리 · 내려오는 빛줄기 · 흩날리는 금빛 입자 · 이름 강조 (1.6초)
 	var fx := get_general_encounter_fx_state()
