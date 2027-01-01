@@ -16,6 +16,7 @@ const AUTOSAVE_PATH := "user://save.json"
 enum Phase { DAY, DUSK_WARNING, NIGHT, DAWN_SUMMARY }
 enum Job { VAGRANT, PEASANT, ARCHER, BUILDER, FARMER, OFFICER }
 enum GeneralState { FOLLOW_KING, DEFEND_WEAK_WALL, WARN_IMPULSE, IMPULSE_CHASE }
+const SLOT_UNASSIGNED := -99  # Sprint 27: 방어선 슬롯 미배정 센티널
 
 
 ## Sprint 13: 섬 월드맵 캔버스 (바다·섬 윤곽·항로·해금 표시)
@@ -6143,6 +6144,8 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_EQUAL: action = "officer_wall_demo"
 		KEY_COMMA: action = "officer_block_demo"
 		KEY_PERIOD: action = "gate_squad_demo"
+		KEY_SEMICOLON: action = "archer_hold_demo"
+		KEY_APOSTROPHE: action = "officer_split_demo"
 		KEY_SLASH: action = "view_east_wall"
 		KEY_BACKSLASH: action = "view_west_wall"
 	if action == "":
@@ -6490,6 +6493,96 @@ func apply_debug_action(action: String) -> bool:
 			return true
 		"view_west_wall":
 			king_x = -780.0
+			return true
+		"archer_hold_demo":
+			# Sprint 27 (22번) 라이브 확인: 야간 전투 중에도 활잡이 슬롯 고정 — 4명이 자기 자리를 지키며 사격,
+			# 전투 중 신규 고용된 5번째 활잡이는 서쪽 바깥 슬롯(-890)으로 합류하고 기존 4명은 이동하지 않는다
+			if phase != Phase.NIGHT:
+				_enter_night()
+			tonight_wave_plan.clear()
+			wave_spawn_queue = 0
+			wave_spawn_index = 0
+			dokkaebis.clear()
+			phase_timer = maxf(phase_timer, 60.0)
+			for wi_ah in range(mini(2, walls.size())):
+				walls[wi_ah]["tier"] = 2
+				walls[wi_ah]["max_hp"] = 600.0
+				walls[wi_ah]["hp"] = 600.0
+				walls[wi_ah]["collapsed"] = false
+			for ui_ah in range(units.size() - 1, -1, -1):
+				var j_ah := int(units[ui_ah]["job"])
+				if j_ah == Job.ARCHER or j_ah == Job.OFFICER:
+					units.remove_at(ui_ah)
+			_spawn_unit(Job.ARCHER, -890.0)
+			_spawn_unit(Job.ARCHER, 890.0)
+			_spawn_unit(Job.ARCHER, -900.0)
+			_spawn_unit(Job.ARCHER, 900.0)
+			rebalance_archer_slots()
+			# 전투 중 신규 고용된 5번째 활잡이 — 미배정 상태로 들어와 서쪽 바깥 슬롯(-890)으로 합류
+			_spawn_unit(Job.ARCHER, -600.0)
+			for k_ah in range(2):
+				_spawn_dokkaebi(-1, "normal")
+				var de_ah: Dictionary = dokkaebis[dokkaebis.size() - 1]
+				de_ah["x"] = -1040.0 - float(k_ah) * 8.0
+				de_ah["hp"] = 160.0
+				de_ah["max_hp"] = 160.0
+				de_ah["wall_damage_mult"] = 0.15
+				de_ah["from_gate"] = "big"
+				_spawn_dokkaebi(1, "normal")
+				var de_ah2: Dictionary = dokkaebis[dokkaebis.size() - 1]
+				de_ah2["x"] = 1040.0 + float(k_ah) * 8.0
+				de_ah2["hp"] = 160.0
+				de_ah2["max_hp"] = 160.0
+				de_ah2["wall_damage_mult"] = 0.15
+				de_ah2["from_gate"] = "big"
+			night_dokkaebi_spawned = 40
+			king_x = -780.0
+			add_banner("디버그: 활잡이 슬롯 고정 — 4명 자리 지킴 + 전투 중 5번째 합류 (서 3 · 동 2)", 2.5)
+			return true
+		"officer_split_demo":
+			# Sprint 27 (23번) 라이브 확인: 무관 2명이 서·동 성벽에 1명씩 — 양쪽 성벽 앞 도깨비를 동시에 막는다
+			if phase != Phase.NIGHT:
+				_enter_night()
+			tonight_wave_plan.clear()
+			wave_spawn_queue = 0
+			wave_spawn_index = 0
+			dokkaebis.clear()
+			phase_timer = maxf(phase_timer, 60.0)
+			for wi_os in range(mini(2, walls.size())):
+				walls[wi_os]["tier"] = 2
+				walls[wi_os]["max_hp"] = 600.0
+				walls[wi_os]["hp"] = 600.0
+				walls[wi_os]["collapsed"] = false
+			for ui_os in range(units.size() - 1, -1, -1):
+				var j_os := int(units[ui_os]["job"])
+				if j_os == Job.ARCHER or j_os == Job.OFFICER:
+					units.remove_at(ui_os)
+			_spawn_unit(Job.ARCHER, -942.0)
+			_spawn_unit(Job.ARCHER, 942.0)
+			_spawn_unit(Job.ARCHER, -916.0)
+			_spawn_unit(Job.ARCHER, 916.0)
+			rebalance_archer_slots()
+			_spawn_unit(Job.OFFICER, -872.0)
+			_spawn_unit(Job.OFFICER, 872.0)
+			rebalance_officer_slots()
+			for k_os in range(2):
+				_spawn_dokkaebi(-1, "normal")
+				var de_os1: Dictionary = dokkaebis[dokkaebis.size() - 1]
+				de_os1["x"] = -1038.0 - float(k_os) * 8.0
+				de_os1["hp"] = 160.0
+				de_os1["max_hp"] = 160.0
+				de_os1["wall_damage_mult"] = 0.15
+				de_os1["from_gate"] = "big"
+				_spawn_dokkaebi(1, "normal")
+				var de_os2: Dictionary = dokkaebis[dokkaebis.size() - 1]
+				de_os2["x"] = 1038.0 + float(k_os) * 8.0
+				de_os2["hp"] = 160.0
+				de_os2["max_hp"] = 160.0
+				de_os2["wall_damage_mult"] = 0.15
+				de_os2["from_gate"] = "big"
+			night_dokkaebi_spawned = 40
+			king_x = -780.0
+			add_banner("디버그: 무관 동·서 분산 — 서 1(-972) · 동 1(+972) 양쪽 성벽 창 찌르기", 2.5)
 			return true
 		"officer_wall_demo":
 			# Sprint 26 라이브 확인 (19·21번): 성벽이 서 있을 때 무관이 성벽 안쪽(-972)에서 창으로 찌른다
@@ -7563,6 +7656,13 @@ func promote_officer() -> bool:
 	_ensure_officer_stats(units[archer_idx])
 	units[archer_idx]["downed"] = false
 	units[archer_idx]["officer_mode"] = "idle"
+	# Sprint 27: 활잡이 슬롯 반납 → 무관 슬롯은 다음 동기화에서 신규 배정
+	units[archer_idx]["archer_slot_side"] = SLOT_UNASSIGNED
+	units[archer_idx]["archer_slot_index"] = 0
+	units[archer_idx]["archer_slot_x"] = 0.0
+	units[archer_idx]["officer_slot_side"] = SLOT_UNASSIGNED
+	units[archer_idx]["officer_slot_index"] = 0
+	units[archer_idx]["officer_commit_side"] = 0
 	_autosave("promote_officer")
 	return true
 
@@ -8499,6 +8599,13 @@ func _assign_shop_tools() -> void:
 			shop["stock"] = int(shop["stock"]) - cost
 			units[peasant_idx]["job"] = int(shop["job"])
 			units[peasant_idx]["work_timer"] = 2.0
+			# Sprint 27: 직업이 바뀌면 이전 직업의 방어선 슬롯을 해제 (신규 배정 대상)
+			units[peasant_idx]["archer_slot_side"] = SLOT_UNASSIGNED
+			units[peasant_idx]["archer_slot_index"] = 0
+			units[peasant_idx]["archer_slot_x"] = 0.0
+			units[peasant_idx]["officer_slot_side"] = SLOT_UNASSIGNED
+			units[peasant_idx]["officer_slot_index"] = 0
+			units[peasant_idx]["officer_commit_side"] = 0
 
 
 func _find_closest_unit(x_pos: float, job_filter: int) -> int:
@@ -8568,13 +8675,178 @@ func _step_inside_wall_x(ux: float, target_x: float, wx: float, side: float, ste
 	return nx
 
 
+# =========================================================
+# Sprint 27 (22·23번): 방어선 슬롯 고정 시스템 (활잡이·무관)
+#  - 슬롯 상태: 유닛 dict의 archer_slot_side/index/x · officer_slot_side/index (+ officer_commit_side)
+#  - side: -1=서쪽 성벽, +1=동쪽 성벽, 0=중앙(1명뿐일 때)
+#  - 배정 규칙: 1명=중앙(0) · 2명 이상=서쪽 ceil(n/2) · 동쪽 floor(n/2) (차이 ≤ 1, 홀수면 서쪽 +1)
+#  - 최소 이동 재균형: 이미 유효한 슬롯은 유지, 빠진 인원만 빈 슬롯으로 이동
+#  - 야간(NIGHT)·해질녘(DUSK_WARNING): 기존 배정 고정, 미배정(신규 고용·전직)만 빈 슬롯에 배정
+#  - 전면 재균형은 안전한 시점(낮에 적 없음 · 새벽 정산 · _enter_night 직후 웨이브 시작 전)에만
+# =========================================================
+
+func _archer_slot_side_targets(n: int) -> Vector2i:
+	if n <= 1:
+		return Vector2i(0, 0)
+	return Vector2i((n + 1) / 2, n / 2)
+
+
+func get_archer_slot_x(side: int, index: int) -> float:
+	if side == 0:
+		return 0.0
+	var off := float(balance.get_value("squad", "archer_defense_offset", 70.0))
+	var spacing := float(balance.get_value("squad", "archer_defense_slot_spacing", 26.0))
+	return _inner_wall_x_for_side(float(side)) - float(side) * (off + float(index) * spacing)
+
+
+func _archer_slot_valid(u: Dictionary, wt: int, et: int) -> bool:
+	var side := int(u.get("archer_slot_side", SLOT_UNASSIGNED))
+	var idx := int(u.get("archer_slot_index", 0))
+	if side != -1 and side != 1:
+		return false
+	if idx < 0:
+		return false
+	return idx < wt if side < 0 else idx < et
+
+
+func _set_archer_slot(u: Dictionary, side: int, index: int) -> void:
+	u["archer_slot_side"] = side
+	u["archer_slot_index"] = index
+	u["archer_slot_x"] = get_archer_slot_x(side, index)
+
+
+func _count_live_threats() -> int:
+	# Sprint 27: 지금 필드에 살아 있는 위협(수비 도깨비·회유·도망 제외) 수 — 재균형 안전 판정용
+	var c := 0
+	for e in dokkaebis:
+		if str(e.get("role", "")) == "gate_guard":
+			continue
+		if bool(e.get("bribed", false)) or bool(e.get("fleeing", false)):
+			continue
+		if float(e.get("hp", 0.0)) <= 0.0:
+			continue
+		c += 1
+	return c
+
+
+func rebalance_archer_slots() -> void:
+	# Sprint 27 (22번): 안전 시점 전면 재균형 — 최소 이동(기존 슬롯 유지, 부족한 쪽만 이동)
+	var arcs: Array = []
+	for ui in range(units.size()):
+		if int(units[ui]["job"]) == Job.ARCHER:
+			arcs.append(ui)
+	var n := arcs.size()
+	if n == 0:
+		return
+	if n == 1:
+		_set_archer_slot(units[int(arcs[0])], 0, 0)
+		return
+	var tg := _archer_slot_side_targets(n)
+	var wt := tg.x
+	var et := tg.y
+	var kept: Dictionary = {}
+	var pool: Array = []
+	for ui in arcs:
+		var u: Dictionary = units[ui]
+		if _archer_slot_valid(u, wt, et):
+			var key := "%d:%d" % [int(u["archer_slot_side"]), int(u["archer_slot_index"])]
+			if not kept.has(key):
+				kept[key] = ui
+				continue
+		pool.append(ui)
+	if pool.is_empty():
+		return
+	var needed: Array = []
+	for idx in range(wt):
+		if not kept.has("-1:%d" % idx):
+			needed.append({"side": -1, "index": idx})
+	for idx in range(et):
+		if not kept.has("1:%d" % idx):
+			needed.append({"side": 1, "index": idx})
+	if kept.is_empty():
+		# 전원 미배정(신규 편성): 유닛 순서대로 서0·동0·서1·동1… 교대 배정 (Sprint 26 17번 규칙과 동일)
+		var order: Array = []
+		for r in range(n):
+			var side := -1 if r % 2 == 0 else 1
+			order.append({"side": side, "index": r / 2})
+		for pi in range(pool.size()):
+			_set_archer_slot(units[int(pool[pi])], int(order[pi]["side"]), int(order[pi]["index"]))
+		return
+	# 부분 재배치: 빠진 유닛을 현재 위치에서 가장 가까운 빈 슬롯에 (유닛 순서대로 greedy)
+	for ui in pool:
+		var ux := float(units[int(ui)]["x"])
+		var best_i := 0
+		var best_d := INF
+		for ni in range(needed.size()):
+			var sx := get_archer_slot_x(int(needed[ni]["side"]), int(needed[ni]["index"]))
+			var d := absf(sx - ux)
+			if d < best_d:
+				best_d = d
+				best_i = ni
+		var pick: Dictionary = needed[best_i]
+		needed.remove_at(best_i)
+		_set_archer_slot(units[int(ui)], int(pick["side"]), int(pick["index"]))
+
+
+func assign_missing_archer_slots() -> void:
+	# Sprint 27 (22번): 야간·해질녘(고정 시간) — 기존 배정 유지, 미배정(신규 고용·복귀)만 빈 슬롯에 배정
+	var arcs: Array = []
+	for ui in range(units.size()):
+		if int(units[ui]["job"]) == Job.ARCHER:
+			arcs.append(ui)
+	var n := arcs.size()
+	if n == 0:
+		return
+	if n == 1:
+		var u_only: Dictionary = units[int(arcs[0])]
+		if int(u_only.get("archer_slot_side", SLOT_UNASSIGNED)) == SLOT_UNASSIGNED:
+			_set_archer_slot(u_only, 0, 0)
+		return
+	var pool: Array = []
+	for ui in arcs:
+		var side := int(units[ui].get("archer_slot_side", SLOT_UNASSIGNED))
+		if side == SLOT_UNASSIGNED or side == 0:
+			pool.append(ui)
+	if pool.is_empty():
+		return
+	var used_w: Dictionary = {}
+	var used_e: Dictionary = {}
+	for ui in arcs:
+		var side2 := int(units[ui].get("archer_slot_side", SLOT_UNASSIGNED))
+		if side2 == SLOT_UNASSIGNED or side2 == 0:
+			continue
+		var idx2 := int(units[ui].get("archer_slot_index", 0))
+		if side2 < 0:
+			used_w[idx2] = true
+		else:
+			used_e[idx2] = true
+	for ui in pool:
+		# 인원이 적은 쪽(동률이면 서쪽)의 가장 안쪽 빈 번호로
+		var side3 := -1 if used_w.size() <= used_e.size() else 1
+		var used: Dictionary = used_w if side3 < 0 else used_e
+		var idx3 := 0
+		while used.has(idx3):
+			idx3 += 1
+		used[idx3] = true
+		_set_archer_slot(units[int(ui)], side3, idx3)
+
+
+func _sync_archer_slots() -> void:
+	# Sprint 27 (22번): 프레임마다 호출 — 안전 시점(낮에 적 없음·새벽)에만 전면 재균형, 그 외에는 미배정만
+	if phase == Phase.DAY or phase == Phase.DAWN_SUMMARY:
+		if _count_live_threats() == 0:
+			rebalance_archer_slots()
+		else:
+			assign_missing_archer_slots()
+	else:
+		# 해질녘·밤: 전투 중 재배치 금지 — 기존 슬롯 고정, 신규/미배정만 빈 슬롯에
+		assign_missing_archer_slots()
+
+
 func get_archer_defense_plan(excluded_unit_indices: Array = []) -> Dictionary:
-	# Sprint 26 (17번): 궁수 동·서 방어선 균등 분배
-	#  - 현재 궁수를 유닛 순서로 세어 짝수 순번=서쪽(-1), 홀수 순번=동쪽(+1)로 번갈아 배정
-	#  - 궁수 1명: 본진 중앙(x=0)에서 양쪽 수비 (기존 초반 규칙 유지)
-	#  - 2명 이상: 서/동 인원 차이는 항상 1명 이내 (홀수면 서쪽이 1명 많음)
-	#  - 같은 편에 여럿이면 성벽 안쪽 70px부터 26px 간격으로 나란히 선다
-	#  - 신규 고용·귀문 공략 복귀·재전직 때마다 이 함수를 다시 계산하므로 자동으로 재균형
+	# Sprint 26 (17번) 궁수 동·서 방어선 균등 분배 + Sprint 27 (22번) 슬롯 고정
+	#  - 배정된 슬롯(archer_slot_side/index)이 있으면 그 슬롯을 그대로 보고한다 (야간 고정)
+	#  - 아직 배정 전(게임 시작 직후·테스트)이면 17번 규칙(짝수 순번=서·홀수=동, 1명은 중앙)으로 계산
 	var archer_ids: Array = []
 	for ui in range(units.size()):
 		if int(units[ui]["job"]) != Job.ARCHER:
@@ -8584,6 +8856,33 @@ func get_archer_defense_plan(excluded_unit_indices: Array = []) -> Dictionary:
 		archer_ids.append(ui)
 	var off := float(balance.get_value("squad", "archer_defense_offset", 70.0))
 	var spacing := float(balance.get_value("squad", "archer_defense_slot_spacing", 26.0))
+	var use_assigned := archer_ids.size() > 0
+	for ui in archer_ids:
+		var s := int(units[ui].get("archer_slot_side", SLOT_UNASSIGNED))
+		if s == SLOT_UNASSIGNED:
+			use_assigned = false
+			break
+		if archer_ids.size() >= 2 and s == 0:
+			use_assigned = false
+			break
+	if use_assigned:
+		var entries_a: Array = []
+		var west_a := 0
+		var east_a := 0
+		var center_a := 0
+		for ui in archer_ids:
+			var ua: Dictionary = units[ui]
+			var sa := int(ua["archer_slot_side"])
+			var ia := int(ua.get("archer_slot_index", 0))
+			var xa := get_archer_slot_x(sa, ia)
+			entries_a.append({"unit_idx": ui, "side": sa, "slot_index": ia, "x": xa})
+			if sa < 0:
+				west_a += 1
+			elif sa > 0:
+				east_a += 1
+			else:
+				center_a += 1
+		return {"total": archer_ids.size(), "west": west_a, "east": east_a, "center": center_a, "entries": entries_a}
 	var entries: Array = []
 	var west := 0
 	var east := 0
@@ -8610,6 +8909,13 @@ func _archer_move_to_defense_slot(u: Dictionary, ui: int, delta: float, speed: f
 		return
 	var x_t := float((slots[ui] as Dictionary)["x"])
 	u["x"] = move_toward(float(u["x"]), x_t, speed * delta)
+
+
+func _archer_shoot_target(u: Dictionary, i: int, enemy_idx: int, ux: float, archer_dmg: float, archer_cd: float) -> void:
+	u["attack_timer"] = archer_cd * get_unit_cooldown_mult()
+	play_sfx("bow")
+	if _apply_dokkaebi_damage(enemy_idx, archer_dmg * get_unit_damage_mult(), "archer", i):
+		_spawn_particles("hit", ux, 4)
 
 
 func get_gate_attack_party() -> Dictionary:
@@ -8765,17 +9071,247 @@ func _find_closest_ground_dokkaebi_for_officer(x_pos: float, max_dist: float) ->
 	return best
 
 
-func get_officer_night_plan(ux: float) -> Dictionary:
+func _officer_side_targets(n: int) -> Vector2i:
+	# Sprint 27 (23번): 무관 동·서 분배 목표 — 1명은 중앙(0), 2명 이상은 서쪽 ceil · 동쪽 floor (차이 ≤ 1)
+	if n <= 1:
+		return Vector2i(0, 0)
+	return Vector2i((n + 1) / 2, n / 2)
+
+
+func get_officer_slot_x(side: int, index: int) -> float:
+	# 담당 성벽 대기 위치 (side 0 = 중앙 대기소 150)
+	if side == 0:
+		return float(balance.get_value("officer", "center_post_x", 150.0))
+	var off := float(balance.get_value("officer", "wall_guard_standby_offset", 140.0))
+	var spacing := float(balance.get_value("officer", "wall_guard_slot_spacing", 18.0))
+	return _inner_wall_x_for_side(float(side)) - float(side) * (off + float(index) * spacing)
+
+
+func get_officer_wall_stab_x(side: int, index: int) -> float:
+	var off := float(balance.get_value("officer", "wall_stab_inside_offset", 40.0))
+	var spacing := float(balance.get_value("officer", "wall_stab_slot_spacing", 12.0))
+	return _inner_wall_x_for_side(float(side)) - float(side) * (off + float(index) * spacing)
+
+
+func get_officer_block_stand_x(enemy_x: float, inward: float, index: int) -> float:
+	var off := float(balance.get_value("officer", "block_stand_offset", 34.0))
+	var spacing := float(balance.get_value("officer", "block_slot_spacing", 14.0))
+	return enemy_x + inward * (off + float(index) * spacing)
+
+
+func _officer_standby_x(u: Dictionary) -> float:
+	var side := int(u.get("officer_slot_side", SLOT_UNASSIGNED))
+	if side == SLOT_UNASSIGNED:
+		side = 0
+	var idx := int(u.get("officer_slot_index", 0)) if side != 0 else 0
+	return get_officer_slot_x(side, idx)
+
+
+func _officer_slot_valid(u: Dictionary, wt: int, et: int) -> bool:
+	var side := int(u.get("officer_slot_side", SLOT_UNASSIGNED))
+	var idx := int(u.get("officer_slot_index", 0))
+	if side != -1 and side != 1:
+		return false
+	if idx < 0:
+		return false
+	return idx < wt if side < 0 else idx < et
+
+
+func _set_officer_slot(u: Dictionary, side: int, index: int) -> void:
+	var prev := int(u.get("officer_slot_side", SLOT_UNASSIGNED))
+	u["officer_slot_side"] = side
+	u["officer_slot_index"] = index
+	if prev != side:
+		u["officer_commit_side"] = 0
+
+
+func rebalance_officer_slots() -> void:
+	# Sprint 27 (23번): 안전 시점 전면 재균형 — 최소 이동(기존 담당 성벽 유지, 부족한 쪽만 이동)
+	var offs: Array = []
+	for ui in range(units.size()):
+		if int(units[ui]["job"]) == Job.OFFICER:
+			offs.append(ui)
+	var n := offs.size()
+	if n == 0:
+		return
+	if n == 1:
+		_set_officer_slot(units[int(offs[0])], 0, 0)
+		return
+	var tg := _officer_side_targets(n)
+	var wt := tg.x
+	var et := tg.y
+	var kept: Dictionary = {}
+	var pool: Array = []
+	for ui in offs:
+		var u: Dictionary = units[ui]
+		if _officer_slot_valid(u, wt, et):
+			var key := "%d:%d" % [int(u["officer_slot_side"]), int(u["officer_slot_index"])]
+			if not kept.has(key):
+				kept[key] = ui
+				continue
+		pool.append(ui)
+	if pool.is_empty():
+		return
+	var needed: Array = []
+	for idx in range(wt):
+		if not kept.has("-1:%d" % idx):
+			needed.append({"side": -1, "index": idx})
+	for idx in range(et):
+		if not kept.has("1:%d" % idx):
+			needed.append({"side": 1, "index": idx})
+	if kept.is_empty():
+		var order: Array = []
+		for r in range(n):
+			var side := -1 if r % 2 == 0 else 1
+			order.append({"side": side, "index": r / 2})
+		for pi in range(pool.size()):
+			_set_officer_slot(units[int(pool[pi])], int(order[pi]["side"]), int(order[pi]["index"]))
+		return
+	for ui in pool:
+		var ux := float(units[int(ui)]["x"])
+		var best_i := 0
+		var best_d := INF
+		for ni in range(needed.size()):
+			var sx := get_officer_slot_x(int(needed[ni]["side"]), int(needed[ni]["index"]))
+			var d := absf(sx - ux)
+			if d < best_d:
+				best_d = d
+				best_i = ni
+		var pick: Dictionary = needed[best_i]
+		needed.remove_at(best_i)
+		_set_officer_slot(units[int(ui)], int(pick["side"]), int(pick["index"]))
+
+
+func assign_missing_officer_slots() -> void:
+	# Sprint 27 (23번): 야간·해질녘(고정 시간) — 기존 담당 성벽 유지, 신규 무관만 빈 자리로
+	var offs: Array = []
+	for ui in range(units.size()):
+		if int(units[ui]["job"]) == Job.OFFICER:
+			offs.append(ui)
+	var n := offs.size()
+	if n == 0:
+		return
+	if n == 1:
+		var u1: Dictionary = units[int(offs[0])]
+		if int(u1.get("officer_slot_side", SLOT_UNASSIGNED)) == SLOT_UNASSIGNED:
+			_set_officer_slot(u1, 0, 0)
+		return
+	var pool: Array = []
+	for ui in offs:
+		var side := int(units[ui].get("officer_slot_side", SLOT_UNASSIGNED))
+		if side == SLOT_UNASSIGNED or side == 0:
+			pool.append(ui)
+	if pool.is_empty():
+		return
+	var used_w: Dictionary = {}
+	var used_e: Dictionary = {}
+	for ui in offs:
+		var side2 := int(units[ui].get("officer_slot_side", SLOT_UNASSIGNED))
+		if side2 == SLOT_UNASSIGNED or side2 == 0:
+			continue
+		var idx2 := int(units[ui].get("officer_slot_index", 0))
+		if side2 < 0:
+			used_w[idx2] = true
+		else:
+			used_e[idx2] = true
+	for ui in pool:
+		var side3 := -1 if used_w.size() <= used_e.size() else 1
+		var used: Dictionary = used_w if side3 < 0 else used_e
+		var idx3 := 0
+		while used.has(idx3):
+			idx3 += 1
+		used[idx3] = true
+		_set_officer_slot(units[int(ui)], side3, idx3)
+
+
+func _sync_officer_slots() -> void:
+	if phase == Phase.DAY or phase == Phase.DAWN_SUMMARY:
+		if _count_live_threats() == 0:
+			rebalance_officer_slots()
+		else:
+			assign_missing_officer_slots()
+	else:
+		assign_missing_officer_slots()
+
+
+func get_officer_defense_plan() -> Dictionary:
+	# Sprint 27 (23번): 무관 동·서 분배 현황 (오버레이·테스트용)
+	var offs: Array = []
+	for ui in range(units.size()):
+		if int(units[ui]["job"]) == Job.OFFICER:
+			offs.append(ui)
+	var n := offs.size()
+	var entries: Array = []
+	var west := 0
+	var east := 0
+	var center := 0
+	var all_assigned := n > 0
+	for ui in offs:
+		var s := int(units[ui].get("officer_slot_side", SLOT_UNASSIGNED))
+		if s == SLOT_UNASSIGNED or (n >= 2 and s == 0):
+			all_assigned = false
+			break
+	if all_assigned:
+		for ui in offs:
+			var s2 := int(units[ui]["officer_slot_side"])
+			var i2 := int(units[ui].get("officer_slot_index", 0))
+			entries.append({"unit_idx": ui, "side": s2, "slot_index": i2, "x": get_officer_slot_x(s2, i2)})
+			if s2 < 0:
+				west += 1
+			elif s2 > 0:
+				east += 1
+			else:
+				center += 1
+	else:
+		for rank in range(n):
+			var ui2 := int(offs[rank])
+			if n == 1:
+				entries.append({"unit_idx": ui2, "side": 0, "slot_index": 0, "x": get_officer_slot_x(0, 0)})
+				center += 1
+				continue
+			var side := -1 if rank % 2 == 0 else 1
+			var idx := rank / 2
+			entries.append({"unit_idx": ui2, "side": side, "slot_index": idx, "x": get_officer_slot_x(side, idx)})
+			if side < 0:
+				west += 1
+			else:
+				east += 1
+	return {"total": n, "west": west, "east": east, "center": center, "entries": entries}
+
+
+func _dokkaebi_guard_side(e: Dictionary) -> int:
+	# Sprint 27 (23번): 도깨비의 침입 방향 성벽 — 스폰 진영(e["side"]) 기준(중앙을 넘어가도 좌우가 바뀌지 않는다)
+	var s := int(e.get("side", 0))
+	if s < 0:
+		return -1
+	if s > 0:
+		return 1
+	return -1 if float(e.get("x", 0.0)) < 0.0 else 1
+
+
+func get_officer_night_plan(ux: float, unit_idx: int = -1) -> Dictionary:
 	# Sprint 26 (19번): 밤마다 무관이 능동 전투
 	#  ① 성벽이 무너졌거나 도깨비가 안쪽으로 들어오면 → 몸빵(도깨비와 본진 사이에 서서 막고 어그로)
-	#  ② 성벽이 서 있고 도깨비가 성벽에 붙으면 → 성벽 안쪽(wall - side*40)에서 창으로 찌르기
-	#  ③ 위협이 없으면 빈 딕셔너리 → 대기 위치(150)로 복귀
+	#  ② 성벽이 서 있고 도깨비가 성벽에 붙으면 → 성벽 안쪽(get_officer_wall_stab_x)에서 창으로 찌르기
+	#  ③ 위협이 없으면 빈 딕셔너리 → 자기 담당 성벽 대기 위치(단독 무관은 중앙 150)로 복귀
+	# Sprint 27 (23번): 동·서 분산 배치 — 담당 성벽(guard_side)의 도깨비만 상대한다.
+	#  - 단독 무관(side 0)은 위협받는 쪽으로 출동하고, 한쪽에 붙으면 그쪽 위협이 사라질 때까지 유지(좌우 왕복 방지)
+	var guard_side := 0
+	var slot_index := 0
+	var commit_side := 0
+	if unit_idx >= 0 and unit_idx < units.size():
+		var uo: Dictionary = units[unit_idx]
+		guard_side = int(uo.get("officer_slot_side", 0))
+		if guard_side == SLOT_UNASSIGNED:
+			guard_side = 0
+		slot_index = int(uo.get("officer_slot_index", 0)) if guard_side != 0 else 0
+		commit_side = int(uo.get("officer_commit_side", 0))
 	var engage := float(balance.get_value("officer", "night_engage_radius", 620.0))
-	var stab_off := float(balance.get_value("officer", "wall_stab_inside_offset", 40.0))
 	var band := float(balance.get_value("officer", "wall_stab_band", 48.0))
-	var block_off := float(balance.get_value("officer", "block_stand_offset", 34.0))
-	var best := {}
-	var best_score := INF
+	var best_w: Dictionary = {}
+	var best_e: Dictionary = {}
+	var score_w := INF
+	var score_e := INF
 	for i in range(dokkaebis.size()):
 		var e: Dictionary = dokkaebis[i]
 		if bool(e.get("flying", false)) or bool(e.get("bribed", false)):
@@ -8786,55 +9322,89 @@ func get_officer_night_plan(ux: float) -> Dictionary:
 			continue
 		if float(e.get("hp", 0.0)) <= 0.0:
 			continue
+		var dside := _dokkaebi_guard_side(e)
+		if guard_side != 0 and dside != guard_side:
+			continue
 		var ex := float(e["x"])
-		var side := -1.0 if ex < 0.0 else 1.0
-		var wall := _inner_wall_dict_for_side(side)
-		var wx := float(wall.get("x", side * 1012.0)) if not wall.is_empty() else side * 1012.0
+		var wall := _inner_wall_dict_for_side(float(dside))
+		var wx := float(wall.get("x", dside * 1012.0)) if not wall.is_empty() else float(dside) * 1012.0
 		var wall_up := not wall.is_empty() and int(wall.get("tier", 0)) > 0 and float(wall.get("hp", 0.0)) > 0.0 and not bool(wall.get("collapsed", false))
-		var intruded := (side < 0.0 and ex > wx) or (side > 0.0 and ex < wx)
+		var intruded := (dside < 0 and ex > wx) or (dside > 0 and ex < wx)
 		if intruded or not wall_up:
 			# 몸빵: 도깨비가 무관 또는 세자 반경 안에 들어왔을 때만
 			if absf(ex - ux) > engage and absf(ex - king_x) > engage:
 				continue
 			var inward := -signf(ex) if absf(ex) > 1.0 else signf(ux - ex)
 			if absf(inward) < 0.5:
-				inward = -side
-			var stand_x := ex + inward * block_off
+				inward = -float(dside)
+			var stand_x := get_officer_block_stand_x(ex, inward, slot_index)
 			var score := absf(ex - ux) - 60.0
-			if score < best_score:
-				best_score = score
-				best = {"mode": "block", "enemy_idx": i, "stand_x": stand_x, "enemy_x": ex, "side": int(side), "wall_x": wx}
+			if dside < 0:
+				if score < score_w:
+					score_w = score
+					best_w = {"mode": "block", "enemy_idx": i, "stand_x": stand_x, "enemy_x": ex, "side": dside, "wall_x": wx, "slot_index": slot_index}
+			else:
+				if score < score_e:
+					score_e = score
+					best_e = {"mode": "block", "enemy_idx": i, "stand_x": stand_x, "enemy_x": ex, "side": dside, "wall_x": wx, "slot_index": slot_index}
 		else:
 			if absf(ex - wx) > band:
 				continue
-			var stand_x2 := wx - side * stab_off
-			if absf(stand_x2 - ux) > engage and absf(ex - ux) > engage:
-				continue
+			# Sprint 27 (23번): 담당 성벽(또는 단독 무관이 달려갈 성벽)에 붙은 도깨비는 거리와 무관하게 창으로 찌르러 간다
+			#  (성벽 밴드 안 = 이미 성벽을 공격 중인 도깨비 → 단독 무관도 중앙 150에서 달려간다)
+			var stand_x2 := get_officer_wall_stab_x(dside, slot_index)
 			var score2 := absf(stand_x2 - ux)
-			if score2 < best_score:
-				best_score = score2
-				best = {"mode": "wall", "enemy_idx": i, "stand_x": stand_x2, "enemy_x": ex, "side": int(side), "wall_x": wx}
-	return best
+			if dside < 0:
+				if score2 < score_w:
+					score_w = score2
+					best_w = {"mode": "wall", "enemy_idx": i, "stand_x": stand_x2, "enemy_x": ex, "side": dside, "wall_x": wx, "slot_index": slot_index}
+			else:
+				if score2 < score_e:
+					score_e = score2
+					best_e = {"mode": "wall", "enemy_idx": i, "stand_x": stand_x2, "enemy_x": ex, "side": dside, "wall_x": wx, "slot_index": slot_index}
+	if guard_side < 0:
+		return best_w
+	if guard_side > 0:
+		return best_e
+	# 단독 무관(side 0): 위협받는 쪽 출동 + 한쪽 고정(왕복 방지)
+	if commit_side < 0 and not best_w.is_empty():
+		return best_w
+	if commit_side > 0 and not best_e.is_empty():
+		return best_e
+	if best_w.is_empty():
+		return best_e
+	if best_e.is_empty():
+		return best_w
+	return best_w if score_w <= score_e else best_e
 
 
 func _update_officer_night(u: Dictionary, i: int, delta: float, off_spd: float, off_dmg: float, off_range: float, off_cd: float) -> void:
 	var ux := float(u["x"])
-	var plan := get_officer_night_plan(ux)
+	var guard_side := int(u.get("officer_slot_side", 0))
+	var standby_x := _officer_standby_x(u)
+	var plan := get_officer_night_plan(ux, i)
 	if plan.is_empty():
+		# Sprint 27 (23번): 위협이 없으면 자기 담당 성벽 대기 위치(단독 무관은 중앙 150)로
 		u["officer_mode"] = "idle"
-		if absf(150.0 - ux) > 4.0:
-			u["facing"] = signf(150.0 - ux)
-		u["x"] = move_toward(ux, 150.0, off_spd * delta)
+		if guard_side == 0:
+			u["officer_commit_side"] = 0
+		if absf(standby_x - ux) > 4.0:
+			u["facing"] = signf(standby_x - ux)
+		u["x"] = move_toward(ux, standby_x, off_spd * delta)
 		return
 	var mode := str(plan["mode"])
 	u["officer_mode"] = mode
+	if guard_side == 0:
+		# 단독 무관: 출동한 쪽에 고정 (반대쪽 위협이 생겨도 이쪽 위협이 사라질 때까지 유지)
+		u["officer_commit_side"] = int(plan["side"])
 	var stand_x := float(plan["stand_x"])
+	var sidx := int(plan.get("slot_index", 0))
 	var nx := move_toward(ux, stand_x, off_spd * delta)
 	if mode == "block":
-		# 몸빵: 이미 도깨비와 막아설 간격(block_stand_offset+12) 안이면 그 자리를 지킨다
+		# 몸빵: 이미 도깨비와 막아설 간격(block_stand_offset + 슬롯 간격 + 12) 안이면 그 자리를 지킨다
 		# (도깨비가 돌진으로 지나쳐도 어그로가 무관에게 잡혀 있으므로 밀려나거나 쫓아가지 않는다)
 		var ex_b := float(plan["enemy_x"])
-		var hold_dist := float(balance.get_value("officer", "block_stand_offset", 34.0)) + 12.0
+		var hold_dist := float(balance.get_value("officer", "block_stand_offset", 34.0)) + float(balance.get_value("officer", "block_slot_spacing", 14.0)) * float(sidx) + 12.0
 		if absf(ex_b - ux) <= hold_dist:
 			nx = ux
 	if mode == "wall":
@@ -8895,6 +9465,9 @@ func _restore_officers_after_night() -> void:
 
 func _update_units(delta: float) -> void:
 	_assign_shop_tools()
+	# Sprint 27 (22·23번): 방어선 슬롯 동기화 — 안전 시점에만 전면 재균형, 전투 중에는 기존 슬롯 고정 + 미배정만 배정
+	_sync_archer_slots()
+	_sync_officer_slots()
 	var speed := float(balance.get_value("units", "peasant_speed", 115.0))
 	var archer_dmg := float(balance.get_value("units", "archer_attack_damage", 1.5))
 	var archer_range := float(balance.get_value("units", "archer_attack_range", 220.0))
@@ -8939,14 +9512,17 @@ func _update_units(delta: float) -> void:
 				# Sprint 26 (20번): 귀문 공략 파티에 뽑힌 궁수는 귀문으로 가서 지원 사격
 				if gate_party_archers.has(i):
 					_update_archer_gate_attack(u, delta, speed, archer_dmg, archer_cd)
+				elif phase == Phase.NIGHT:
+					# Sprint 27 (22번): 야간에는 고정 슬롯을 지킨다 — 사격과 슬롯 복귀를 동시에(사격이 끊기지 않음)
+					var enemy_idx_n := _find_closest_dokkaebi(ux, eff_range, false)
+					if enemy_idx_n != -1 and float(u["attack_timer"]) <= 0.0:
+						_archer_shoot_target(u, i, enemy_idx_n, ux, archer_dmg, archer_cd)
+					_archer_move_to_defense_slot(u, i, delta, speed, archer_slots)
 				else:
 					var enemy_idx := _find_closest_dokkaebi(ux, eff_range, false)
 					if enemy_idx != -1:
 						if float(u["attack_timer"]) <= 0.0:
-							u["attack_timer"] = archer_cd * get_unit_cooldown_mult()
-							play_sfx("bow")
-							if _apply_dokkaebi_damage(enemy_idx, archer_dmg * get_unit_damage_mult(), "archer", i):
-								_spawn_particles("hit", ux, 4)
+							_archer_shoot_target(u, i, enemy_idx, ux, archer_dmg, archer_cd)
 					elif is_archer_hunting_allowed():
 						var w_idx := _find_closest_wildlife(ux, get_archer_hunt_search_range(ux))
 						if w_idx != -1:
@@ -8970,7 +9546,7 @@ func _update_units(delta: float) -> void:
 							# Sprint 26 (17번): 사냥감이 없으면 귀문 공략에서 복귀한 궁수도 자기 방어선(균등 배치)으로 돌아간다
 							_archer_move_to_defense_slot(u, i, delta, speed, archer_slots)
 					else:
-						# Sprint 26 (17번): 밤/해질녘 방어선도 균등 배치 슬롯(서/동 번갈아)으로 이동
+						# Sprint 27 (22번): 낮·해질녘 방어선도 자기 고정 슬롯으로 이동
 						_archer_move_to_defense_slot(u, i, delta, speed, archer_slots)
 			Job.BUILDER:
 				# Sprint 18 목수 우선순위 — ① 무너진 성벽 긴급 복구 → ② 건축 사이트(여러 목수 가속, 밤 중단) → ③ 벌목 → ④ 성벽 수리
@@ -9095,7 +9671,7 @@ func _update_units(delta: float) -> void:
 					if float(u["hp"]) >= float(u["max_hp"]):
 						u["downed"] = false
 						add_banner("무관이 다시 일어섰습니다!", 2.0)
-					u["x"] = move_toward(ux, 150.0, off_spd * 0.6 * delta)
+					u["x"] = move_toward(ux, _officer_standby_x(u), off_spd * 0.6 * delta)
 				elif squad_order_active and squad_target_small_side != 0:
 					# Sprint 17: 1차 작은 귀문 공략 — 낮에만 공격, 밤에는 해제되고 수비로 복귀
 					var sg_idx := get_small_gate_index(squad_target_small_side)
@@ -9103,7 +9679,7 @@ func _update_units(delta: float) -> void:
 						squad_order_active = false
 						squad_target_small_side = 0
 						u["officer_mode"] = "idle"
-						u["x"] = move_toward(ux, 150.0, off_spd * delta)
+						u["x"] = move_toward(ux, _officer_standby_x(u), off_spd * delta)
 					else:
 						# Sprint 26 (21번): 창 근접 공격 — 귀문에 바짝 붙어 창으로 찌른다
 						u["officer_mode"] = "gate"
@@ -9141,13 +9717,18 @@ func _update_units(delta: float) -> void:
 					else:
 						squad_order_active = false
 						u["officer_mode"] = "idle"
-						u["x"] = move_toward(ux, 150.0, off_spd * delta)
+						u["x"] = move_toward(ux, _officer_standby_x(u), off_spd * delta)
 				elif phase == Phase.NIGHT:
 					# Sprint 26 (19번): 밤마다 능동 전투 — 성벽 안쪽 창 찌르기 / 붕괴·진입 시 몸빵 / 위협 없으면 대기 복귀
+					# Sprint 27 (23번): 담당 성벽(동·서) 안에서만 — 복귀 후에도 자기 성벽 대기 위치로 돌아간다
 					_update_officer_night(u, i, delta, off_spd, off_dmg, off_range, off_cd)
 				else:
+					# Sprint 27 (23번): 낮 대기 — 2명 이상은 담당 성벽 대기 위치, 단독 무관은 중앙(150)
 					u["officer_mode"] = "idle"
-					u["x"] = move_toward(ux, 150.0, off_spd * delta)
+					var idle_x := _officer_standby_x(u)
+					if absf(idle_x - ux) > 0.5:
+						u["facing"] = signf(idle_x - ux)
+					u["x"] = move_toward(ux, idle_x, off_spd * delta)
 
 	# 건축 진행률: 이번 프레임에 실제로 작업한 목수 수(1~5명)에 따라 가속해 한 번에 반영
 	for site in sites:
@@ -9486,6 +10067,11 @@ func _dokkaebi_hit_unit(ui: int, e: Dictionary, flying: bool = false) -> void:
 		u["job"] = Job.PEASANT
 		u["attack_timer"] = 0.0
 		u["work_timer"] = 2.0
+		if job == Job.ARCHER:
+			# Sprint 27 (22번): 전투 중 강등된 활잡이의 슬롯은 비워 둔다 — 생존자는 이동하지 않음
+			u["archer_slot_side"] = SLOT_UNASSIGNED
+			u["archer_slot_index"] = 0
+			u["archer_slot_x"] = 0.0
 		tools_stolen += 1
 		tools_lost_events += 1
 		job_loss_flash_timer = 2.0
@@ -10090,6 +10676,9 @@ func _trigger_victory() -> void:
 
 
 func _enter_night() -> void:
+	# Sprint 27 (22·23번): 웨이브 시작 전(첫 출현 2초 전) 안전한 시점 — 방어선 슬롯을 이번 밤 기준으로 확정한다
+	rebalance_archer_slots()
+	rebalance_officer_slots()
 	phase = Phase.NIGHT
 	phase_timer = night_duration
 	tonight_wave_plan.clear()
@@ -10582,6 +11171,12 @@ func load_game() -> bool:
 				"facing": float(u.get("facing", 1.0)),
 				"thrust_timer": float(u.get("thrust_timer", 0.0)),
 				"officer_mode": str(u.get("officer_mode", "")),
+				"archer_slot_side": int(u.get("archer_slot_side", SLOT_UNASSIGNED)),
+				"archer_slot_index": int(u.get("archer_slot_index", 0)),
+				"archer_slot_x": float(u.get("archer_slot_x", 0.0)),
+				"officer_slot_side": int(u.get("officer_slot_side", SLOT_UNASSIGNED)),
+				"officer_slot_index": int(u.get("officer_slot_index", 0)),
+				"officer_commit_side": int(u.get("officer_commit_side", 0)),
 			})
 	# mount
 	current_mount = str(d.get("current_mount", "horse"))
@@ -10799,6 +11394,12 @@ func _spawn_unit(job: Job, x_pos: float) -> void:
 		"facing": 1.0,
 		"thrust_timer": 0.0,
 		"officer_mode": "",
+		"archer_slot_side": SLOT_UNASSIGNED,
+		"archer_slot_index": 0,
+		"archer_slot_x": 0.0,
+		"officer_slot_side": SLOT_UNASSIGNED,
+		"officer_slot_index": 0,
+		"officer_commit_side": 0,
 	})
 
 
@@ -11003,22 +11604,33 @@ func _get_debug_status_text() -> String:
 			outer_txt.append("%s:%s" % [str(w.get("id", "")).replace("wall_", ""), "Lv%d" % int(w["tier"]) if int(w["tier"]) > 0 else "\u2014"])
 	var gp_dbg := get_gate_attack_party()
 	var ap_dbg := get_archer_defense_plan(gp_dbg.get("archers", []))
+	var op_dbg := get_officer_defense_plan()
 	var off_dbg: Array = []
-	for u_dbg in units:
-		if int(u_dbg["job"]) == Job.OFFICER:
-			_ensure_officer_stats(u_dbg)
-			off_dbg.append("%s HP%d/%d%s" % [str(u_dbg.get("officer_mode", "")), int(ceil(float(u_dbg.get("hp", 0.0)))), int(float(u_dbg.get("max_hp", 0.0))), "↓" if bool(u_dbg.get("downed", false)) else ""])
+	for ent_od in (op_dbg.get("entries", []) as Array):
+		var oui := int(ent_od["unit_idx"])
+		if oui < 0 or oui >= units.size():
+			continue
+		var u_dbg: Dictionary = units[oui]
+		if int(u_dbg["job"]) != Job.OFFICER:
+			continue
+		_ensure_officer_stats(u_dbg)
+		var oside := int(ent_od.get("side", 0))
+		var stag := "서" if oside < 0 else ("동" if oside > 0 else "중")
+		off_dbg.append("%s:%s HP%d/%d%s" % [stag, str(u_dbg.get("officer_mode", "")), int(ceil(float(u_dbg.get("hp", 0.0)))), int(float(u_dbg.get("max_hp", 0.0))), "↓" if bool(u_dbg.get("downed", false)) else ""])
 	var ap_txt := "서 %d · 동 %d" % [int(ap_dbg["west"]), int(ap_dbg["east"])]
 	if int(ap_dbg["center"]) > 0:
 		ap_txt += " · 중앙 %d" % int(ap_dbg["center"])
 	if bool(gp_dbg.get("active", false)):
 		ap_txt += " (공략 파견 %d)" % int(gp_dbg.get("support_count", 0))
-	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n활잡이 %s · 무관 [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · K 어보낙하 · L 어보탈취 · Q/H/J/2/3 먼 구역 · - 궁수배치 · = 무관벽 · , 무관몸빵 · . 귀문공략 · /·\\ 시점" % [
+	var op_txt := "서 %d · 동 %d" % [int(op_dbg["west"]), int(op_dbg["east"])]
+	if int(op_dbg["center"]) > 0:
+		op_txt += " · 중앙 %d" % int(op_dbg["center"])
+	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n활잡이 %s · 무관 %s [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · K 어보낙하 · L 어보탈취 · Q/H/J/2/3 먼 구역 · - 궁수배치 · = 무관벽 · , 무관몸빵 · . 귀문공략 · ; 궁수고정 · ' 무관분산 · /·\\ 시점" % [
 		king_x, get_sector_name_at(king_x), rng.x, rng.y,
 		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(), terr_b.x, terr_b.y,
 		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),
 		wl, float(walls[0]["max_hp"]) if walls.size() >= 2 else 0.0, wlt, wr, float(walls[1]["max_hp"]) if walls.size() >= 2 else 0.0, wrt, ",".join(PackedStringArray(outer_txt)),
-		ap_txt, ", ".join(PackedStringArray(off_dbg)),
+		ap_txt, op_txt, ", ".join(PackedStringArray(off_dbg)),
 		king_coins, king_max_coins, king_jades, vault_jades, "해금" if has_quarry_tech else "미해금",
 		get_town_tier(), ",".join(PackedStringArray(tower_tiers)), ",".join(PackedStringArray(fc_tiers)),
 		_ready_outposts_count(), outposts.size(),

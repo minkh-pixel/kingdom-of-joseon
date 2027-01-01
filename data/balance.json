@@ -309,14 +309,20 @@
     "wall_stab_inside_offset": 40.0,
     "wall_stab_band": 48.0,
     "block_stand_offset": 34.0,
-    "aggro_radius": 240.0
+    "aggro_radius": 240.0,
+    "center_post_x": 150.0,
+    "wall_guard_standby_offset": 140.0,
+    "wall_guard_slot_spacing": 18.0,
+    "wall_stab_slot_spacing": 12.0,
+    "block_slot_spacing": 14.0,
+    "note": "Sprint 26 (19·21번) 야간 능동 전투 + Sprint 27 (23번) 동·서 성벽 분산 배치: 1명은 중앙(center_post_x 150) 대기 후 위협받는 쪽 출동, 2명 이상은 동·서 균등(서 1명 우선). 담당 성벽 대기 위치 = 성벽 안쪽 140px부터 18px 간격, 창 찌르기 = 성벽 안쪽 40px부터 12px 간격, 몸빵 = 도깨비 앞 34px부터 14px 간격"
   },
   "squad": {
     "archers_per_officer": 1,
     "archers_max": 2,
     "archer_defense_offset": 70.0,
     "archer_defense_slot_spacing": 26.0,
-    "note": "Sprint 26 — 귀문 공략 파티(무관 1명당 궁수 1명 · 최대 2명)와 궁수 동·서 균등 배치(성벽 안쪽 70px부터 26px 간격)"
+    "note": "Sprint 26 — 귀문 공략 파티(무관 1명당 궁수 1명 · 최대 2명)와 궁수 동·서 균등 배치(성벽 안쪽 70px부터 26px 간격). Sprint 27 (22번) — 활잡이 슬롯은 야간 전투 시작 시 고정(side+slot_index)되고 신규 고용·강등·귀문 복귀 때도 기존 활잡이는 이동하지 않으며 재균형은 낮·새벽 등 안전한 시점에만 한다"
   },
   "fire_master": {
     "name": "화포장",
