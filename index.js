@@ -143,20 +143,6 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 			loaded: 0,
 			done: false,
 		};
-		if (fileSize && fileSize > 1000000) {
-			if (file.indexOf('.wasm') >= 0) {
-				return loadWasmGzResilient(file, tracker[file], fileSize, raw);
-			}
-			let pckHosts = [file];
-			try {
-				if (typeof GODOT_CONFIG !== 'undefined' && GODOT_CONFIG.pckMirrors) {
-					pckHosts = pckHosts.concat(GODOT_CONFIG.pckMirrors);
-				}
-			} catch (e) {}
-			return loadFetchResilient(file, tracker[file], fileSize, raw, pckHosts).then(function (res) {
-				return res.raw ? Promise.resolve(makeFileResponse(res.bytes.buffer, false)) : res.bytes.buffer;
-			});
-		}
 		return fetch(file).then(function (response) {
 			if (!response.ok) {
 				return Promise.reject(new Error(`Failed loading file '${file}'`));
@@ -166,135 +152,6 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 				return Promise.resolve(tr);
 			}
 			return tr.arrayBuffer();
-		});
-	}
-
-	// Resilient ranged loader for large files on slow/flaky links (mirrors across CDNs).
-	function loadFetchResilient(file, stat, fileSize, raw, hosts) {
-		const CHUNK = 32768;
-		const CONCURRENCY = 18;
-		const MIN_SPLIT = 8192;
-		const REQ_TIMEOUT_MS = 20000;
-		const LEAF_ATTEMPTS = 8;
-		const urlList = (hosts && hosts.length) ? hosts : [file];
-		const n = Math.ceil(fileSize / CHUNK);
-		const chunks = new Array(n);
-		let nextIdx = 0;
-
-		function fetchRange(start, end, attemptsLeft, hostOffset) {
-			const url = urlList[(hostOffset || 0) % urlList.length];
-			return new Promise(function (resolve, reject) {
-				const ctrl = new AbortController();
-				const timer = setTimeout(function () {
-					ctrl.abort();
-					reject(new Error('timeout'));
-				}, REQ_TIMEOUT_MS);
-				fetch(url, { headers: { 'Range': `bytes=${start}-${end}` }, signal: ctrl.signal }).then(function (response) {
-					if (response.status !== 206 && response.status !== 200) {
-						throw new Error('bad status ' + response.status);
-					}
-					if (response.status === 200) {
-						return response.arrayBuffer().then(function (buf) { return buf.slice(start, end + 1); });
-					}
-					return response.arrayBuffer();
-				}).then(function (buf) {
-					clearTimeout(timer);
-					if (!buf || buf.byteLength !== (end - start + 1)) {
-						throw new Error('short read');
-					}
-					resolve(buf);
-				}).catch(function (err) {
-					clearTimeout(timer);
-					reject(err);
-				});
-			}).catch(function (err) {
-				const len = end - start + 1;
-				if (len > MIN_SPLIT) {
-					const mid = start + Math.floor(len / 2) - 1;
-					return Promise.all([fetchRange(start, mid, LEAF_ATTEMPTS, hostOffset), fetchRange(mid + 1, end, LEAF_ATTEMPTS, hostOffset + 1)]).then(function (parts) {
-						const a = new Uint8Array(parts[0]);
-						const b = new Uint8Array(parts[1]);
-						const out = new Uint8Array(a.length + b.length);
-						out.set(a, 0);
-						out.set(b, a.length);
-						return out.buffer;
-					});
-				}
-				if (attemptsLeft <= 1) {
-					return Promise.reject(err);
-				}
-				return new Promise(function (r) { setTimeout(r, 500); }).then(function () {
-					return fetchRange(start, end, attemptsLeft - 1, hostOffset + 1);
-				});
-			});
-		}
-
-		function worker() {
-			if (nextIdx >= n) {
-				return Promise.resolve();
-			}
-			const idx = nextIdx++;
-			const start = idx * CHUNK;
-			const end = Math.min(fileSize - 1, start + CHUNK - 1);
-			return fetchRange(start, end, LEAF_ATTEMPTS, idx).then(function (buf) {
-				chunks[idx] = new Uint8Array(buf);
-				stat.loaded += buf.byteLength;
-				return worker();
-			});
-		}
-
-		const workers = [];
-		for (let w = 0; w < Math.min(CONCURRENCY, n); w++) {
-			workers.push(worker());
-		}
-		return Promise.all(workers).then(function () {
-			const all = new Uint8Array(fileSize);
-			let off = 0;
-			for (let i = 0; i < n; i++) {
-				all.set(chunks[i], off);
-				off += chunks[i].length;
-			}
-			stat.loaded = fileSize;
-			return { bytes: all, raw: raw };
-		});
-	}
-
-	function gunzipBytes(u8) {
-		const ds = new DecompressionStream('gzip');
-		const stream = new Blob([u8]).stream().pipeThrough(ds);
-		return new Response(stream).arrayBuffer();
-	}
-
-	function makeFileResponse(buffer, isWasm) {
-		const blob = new Blob([buffer], { type: isWasm ? 'application/wasm' : 'application/octet-stream' });
-		return new Response(blob, { status: 200, headers: { 'content-type': blob.type, 'content-length': String(buffer.byteLength) } });
-	}
-
-	function loadWasmGzResilient(file, stat, fileSize, raw) {
-		let gzSize = 0;
-		let gzHosts = [];
-		try {
-			if (typeof GODOT_CONFIG !== 'undefined') {
-				gzSize = GODOT_CONFIG.wasmGzSize || 0;
-				gzHosts = GODOT_CONFIG.wasmGzMirrors || [];
-			}
-		} catch (e) {}
-		if (!gzSize || typeof DecompressionStream === 'undefined') {
-			return loadFetchResilient(file, stat, fileSize, raw, [file]);
-		}
-		return loadFetchResilient('index.wasm.gz', stat, gzSize, false, ['index.wasm.gz'].concat(gzHosts)).then(function (res) {
-			return gunzipBytes(res.bytes);
-		}).then(function (wasmBuf) {
-			if (!wasmBuf || wasmBuf.byteLength !== fileSize) {
-				throw new Error('wasm gunzip size mismatch');
-			}
-			stat.loaded = fileSize;
-			stat.done = true;
-			const resp = makeFileResponse(wasmBuf, true);
-			if (raw) {
-				return Promise.resolve(resp);
-			}
-			return resp.arrayBuffer();
 		});
 	}
 
@@ -925,7 +782,7 @@ const Engine = (function () {
 			 * @return {!Promise} A Promise that resolves once the file is loaded.
 			 */
 			preloadFile: function (file, path) {
-				const size = typeof (file) == 'string' ? (this.config.fileSizes[file] || this.config.fileSizes[file.split('?')[0]] || 0) : 0;
+				const size = typeof (file) == 'string' ? this.config.fileSizes[file] : 0;
 				return preloader.preload(file, path, size);
 			},
 
