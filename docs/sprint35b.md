@@ -34,6 +34,10 @@ Sprint 35 검수(뮤즈8188 `seq 229`)에서 나온 수정 요청 2건만 반영
 - 좌측 요약 라벨(`world_map_summary_label`)의 줄바꿈은 이번 범위 밖으로 그대로 두었다(기존 3줄, 공백 경계에서만 줄바꿈).
 - 실기기 터치·모바일 성능·오디오는 이번에도 미검증(로컬 Godot GL 렌더 기준). 조건부 히든 이벤트·한강 뱃길 미니 스테이지·성능 변경은 범위 밖으로 손대지 않았다.
 
-## 5. 배포 / 해시
-- 라이브: https://minkh-pixel.github.io/kingdom-of-joseon/
-- (배포 후 커밋 SHA · gh-pages · `index.pck` 크기/해시 · 미러 일치 결과를 이 절에 기록)
+## 5. 배포 / 해시 (2027-01-02)
+- 라이브: https://minkh-pixel.github.io/kingdom-of-joseon/ — HTTP 200 · `mainPack 'index.pck?v=1898928&h=ce54e003'` · 원격 브라우저 타이틀 로드 확인(`sprint35b/live-01-title.png`)
+- **main**: 소스 `f03df52` → 웹 빌드 `c32cbdd` → 미러 핀 `f595902` (→ 본 문서 해시 기록 커밋)
+- **gh-pages**: 빌드 `a9c2521` → 핀 `955f264`
+- **index.pck 1,898,928B `h=ce54e003`** — 직전 1,897,728B(`15614aed`) 대비 **+1,200B(+0.06%)**. Pages / raw@a9c2521 / jsDelivr@a9c2521 / fastly@a9c2521 / raw@955f264 / jsDelivr@955f264 모두 `ce54e003` 일치(Pages는 7회차에 새 해시).
+- `export_presets.cfg` exclude 그대로 — pck 검색: `chars_v2` 0 · `assets/chars/` 0 · `test_core_loop` 0 · `design-references`/`docs/`/`.webp` 각 1건은 기존 `data/chars_sheet_v1.json` source 표기뿐. 스크립트 로드 확인: `_setup_world_map_ui`·`get_boarding_summary_text` 존재, 소스 내 제목 리터럴 1회(`sprint35b/pck-probe.txt`).
+- 배포 로그·검증 기록: `sprint35b/deploy.log`
