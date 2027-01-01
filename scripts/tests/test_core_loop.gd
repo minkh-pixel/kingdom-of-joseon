@@ -8108,6 +8108,465 @@ func _init() -> void:
 	main.debug_mode = false
 	main.phase = main.Phase.DAY
 
+	# =========================================================
+	# [Sprint 34A] ① 로딩 경량화(텍스처 lossy·폰트 서브셋·지연 로딩/캐시/진행률)
+	#              ② 해질녘 귀가(농민·목수)   ③ 시간 신호 소리(닭·부엉이)
+	# =========================================================
+	main.restart_game()
+	main.debug_mode = false
+	main.has_quarry_tech = true
+
+	# --- S34A-L1. 배경 텍스처 15종 Lossy(WebP q0.9) 임포트 + ctex 총량 감소 + 폰트 서브셋 ---
+	var bg_names_34a := ["bg_sky", "bg_sky_day", "bg_moon", "bg_sun", "bg_mtn_far", "bg_mtn_near", "bg_pine_mid", "bg_pine_frame_l", "bg_pine_frame_r", "bg_ground", "bg_water", "bg_reflect", "bg_reeds_l", "bg_reeds_r", "bg_reeds_fringe"]
+	var imp_bad_34a: Array = []
+	for bn_34a in bg_names_34a:
+		var imp_p_34a := "res://assets/bg/%s.png.import" % str(bn_34a)
+		var f_imp_34a := FileAccess.open(imp_p_34a, FileAccess.READ)
+		if f_imp_34a == null:
+			imp_bad_34a.append("%s:noimport" % str(bn_34a))
+			continue
+		var itxt_34a := f_imp_34a.get_as_text()
+		f_imp_34a.close()
+		if not itxt_34a.contains("compress/mode=1") or not itxt_34a.contains("compress/lossy_quality=0.9"):
+			imp_bad_34a.append(str(bn_34a))
+	var ctex_total_34a := 0
+	var ctex_files_34a := 0
+	var fontdata_34a := 0
+	var imp_abs_34a := ProjectSettings.globalize_path("res://.godot/imported")
+	var imp_dir_34a := DirAccess.open(imp_abs_34a)
+	if imp_dir_34a != null:
+		imp_dir_34a.list_dir_begin()
+		var fn_34a := imp_dir_34a.get_next()
+		while fn_34a != "":
+			if fn_34a.begins_with("bg_") and fn_34a.ends_with(".ctex"):
+				var fobj_34a := FileAccess.open(imp_abs_34a.path_join(fn_34a), FileAccess.READ)
+				if fobj_34a != null:
+					var flen_34a := fobj_34a.get_length()
+					fobj_34a.close()
+					if flen_34a >= 4000:
+						ctex_total_34a += flen_34a
+						ctex_files_34a += 1
+			elif fn_34a.begins_with("JoseonGothic-Regular.ttf") and fn_34a.ends_with(".fontdata"):
+				var fobj_f_34a := FileAccess.open(imp_abs_34a.path_join(fn_34a), FileAccess.READ)
+				if fobj_f_34a != null:
+					fontdata_34a = fobj_f_34a.get_length()
+					fobj_f_34a.close()
+			fn_34a = imp_dir_34a.get_next()
+		imp_dir_34a.list_dir_end()
+	var ctex_pct_34a := int(round(100.0 * (1.0 - float(ctex_total_34a) / 3827054.0)))
+	_assert(imp_bad_34a.is_empty() and ctex_files_34a == 15 and ctex_total_34a > 0 and ctex_total_34a < 1300000, "S34A-L1: 배경 텍스처 15종 전부 Lossy(WebP q0.9) 임포트 + ctex 총량 %sB (기준선 3,827,054B 대비 -%d%%) [%s]" % [str(ctex_total_34a), ctex_pct_34a, ",".join(PackedStringArray(imp_bad_34a))])
+	var font_cfg_34a := ""
+	if FileAccess.file_exists("res://project.godot"):
+		font_cfg_34a = FileAccess.open("res://project.godot", FileAccess.READ).get_as_text()
+	var preset_34a := ""
+	if FileAccess.file_exists("res://export_presets.cfg"):
+		preset_34a = FileAccess.open("res://export_presets.cfg", FileAccess.READ).get_as_text()
+	var font_src_34a := 0
+	var font_file_34a := FileAccess.open("res://assets/fonts/JoseonGothic-Regular.ttf", FileAccess.READ)
+	if font_file_34a != null:
+		font_src_34a = font_file_34a.get_length()
+		font_file_34a.close()
+	_assert(font_cfg_34a.contains("JoseonGothic-Regular.ttf") and main.KOREAN_FONT != null and font_src_34a > 0 and font_src_34a < 300000 and fontdata_34a > 0 and fontdata_34a < 300000 and preset_34a.contains("NanumGothic-Regular.ttf"), "S34A-L1: 폰트 서브셋 — 사용 글자만 담은 OFL 폰트(JoseonGothic) TTF %sB → fontdata %sB (기준선 1,042,615B 대비 -%d%%) · 원본 NanumGothic은 export 제외" % [str(font_src_34a), str(fontdata_34a), int(round(100.0 * (1.0 - float(fontdata_34a) / 1042615.0)))])
+
+	# --- S34A-L2. 배경 자산 지연 로딩 · 캐시(재방문 재로드 방지) · 진행률 헬퍼 ---
+	var was_headless_34a: bool = main.is_headless_test
+	main.phase = main.Phase.DAY
+	main.is_headless_test = false
+	main._load_bg_v2_textures()
+	var prog0_34a: Dictionary = main.get_bg_v2_load_progress()
+	var core_only_ok: bool = main.bg_v2_tex.size() == 13 and main._bg_v2_on() and main.bg_v2_loaded and main.bg_v2_lazy_pending.size() == 2 and int(prog0_34a["core_loaded"]) == 13 and int(prog0_34a["lazy_loaded"]) == 0 and is_equal_approx(float(prog0_34a["percent"]), 13.0 / 15.0) and is_equal_approx(float(prog0_34a["needed_percent"]), 1.0) and not main.bg_v2_tex.has("sky") and not main.bg_v2_tex.has("moon")
+	var sky_load_ok: bool = main.request_bg_v2_texture("sky") == true and main.bg_v2_tex.has("sky") and main.bg_v2_lazy_pending.size() == 1 and main.bg_v2_lazy_loads == 1
+	var sky_hit_ok: bool = main.request_bg_v2_texture("sky") == true and main.bg_v2_lazy_loads == 1 and main.bg_v2_lazy_hits == 1
+	main.phase = main.Phase.NIGHT
+	var prog_night_34a: Dictionary = main.get_bg_v2_load_progress()
+	var night_needed_partial := is_equal_approx(float(prog_night_34a["needed_percent"]), 14.0 / 15.0)
+	main._bg_v2_ensure_phase_assets()
+	var prog_full_34a: Dictionary = main.get_bg_v2_load_progress()
+	var lazy_full_ok: bool = main.bg_v2_tex.size() == 15 and main.bg_v2_lazy_pending.is_empty() and int(prog_full_34a["lazy_loaded"]) == 2 and is_equal_approx(float(prog_full_34a["needed_percent"]), 1.0) and main.bg_v2_lazy_loads == 2
+	# 섬별 전용 자산 매니페스트 + 재방문 캐시: regions[1].bg_assets=["sun"] 주입 후 최초 1회 로드 → 재방문 0회 로드(캐시 히트)
+	main.bg_v2_region_loaded.clear()
+	main.bg_v2_region_cache.clear()
+	var reg1_34a: Dictionary = (main.balance.data["regions"] as Array)[1]
+	reg1_34a["bg_assets"] = ["sun"]
+	main.bg_v2_tex.erase("sun")
+	var loads_before_34a: int = main.bg_v2_lazy_loads
+	var hits_before_34a: int = main.bg_v2_lazy_hits
+	var new1_34a: int = main.prefetch_bg_v2_for_region(1)
+	var new2_34a: int = main.prefetch_bg_v2_for_region(1)
+	var region_cache_ok: bool = new1_34a == 1 and new2_34a == 0 and main.bg_v2_lazy_loads == loads_before_34a + 1 and main.bg_v2_lazy_hits == hits_before_34a + 2 and bool(main.bg_v2_region_loaded.get(1, false)) and (main.bg_v2_region_cache.get(1, []) as Array).has("sun")
+	reg1_34a.erase("bg_assets")
+	main.phase = main.Phase.DAY
+	main.is_headless_test = was_headless_34a
+	main._load_bg_v2_textures()
+	var restore_34a: bool = main.bg_v2_tex.size() == 15
+	_assert(core_only_ok and sky_load_ok and sky_hit_ok and night_needed_partial and lazy_full_ok and region_cache_ok and restore_34a, "S34A-L2: 배경 지연 로딩 — 시작 섬 코어 13종 즉시(%d/15, 필요 %d%%) · 밤 전용 sky/moon 지연(요청 시 로드 %d회 · 재요청 캐시 히트 %d회) · 섬 매니페스트 최초 %d회 로드/재방문 %d회 로드 · 복원 %d/15" % [main.BG_V2_CORE_KEYS.size(), int(round(float(prog0_34a["needed_percent"]) * 100.0)), main.bg_v2_lazy_loads, main.bg_v2_lazy_hits, new1_34a, new2_34a, main.bg_v2_tex.size()])
+
+	# --- S34A-L3. 섬 이동 진행률 오버레이(검은 화면 대신) + sail_to_region 훅 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.cleared_regions = [0]
+	main.shipyard["stage"] = (main.shipyard.get("stages", []) as Array).size()
+	main.game_started = true
+	var sailed_34a: bool = main.sail_to_region(1)
+	var sail_ov_ok: bool = sailed_34a and main.region_idx == 1 and main.island_load_last_region == 1 and main.is_island_load_overlay_active() and main.island_load_timer >= 0.9 and main.island_load_timer <= 1.8
+	# 미로드 지연 자산이 남아 있을 때 진행률이 1.0 미만 → 실제 _draw 프레임에서 진행률 바가 그려진다
+	main.is_headless_test = false
+	main._load_bg_v2_textures()
+	main.phase = main.Phase.NIGHT
+	main.bg_v2_tex.erase("sky")
+	main.bg_v2_tex.erase("moon")
+	main.is_headless_test = true
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 60.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wave_spawn_queue = 0
+	main.intro_active = false
+	main.is_game_over = false
+	main.island_load_timer = 1.2
+	main.island_load_progress = float(main.get_bg_v2_load_progress()["needed_percent"])
+	var ov_partial_34a: float = main.island_load_progress
+	main.bg_load_overlay_draws = 0
+	if main.cam != null:
+		main.cam.position.x = main.king_x
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var ov_drawn_34a: bool = main.bg_load_overlay_draws > 0
+	for _ov_i in range(20):
+		main._update_island_load(0.1)
+	var ov_cleared_34a: bool = not main.is_island_load_overlay_active()
+	main.restart_game()
+	main.has_quarry_tech = true
+	_assert(sail_ov_ok and ov_partial_34a > 0.5 and ov_partial_34a < 1.0 and ov_drawn_34a and ov_cleared_34a, "S34A-L3: 섬 이동 로딩 표시 — sail_to_region 훅(도착 섬 %d · %.2f초) · 지연 자산 미완 시 진행률 %d%% · _draw 진행률 바 %d회 · 타이머 소진 후 해제 %s" % [main.island_load_last_region, main.island_load_timer, int(round(ov_partial_34a * 100.0)), main.bg_load_overlay_draws, str(ov_cleared_34a)])
+
+	# --- S34A-D1. 해질녘(DUSK_WARNING) 진입: 농민·목수 작업 중단 · 마을 안쪽 귀환 · 보유 엽전/작업 보존 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.day = 2
+	main.phase = main.Phase.DAY
+	main.dusk_triggered_today = false
+	main.dusk_homing_today = false
+	main.phase_timer = main.dusk_warning_sec + 0.2
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wave_spawn_queue = 0
+	main.king_x = 0.0
+	main.king_coins = 20
+	main.farm_plots[0]["built"] = true
+	var plot_x_34a := float(main.farm_plots[0]["x"])
+	main._spawn_unit(main.Job.FARMER, plot_x_34a)
+	main.walls[1]["tier"] = 0
+	main.walls[1]["coins"] = 2
+	main.walls[1]["constructing"] = true
+	main.walls[1]["build_sec"] = 2.0
+	main.walls[1]["build_work"] = 0.8
+	main.walls[1]["build_key"] = "wall_tier_1"
+	main.walls[1]["build_target"] = 1
+	var site_x_34a := float(main.walls[1]["x"])
+	main._spawn_unit(main.Job.BUILDER, site_x_34a)
+	var farmer_34a: Dictionary = main.units[0]
+	var builder_34a: Dictionary = main.units[1]
+	farmer_34a["work_timer"] = 7.0
+	farmer_34a["work_kind"] = "farm"
+	farmer_34a["farm_plot_x"] = plot_x_34a
+	farmer_34a["carry_coins"] = 5
+	builder_34a["work_kind"] = "site"
+	builder_34a["resume_x"] = site_x_34a
+	builder_34a["carry_coins"] = 4
+	main.step_simulation(0.1)
+	var build_work_day_34a: float = float(main.walls[1]["build_work"])
+	var farm_timer_day_34a: float = float(farmer_34a["work_timer"])
+	var day_work_ok: bool = build_work_day_34a > 0.85 and farm_timer_day_34a < 7.0
+	main.step_simulation(0.2)
+	var dusk_enter_ok: bool = main.phase == main.Phase.DUSK_WARNING and main.dusk_homing_today and bool(farmer_34a.get("dusk_returning", false)) and bool(builder_34a.get("dusk_returning", false))
+	var build_at_dusk_34a: float = float(main.walls[1]["build_work"])
+	var timer_at_dusk_34a: float = float(farmer_34a["work_timer"])
+	var carry_at_dusk_34a: int = int(farmer_34a["carry_coins"]) + int(builder_34a["carry_coins"])
+	var farm_x_at_dusk_34a: float = float(farmer_34a["x"])
+	var build_x_at_dusk_34a: float = float(builder_34a["x"])
+	for _d1_i in range(20):
+		main.step_simulation(0.1)
+	var moved_home_ok: bool = absf(float(farmer_34a["x"])) < absf(farm_x_at_dusk_34a) - 50.0 and absf(float(builder_34a["x"])) < absf(build_x_at_dusk_34a) - 50.0
+	var dusk_no_work_ok: bool = is_equal_approx(float(main.walls[1]["build_work"]), build_at_dusk_34a) and is_equal_approx(float(farmer_34a["work_timer"]), timer_at_dusk_34a) and int(farmer_34a["carry_coins"]) + int(builder_34a["carry_coins"]) == carry_at_dusk_34a
+	var snap_ok: bool = not (farmer_34a.get("dusk_work_snapshot", {}) as Dictionary).is_empty() and int((farmer_34a.get("dusk_work_snapshot", {}) as Dictionary).get("carry_coins", -1)) == 5 and str((builder_34a.get("dusk_work_snapshot", {}) as Dictionary).get("work_kind", "")) == "site"
+	_assert(day_work_ok and dusk_enter_ok and moved_home_ok and dusk_no_work_ok and snap_ok, "S34A-D1: 해질녘 진입 — 낮 작업(건축 %.2f·농사 타이머 %.1fs) 뒤 DUSK_WARNING에서 농민·목수 귀가 시작 · 2초간 작업 0(건축 %.2f 유지·타이머 %.1fs 유지) · 보유 엽전 %d닢 보존 · 안전 구역(%d~%d) 쪽 이동(농민 %.0f→%.0f · 목수 %.0f→%.0f) · 스냅샷 보존" % [build_work_day_34a, farm_timer_day_34a, float(main.walls[1]["build_work"]), float(farmer_34a["work_timer"]), int(farmer_34a["carry_coins"]) + int(builder_34a["carry_coins"]), int(main.get_dusk_safe_bounds().x), int(main.get_dusk_safe_bounds().y), farm_x_at_dusk_34a, float(farmer_34a["x"]), build_x_at_dusk_34a, float(builder_34a["x"])])
+
+	# --- S34A-D2. 밤새 외곽 잔류 0명: 타임아웃(15초)·밤 진입 클램프 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.day = 2
+	main.phase = main.Phase.DAY
+	main.dusk_triggered_today = false
+	main.dusk_homing_today = false
+	main.phase_timer = main.dusk_warning_sec + 0.1
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wave_spawn_queue = 0
+	main.king_x = 0.0
+	main._spawn_unit(main.Job.FARMER, -9000.0)
+	main._spawn_unit(main.Job.BUILDER, 12000.0)
+	main.step_simulation(0.1)
+	var dusk_enter_34d2: bool = main.phase == main.Phase.DUSK_WARNING and main.dusk_homing_today
+	main.phase_timer = 30.0
+	for _d2_i in range(155):
+		main.step_simulation(0.1)
+	var far_f_34d2: Dictionary = main.units[0]
+	var far_b_34d2: Dictionary = main.units[1]
+	var timeout_ok_34d2: bool = main.phase == main.Phase.DUSK_WARNING and main.is_in_dusk_safe_zone(float(far_f_34d2["x"])) and main.is_in_dusk_safe_zone(float(far_b_34d2["x"])) and bool(far_f_34d2.get("dusk_clamped", false)) and bool(far_b_34d2.get("dusk_clamped", false))
+	main.phase_timer = 0.05
+	main.step_simulation(0.1)
+	var outside_night_34d2 := 0
+	for u_n in main.units:
+		if int(u_n["job"]) == main.Job.FARMER or int(u_n["job"]) == main.Job.BUILDER:
+			if not main.is_in_dusk_safe_zone(float(u_n["x"])):
+				outside_night_34d2 += 1
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	for _d2_j in range(20):
+		main.step_simulation(0.1)
+	var outside_late_34d2 := 0
+	for u_n2 in main.units:
+		if int(u_n2["job"]) == main.Job.FARMER or int(u_n2["job"]) == main.Job.BUILDER:
+			if not main.is_in_dusk_safe_zone(float(u_n2["x"])):
+				outside_late_34d2 += 1
+	_assert(dusk_enter_34d2 and timeout_ok_34d2 and main.phase == main.Phase.NIGHT and outside_night_34d2 == 0 and outside_late_34d2 == 0, "S34A-D2: 밤새 외곽 잔류 0명 — 먼 외곽(-9000/+12000) 농민·목수는 해질녘 15초 타임아웃 클램프(농민 %.0f·목수 %.0f, 안전 구역 %d~%d) · 밤 진입/2초 후 외곽 잔류 %d/%d명" % [float(far_f_34d2["x"]), float(far_b_34d2["x"]), int(main.get_dusk_safe_bounds().x), int(main.get_dusk_safe_bounds().y), outside_night_34d2, outside_late_34d2])
+
+	# --- S34A-D3. 아침(DAY) 작업 재개: 중단했던 농지·건설 위치와 진행률 이어서 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.day = 2
+	main.phase = main.Phase.DAY
+	main.dusk_triggered_today = false
+	main.dusk_homing_today = false
+	main.phase_timer = main.dusk_warning_sec + 0.4
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wave_spawn_queue = 0
+	main.king_x = 4000.0
+	main.king_coins = 20
+	main.farm_plots[0]["built"] = true
+	var plot_x_34d3 := float(main.farm_plots[0]["x"])
+	main._spawn_unit(main.Job.FARMER, plot_x_34d3)
+	main.walls[1]["tier"] = 0
+	main.walls[1]["coins"] = 2
+	main.walls[1]["constructing"] = true
+	main.walls[1]["build_sec"] = 2.0
+	main.walls[1]["build_work"] = 0.8
+	main.walls[1]["build_key"] = "wall_tier_1"
+	main.walls[1]["build_target"] = 1
+	var site_x_34d3 := float(main.walls[1]["x"])
+	main._spawn_unit(main.Job.BUILDER, site_x_34d3)
+	var f3_34d3: Dictionary = main.units[0]
+	var b3_34d3: Dictionary = main.units[1]
+	f3_34d3["work_timer"] = 7.0
+	f3_34d3["work_kind"] = "farm"
+	f3_34d3["farm_plot_x"] = plot_x_34d3
+	f3_34d3["carry_coins"] = 5
+	b3_34d3["work_kind"] = "site"
+	b3_34d3["resume_x"] = site_x_34d3
+	b3_34d3["carry_coins"] = 4
+	main.step_simulation(0.1)
+	var bw3_day := float(main.walls[1]["build_work"])
+	main.step_simulation(0.1)
+	for _d3_i in range(400):
+		if main.phase == main.Phase.NIGHT:
+			break
+		main.step_simulation(0.1)
+	var bw3_night := float(main.walls[1]["build_work"])
+	var wt3_night := float(f3_34d3["work_timer"])
+	var carry3_night := int(f3_34d3["carry_coins"]) + int(b3_34d3["carry_coins"])
+	var safe_night3: bool = main.is_in_dusk_safe_zone(float(f3_34d3["x"])) and main.is_in_dusk_safe_zone(float(b3_34d3["x"]))
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	var night_hold_ok := true
+	for _d3_j in range(20):
+		main.step_simulation(0.1)
+		if not is_equal_approx(float(main.walls[1]["build_work"]), bw3_night) or not is_equal_approx(float(f3_34d3["work_timer"]), wt3_night):
+			night_hold_ok = false
+	night_hold_ok = night_hold_ok and int(f3_34d3["carry_coins"]) + int(b3_34d3["carry_coins"]) == carry3_night and main.is_in_dusk_safe_zone(float(f3_34d3["x"])) and main.is_in_dusk_safe_zone(float(b3_34d3["x"]))
+	if not int(main.units.find(f3_34d3)) == 0:
+		pass
+	main.phase_timer = 0.05
+	main.night_dokkaebi_spawned = 0
+	main.wave_spawn_queue = 0
+	main.step_simulation(0.1)
+	var went_dawn3: bool = main.phase == main.Phase.DAWN_SUMMARY
+	main.phase_timer = 0.05
+	main.step_simulation(0.1)
+	var day2_num_34d3: int = main.day
+	var went_day3: bool = main.phase == main.Phase.DAY and day2_num_34d3 == 3 and not main.dusk_homing_today and not bool(f3_34d3.get("dusk_returning", false)) and not bool(b3_34d3.get("dusk_returning", false)) and bool(f3_34d3.get("dusk_resumed", false)) and bool(b3_34d3.get("dusk_resumed", false))
+	for _d3_k in range(130):
+		main.step_simulation(0.1)
+	var farmer_back_34d3 := absf(float(f3_34d3["x"]) - plot_x_34d3) < 30.0 and float(f3_34d3["work_timer"]) < wt3_night
+	var wall_done_34d3: bool = int(main.walls[1]["tier"]) == 1 and not bool(main.walls[1].get("constructing", false))
+	var carry_day3 := int(f3_34d3["carry_coins"]) + int(b3_34d3["carry_coins"])
+	_assert(safe_night3 and night_hold_ok and went_dawn3 and went_day3 and farmer_back_34d3 and wall_done_34d3 and carry_day3 == carry3_night, "S34A-D3: 아침 재개 — 밤새 건축 %.2f·농사 타이머 %.1fs·엽전 %d닢 보존 · 새벽→%d일차 DAY 귀가 해제(재개 %s) · 13초 뒤 농민 원래 농지(%.0f) 복귀·수확 재개(타이머 %.1fs) · 목수 성벽 재개 완공(tier %d) · 엽전 %d닢 유지" % [bw3_night, wt3_night, carry3_night, day2_num_34d3, str(bool(f3_34d3.get("dusk_resumed", false))), float(f3_34d3["x"]), float(f3_34d3["work_timer"]), int(main.walls[1]["tier"]), carry_day3])
+
+	# --- S34A-T1. 시간 신호 설정 · 합성 SFX (오디오 파일 0) ---
+	main.restart_game()
+	main.unlock_audio()
+	var ts_cfg_34t := main.balance.data.get("time_signals", {}) as Dictionary
+	var lead_34t := float(ts_cfg_34t.get("rooster_lead_sec", 0.0))
+	var owl_lo_34t := float(ts_cfg_34t.get("owl_min_interval_sec", 0.0))
+	var owl_hi_34t := float(ts_cfg_34t.get("owl_max_interval_sec", 0.0))
+	var owl_fi_34t := float(ts_cfg_34t.get("owl_fade_in_sec", 0.0))
+	var owl_ho_34t := float(ts_cfg_34t.get("owl_hold_sec", 0.0))
+	var owl_fo_34t := float(ts_cfg_34t.get("owl_fade_out_sec", 0.0))
+	var owl_vol_34t := float(ts_cfg_34t.get("owl_volume", 1.0))
+	var roo_vol_34t := float(ts_cfg_34t.get("rooster_volume", 0.0))
+	var roo_wav_34t: AudioStreamWAV = main.sfx_streams.get("rooster", null)
+	var owl_wav_34t: AudioStreamWAV = main.sfx_streams.get("owl", null)
+	var r_bytes_34t := roo_wav_34t.data.size() if roo_wav_34t != null else 0
+	var o_bytes_34t := owl_wav_34t.data.size() if owl_wav_34t != null else 0
+	var audio_files_34t := 0
+	var assets_da_34t := DirAccess.open("res://assets")
+	if assets_da_34t != null:
+		for sub_34t in ["", "bg/", "fonts/"]:
+			var da_sub_34t := DirAccess.open("res://assets/" + str(sub_34t)) if str(sub_34t) != "" else assets_da_34t
+			if da_sub_34t != null:
+				da_sub_34t.list_dir_begin()
+				var af_34t := da_sub_34t.get_next()
+				while af_34t != "":
+					var low_34t := af_34t.to_lower()
+					if low_34t.ends_with(".wav") or low_34t.ends_with(".ogg") or low_34t.ends_with(".mp3"):
+						audio_files_34t += 1
+					af_34t = da_sub_34t.get_next()
+				da_sub_34t.list_dir_end()
+	_assert(lead_34t >= 4.0 and lead_34t <= 5.0 and owl_lo_34t >= 18.0 and owl_hi_34t <= 30.0 and owl_hi_34t > owl_lo_34t and owl_fi_34t > 0.3 and owl_ho_34t >= 0.0 and owl_fo_34t > 0.3 and owl_vol_34t > 0.0 and owl_vol_34t < roo_vol_34t and r_bytes_34t > 10000 and o_bytes_34t > 10000 and audio_files_34t == 0, "S34A-T1: 시간 신호 합성 — 닭 lead %.1f초 · 부엉이 %.0f~%.0f초 간격 · fade in %.1f/hold %.1f/out %.1f초 · 음량 부엉이 %.2f < 닭 %.2f · 절차적 WAV rooster %sB/owl %sB · 오디오 파일 %d개" % [lead_34t, owl_lo_34t, owl_hi_34t, owl_fi_34t, owl_ho_34t, owl_fo_34t, owl_vol_34t, roo_vol_34t, str(r_bytes_34t), str(o_bytes_34t), audio_files_34t])
+
+	# --- S34A-T2. 닭 울음: NIGHT 종료 4~5초 전 하루 1회 · 음소거/음량 준수 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.sfx_muted = false
+	main.volume_step = 2
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.night_dokkaebi_spawned = 0
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 6.0
+	main.rooster_crowed_tonight = false
+	var rc0_34t: int = main.rooster_play_count
+	main.step_simulation(1.0)
+	var before_lead_crowed_34t: bool = main.rooster_crowed_tonight
+	var rc_after_1s: int = main.rooster_play_count
+	main.step_simulation(1.0)
+	var rc_after_lead_34t: int = main.rooster_play_count
+	main.step_simulation(1.0)
+	main.step_simulation(1.0)
+	var rooster_once_ok: bool = rc_after_lead_34t == rc0_34t + 1 and main.rooster_play_count == rc0_34t + 1
+	main.rooster_crowed_tonight = false
+	main.sfx_muted = true
+	var rc_mute_34t: int = main.rooster_play_count
+	main.phase_timer = 4.0
+	main.step_simulation(0.2)
+	main.sfx_muted = false
+	var rooster_mute_ok: bool = main.rooster_play_count == rc_mute_34t and not main.rooster_crowed_tonight
+	main.volume_step = 0
+	main.phase_timer = 4.0
+	main.step_simulation(0.2)
+	var rooster_vol0_ok: bool = main.rooster_play_count == rc_mute_34t and not main.rooster_crowed_tonight
+	main.volume_step = 2
+	main.rooster_crowed_tonight = false
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 20.0
+	main.wave_spawn_queue = 0
+	main.tonight_wave_plan.clear()
+	main.dokkaebis.clear()
+	main.night_dokkaebi_spawned = 2
+	var rc_dawn_34t: int = main.rooster_play_count
+	main.step_simulation(0.1)
+	var rooster_dawn_ok: bool = main.phase == main.Phase.DAWN_SUMMARY and main.rooster_play_count == rc_dawn_34t + 1
+	_assert(not before_lead_crowed_34t and rc_after_1s == rc0_34t and rc_after_lead_34t == rc0_34t + 1 and rooster_once_ok and rooster_mute_ok and rooster_vol0_ok and rooster_dawn_ok, "S34A-T2: 닭 울음(꼬끼오) — NIGHT 종료 5.0초 남음엔 안 울림(%s) → 4.0초 남음에 1회(%d회) → 하루 1회 유지(%d회) · 음소거 시 0회(%s) · 음량 0 시 0회(%s) · 밤 조기 종료 시 새벽 시작에 1회(%s)" % [str(before_lead_crowed_34t), rc_after_lead_34t - rc0_34t, main.rooster_play_count - rc0_34t, str(rooster_mute_ok), str(rooster_vol0_ok), str(rooster_dawn_ok)])
+
+	# --- S34A-T3. 부엉이: 해질녘·밤에만 18~30초 랜덤 간격 · fade-in/out · 음소거/음량 준수 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.sfx_muted = false
+	main.volume_step = 2
+	var gaps_ok_34t := true
+	var gap_min_34t := 999.0
+	var gap_max_34t := 0.0
+	for _gi_34t in range(200):
+		var gv_34t: float = main._pick_owl_interval()
+		gap_min_34t = minf(gap_min_34t, gv_34t)
+		gap_max_34t = maxf(gap_max_34t, gv_34t)
+		if gv_34t < 18.0 or gv_34t > 30.0:
+			gaps_ok_34t = false
+	var gap_varies_34t := gap_max_34t - gap_min_34t > 2.0
+	main.phase = main.Phase.DAY
+	main.phase_timer = 100.0
+	main.owl_play_count = 0
+	main.owl_schedule_active = false
+	main.owl_timer = 0.0
+	main.owl_active = false
+	for _d_34t in range(40):
+		main.step_simulation(1.0)
+	var day_no_owl_34t: bool = main.owl_play_count == 0 and not main.owl_schedule_active
+	main.phase = main.Phase.DUSK_WARNING
+	main.phase_timer = 9999.0
+	main.dokkaebis.clear()
+	main.units.clear()
+	main.wave_spawn_queue = 0
+	main.owl_schedule_active = false
+	main.owl_timer = 0.0
+	main.owl_active = false
+	main.owl_play_count = 0
+	main.owl_env = 0.0
+	main.step_simulation(0.1)
+	var first_gap_34t: float = main.owl_last_gap
+	var quiet_steps_34t := 0
+	while main.owl_play_count == 0 and quiet_steps_34t < 80:
+		main.step_simulation(0.5)
+		quiet_steps_34t += 1
+	var elapsed_to_owl_34t := 0.1 + 0.5 * float(quiet_steps_34t)
+	var owl_gap_ok_34t: bool = first_gap_34t >= 18.0 and first_gap_34t <= 30.0 and main.owl_play_count == 1 and elapsed_to_owl_34t >= first_gap_34t - 0.1 and elapsed_to_owl_34t <= first_gap_34t + 0.6
+	var env_start_34t: float = main.owl_env
+	main.step_simulation(0.3)
+	var env_rise_34t: float = main.owl_env
+	main.step_simulation(0.8)
+	var env_hold_34t: float = main.owl_env
+	var db_hold_34t: float = main.get_time_signal_volume_db("owl")
+	main.step_simulation(1.4)
+	var env_fall_34t: float = main.owl_env
+	main.step_simulation(1.0)
+	var env_done_34t: float = main.owl_env
+	var owl_ended_34t: bool = not main.owl_active
+	var owl_fade_ok: bool = env_start_34t > 0.0 and env_start_34t < 0.9 and env_rise_34t > env_start_34t and env_hold_34t >= 0.99 and env_fall_34t < env_hold_34t and env_fall_34t > 0.0 and env_done_34t <= 0.001 and owl_ended_34t
+	main.volume_step = 3
+	main.sfx_muted = false
+	main.owl_env = 1.0
+	var db_hi_34t: float = main.get_time_signal_volume_db("owl")
+	var db_roo_hi_34t: float = main.get_time_signal_volume_db("rooster")
+	main.volume_step = 1
+	var db_lo_34t: float = main.get_time_signal_volume_db("owl")
+	main.sfx_muted = true
+	var db_mute_34t: float = main.get_time_signal_volume_db("owl")
+	var db_roo_mute_34t: float = main.get_time_signal_volume_db("rooster")
+	main.sfx_muted = false
+	main.volume_step = 2
+	main.owl_active = false
+	main.owl_env = 0.0
+	main.owl_schedule_active = true
+	main.owl_timer = 0.05
+	main.owl_play_count = 0
+	main.sfx_muted = true
+	main.step_simulation(0.1)
+	var owl_mute_silent_34t: bool = main.owl_play_count == 0 and not main.owl_active
+	main.sfx_muted = false
+	var owl_vol_ok: bool = db_hi_34t > db_lo_34t and db_lo_34t > -80.0 and db_roo_hi_34t > db_hi_34t and db_mute_34t <= -79.9 and db_roo_mute_34t <= -79.9 and db_hold_34t > -80.0
+	main.owl_schedule_active = false
+	main.owl_active = false
+	main.owl_env = 0.0
+	main.phase = main.Phase.DAY
+	main.phase_timer = 100.0
+	_assert(gaps_ok_34t and gap_varies_34t and day_no_owl_34t and owl_gap_ok_34t and owl_fade_ok and owl_vol_ok and owl_mute_silent_34t, "S34A-T3: 부엉이 — 간격 18~30초(실측 %.1f~%.1f초, 랜덤 변동 폭 %.1f) · 낮엔 0회 · 첫 울음 %.1f초 뒤 1회 · 페이드 엔벨로프 시작 %.2f→상승 %.2f→유지 %.2f→하강 %.2f→0 · 볼륨 단계(높음 %.1fdB > 낮음 %.1fdB) · 음소거 -80dB 및 무음(%s) · 닭 %.1fdB > 부엉이 %.1fdB" % [gap_min_34t, gap_max_34t, gap_max_34t - gap_min_34t, elapsed_to_owl_34t, env_start_34t, env_rise_34t, env_hold_34t, env_fall_34t, db_hi_34t, db_lo_34t, str(owl_mute_silent_34t), db_roo_hi_34t, db_hi_34t])
+
+	main.restart_game()
+
 	main.queue_free()
 
 	if failures.is_empty():

@@ -4053,5 +4053,31 @@
     "nameplate_max": 12,
     "nearby_chars_play": 58,
     "note": "플레이 모드(개발자 모드 아님) 적시 알림: 한 번에 1줄(최대 동시 1), 우선순위 높은 알림만 선점, 같은 key는 쿨다운 뒤 재표시. nameplate_radius 안의 이름표만 최대 nameplate_max 개 표시"
+  },
+  "dusk_homing": {
+    "enabled": true,
+    "speed_mult": 1.6,
+    "arrive_radius": 24.0,
+    "wall_margin": 72.0,
+    "farmer_offset": 104.0,
+    "builder_offset": 176.0,
+    "spread_step": 28.0,
+    "spread_slots": 6,
+    "timeout_sec": 15.0,
+    "emergency_rebuild_allowed": true,
+    "note": "Sprint 34A: 해질녘(DUSK_WARNING) 진입 시 농민·목수가 하던 일을 멈추고 마을 안쪽 안전 구역(안쪽 성벽 - wall_margin)으로 귀환. 들고 있던 엽전·작업 진행률 보존, 다음 날 DAY에 재개. 15초 안에 도착 못 하면 밤 진입 시 안전 구역으로 클램프"
+  },
+  "time_signals": {
+    "rooster_lead_sec": 4.5,
+    "rooster_volume": 0.42,
+    "rooster_duration_sec": 1.5,
+    "owl_min_interval_sec": 18.0,
+    "owl_max_interval_sec": 30.0,
+    "owl_volume": 0.22,
+    "owl_fade_in_sec": 1.4,
+    "owl_hold_sec": 0.5,
+    "owl_fade_out_sec": 1.8,
+    "owl_duration_sec": 2.0,
+    "note": "Sprint 34A: 절차적 합성 시간 신호음 — 닭 울음(NIGHT 종료 rooster_lead_sec 전, 하루 1회) · 부엉이(DUSK_WARNING/NIGHT에만 owl_min~max 간격 랜덤, fade-in/hold/out, 음소거·음량 준수). 오디오 파일 없음(pck 무게 증가 0)"
   }
 }

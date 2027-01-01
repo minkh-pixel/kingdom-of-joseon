@@ -10,7 +10,7 @@ extends Node2D
 ## - Embedded OFL Korean font (NanumGothic), code-drawn pixel art, nameplates, screen-wide tap-to-move, yeopjeon drop button
 
 const BalanceScript := preload("res://scripts/balance.gd")
-const KOREAN_FONT: Font = preload("res://assets/fonts/NanumGothic-Regular.ttf")
+const KOREAN_FONT: Font = preload("res://assets/fonts/JoseonGothic-Regular.ttf")
 const AUTOSAVE_PATH := "user://save.json"
 
 enum Phase { DAY, DUSK_WARNING, NIGHT, DAWN_SUMMARY }
@@ -504,6 +504,19 @@ var sfx_play_count := 0
 var bgm_current := ""
 var cheongryong_unlocked := false
 const AUDIO_RATE := 16000
+# ---------------- Sprint 34A: 해질녘 귀가 · 시간 신호 소리 (절차적 합성) ----------------
+var rooster_crowed_tonight := false
+var rooster_play_count := 0
+var owl_schedule_active := false
+var owl_timer := 0.0
+var owl_active := false
+var owl_elapsed := 0.0
+var owl_env := 0.0
+var owl_play_count := 0
+var owl_last_gap := 0.0
+var owl_player: AudioStreamPlayer
+var time_signal_clock := 0.0
+var time_signal_events: Array = []
 
 # Sprint 13: 광활한 섬, 물/날씨, 조선소, 월드맵, 횃불, 보부상 안내, 디버그
 var world_map_open := false
@@ -601,6 +614,22 @@ const READ_ROLE_COLORS := {
 var bg_v2_tex: Dictionary = {}
 var bg_v2_loaded := false
 var bg_v2_frame_draws := 0   # 이번 프레임에 v2 배경이 그린 텍스처 사각형 수(성능 가드·테스트용)
+# ---------------- Sprint 34A: 배경 자산 지연 로딩 + 캐시 + 섬 이동 진행률 ----------------
+# 시작 섬(1섬 유배도) 첫 화면에 당장 필요한 코어 자산만 먼저 읽고, 밤 전용 하늘·달 등 비핵심 자산은
+# 필요해지는 순간에 지연 로드한다. 한 번 읽은 텍스처는 bg_v2_tex에 캐시되어 재방문 시 재로드하지 않는다.
+const BG_V2_CORE_KEYS := ["sky_day", "sun", "mtn_far", "mtn_near", "pine_mid", "pine_frame_l", "pine_frame_r", "ground", "water", "reflect", "reeds_l", "reeds_r", "reeds_fringe"]
+const BG_V2_LAZY_KEYS := ["sky", "moon"]
+var bg_v2_lazy_pending: Array = []
+var bg_v2_lazy_loads := 0
+var bg_v2_lazy_hits := 0
+var bg_v2_region_cache: Dictionary = {}
+var bg_v2_region_loaded: Dictionary = {}
+var island_load_timer := 0.0
+var island_load_progress := 1.0
+var island_load_last_region := -1
+var bg_load_overlay_draws := 0
+# Sprint 34A: 해질녘 귀가 모드 — DUSK_WARNING 진입 시 켜져서 DAY가 시작될 때 꺼진다 (밤새 유지)
+var dusk_homing_today := false
 # Sprint 33 (가독성 패스): 이번 프레임 가독성 드로잉 계측 + 캐릭터 배율 변환 상태
 var read_frame_stats: Dictionary = {"shadow": 0, "outline": 0, "rim": 0, "sparkle": 0, "pulse": 0, "pool": 0, "streak": 0, "tf_leaked": 0}
 var _char_tf_on := false
@@ -962,6 +991,17 @@ func _init_world(region_index: int = -1, keep_voyage_progress: bool = false) -> 
 	sailing_anim_timer = 0.0
 	sailing_anim_from = region_idx
 	sailing_anim_to = region_idx
+	# Sprint 34A: 섬 이동 로딩 오버레이 · 시간 신호음 · 해질녘 귀가 상태 초기화 (텍스처 캐시 bg_v2_tex는 유지)
+	island_load_timer = 0.0
+	island_load_progress = 1.0
+	island_load_last_region = region_idx
+	rooster_crowed_tonight = false
+	owl_schedule_active = false
+	owl_active = false
+	owl_elapsed = 0.0
+	owl_env = 0.0
+	owl_timer = 0.0
+	dusk_homing_today = false
 	# ---- Sprint 23: 섬 프로필(궁장 유무/합류, 월드 크기·테마·랜드마크) ----
 	var regp: Dictionary = _get_region()
 	var reg_has_general := bool(regp.get("has_general", true))
@@ -1610,7 +1650,7 @@ func _builder_factor(cnt: int) -> float:
 	return float(arr[clampi(cnt, 0, arr.size() - 1)])
 
 
-func _pick_construction_site(sites: Array[Dictionary], ux: float, max_builders: int) -> Dictionary:
+func _pick_construction_site(sites: Array[Dictionary], ux: float, max_builders: int, prefer_x: float = -1.0) -> Dictionary:
 	# Sprint 25: 목수 분산·협동 배정 규칙
 	#  ① 이번 프레임에 배정된 목수가 가장 적은 현장(→ 건설 요청이 여러 개면 목수들이 흩어진다)
 	#  ② 같으면 목수와 가장 가까운 현장 ③ 그래도 같으면 왼쪽 현장
@@ -1619,6 +1659,11 @@ func _pick_construction_site(sites: Array[Dictionary], ux: float, max_builders: 
 	var best_assigned := 1_000_000
 	var best_dist := INF
 	var best_x := INF
+	# Sprint 34A: 어제 하던 건설 위치(prefer_x)가 아직 공사 중이면 먼저 이어 짓는다
+	if prefer_x >= 0.0:
+		for site in sites:
+			if absf(float(site.get("x", -1.0e9)) - prefer_x) <= 1.0 and (bool(site.get("constructing", false)) or bool(site.get("site_ready", false))) and int(site.get("assigned_builders", 0)) < max_builders:
+				return site
 	for site in sites:
 		if not (bool(site.get("constructing", false)) or bool(site.get("site_ready", false))):
 			continue
@@ -3904,6 +3949,7 @@ func step_simulation(delta: float) -> void:
 	if phase == Phase.DAY and not dusk_triggered_today and phase_timer <= dusk_warning_sec:
 		dusk_triggered_today = true
 		phase = Phase.DUSK_WARNING
+		dusk_homing_today = true
 		add_banner("해질녘! 밤이 오기 전에 이정표(x -1550 / +1550)에서 본진으로 귀환하세요", 3.5)
 		phase_changed.emit(phase, day)
 	elif phase_timer <= 0.0:
@@ -3913,6 +3959,12 @@ func step_simulation(delta: float) -> void:
 			_enter_dawn_summary()
 		elif phase == Phase.DAWN_SUMMARY:
 			_enter_day()
+
+	# 2a. Sprint 34A: 시간 신호음(닭 울음·부엉이) + 섬 이동 로딩 진행률 + 밤 지연 자산 요청
+	_update_time_signals(delta)
+	_update_island_load(delta)
+	if phase != Phase.DAY:
+		_bg_v2_ensure_phase_assets()
 
 	# 2b. Sprint 32 (41번): 첫 귀문 조우 — 처음 귀문을 보았을 때 약한 도깨비가 한 번은 나온다
 	if phase == Phase.DAY:
@@ -5453,6 +5505,9 @@ func sail_to_region(idx: int) -> bool:
 	close_world_map()
 	_init_world(idx, true)
 	_restore_boarding_units(boarded)
+	# Sprint 34A: 새 섬으로 이동 — 섬 전용/지연 배경 자산을 요청(캐시 유지)하고 짧은 진행률 표시를 띄운다
+	var new_bg_assets := prefetch_bg_v2_for_region(idx)
+	start_island_load_progress(idx, new_bg_assets)
 	game_started = true
 	var cc := get_campaign_cfg()
 	var is_hangang := from_idx == 2 and idx == 3
@@ -7530,6 +7585,151 @@ func _build_sfx() -> void:
 		[_synth_tone(987.77, 0.55, 0.24, 4.6), 0.06],
 		[_synth_tone(1318.5, 0.45, 0.16, 5.5), 0.12],
 	]))
+	# Sprint 34A: 시간 신호 소리(닭 울음·부엉이) — 절차적 합성만 사용, 번들 오디오 파일 0
+	_build_time_signal_sfx()
+
+
+func _build_time_signal_sfx() -> void:
+	# 닭 울음 '꼬-끼-오-오' — 짧은 상승 3음 + 길게 떨어지는 2음 (2배음·숨소리 섞음)
+	sfx_streams["rooster"] = _make_wav(_mix_new(1.55, [
+		[_synth_tone(494.0, 0.10, 0.42, 9.0, "pluck"), 0.0],
+		[_synth_tone(988.0, 0.08, 0.20, 16.0, "sine"), 0.0],
+		[_synth_noise(0.05, 0.10, 40.0, 0.6), 0.0],
+		[_synth_tone(587.33, 0.10, 0.46, 8.0, "pluck"), 0.17],
+		[_synth_tone(1174.66, 0.08, 0.22, 15.0, "sine"), 0.17],
+		[_synth_tone(659.25, 0.20, 0.55, 5.5, "pluck"), 0.34],
+		[_synth_tone(1318.5, 0.16, 0.26, 8.0, "sine"), 0.34],
+		[_synth_tone(880.0, 0.30, 0.60, 3.6, "pluck"), 0.58],
+		[_synth_tone(1760.0, 0.24, 0.24, 5.0, "sine"), 0.58],
+		[_synth_tone(783.99, 0.26, 0.50, 4.6, "pluck"), 0.92],
+		[_synth_tone(1567.98, 0.20, 0.20, 6.0, "sine"), 0.92],
+		[_synth_tone(698.46, 0.30, 0.36, 4.2, "pluck"), 1.20],
+	]))
+	# 부엉이 '부-엉' — 낮고 둥근 두 음 + 옅은 숨결
+	sfx_streams["owl"] = _make_wav(_mix_new(2.0, [
+		[_synth_tone(349.23, 0.50, 0.42, 3.2, "sine"), 0.0],
+		[_synth_tone(174.61, 0.50, 0.20, 3.2, "sine"), 0.0],
+		[_synth_noise(0.40, 0.05, 6.0, 0.92), 0.0],
+		[_synth_tone(311.13, 0.85, 0.40, 2.2, "sine"), 0.55],
+		[_synth_tone(155.56, 0.85, 0.18, 2.2, "sine"), 0.55],
+		[_synth_noise(0.60, 0.05, 5.0, 0.92), 0.55],
+	]))
+
+
+func _pick_owl_interval() -> float:
+	var lo := float(balance.get_value("time_signals", "owl_min_interval_sec", 18.0))
+	var hi := float(balance.get_value("time_signals", "owl_max_interval_sec", 30.0))
+	if hi < lo:
+		hi = lo
+	return randf_range(lo, hi)
+
+
+func _owl_total_dur() -> float:
+	return float(balance.get_value("time_signals", "owl_fade_in_sec", 1.4)) + float(balance.get_value("time_signals", "owl_hold_sec", 0.5)) + float(balance.get_value("time_signals", "owl_fade_out_sec", 1.8))
+
+
+func _owl_fade_env(elapsed: float) -> float:
+	# 서서히 커지고(smoothstep) → 잠시 유지 → 서서히 작아지는 포락선
+	var fi := maxf(0.05, float(balance.get_value("time_signals", "owl_fade_in_sec", 1.4)))
+	var hold := maxf(0.0, float(balance.get_value("time_signals", "owl_hold_sec", 0.5)))
+	var fo := maxf(0.05, float(balance.get_value("time_signals", "owl_fade_out_sec", 1.8)))
+	if elapsed <= 0.0 or elapsed >= fi + hold + fo:
+		return 0.0
+	if elapsed < fi:
+		var t := elapsed / fi
+		return t * t * (3.0 - 2.0 * t)
+	if elapsed < fi + hold:
+		return 1.0
+	var t2 := (elapsed - fi - hold) / fo
+	return 1.0 - t2 * t2 * (3.0 - 2.0 * t2)
+
+
+func _ensure_time_signal_player() -> void:
+	if owl_player != null or is_headless_test:
+		return
+	owl_player = AudioStreamPlayer.new()
+	owl_player.name = "OwlPlayer"
+	add_child(owl_player)
+	owl_player.volume_db = -80.0
+
+
+func _trigger_rooster() -> void:
+	if rooster_crowed_tonight:
+		return
+	# 음소거·음량 0이면 울리지 않는다 (설정 준수)
+	if sfx_muted or get_volume_linear() <= 0.0:
+		return
+	rooster_crowed_tonight = true
+	rooster_play_count += 1
+	play_sfx("rooster")
+	time_signal_events.append({"kind": "rooster", "day": day, "phase": int(phase), "t": time_signal_clock})
+	if time_signal_events.size() > 16:
+		time_signal_events.pop_front()
+
+
+func _trigger_owl() -> void:
+	if sfx_muted or get_volume_linear() <= 0.0:
+		return
+	owl_active = true
+	owl_elapsed = 0.0
+	owl_env = 0.0
+	owl_play_count += 1
+	time_signal_events.append({"kind": "owl", "day": day, "phase": int(phase), "t": time_signal_clock})
+	if time_signal_events.size() > 16:
+		time_signal_events.pop_front()
+	if not is_headless_test and audio_unlocked and owl_player != null and sfx_streams.has("owl"):
+		owl_player.stream = sfx_streams["owl"]
+		owl_player.volume_db = -80.0
+		if owl_player.is_inside_tree():
+			owl_player.play()
+
+
+func get_time_signal_volume_db(kind: String) -> float:
+	# 시간 신호 전용 음량 (음소거·음량 단계 준수, 부엉이는 페이드 엔벨로프 곱)
+	var v := get_volume_linear()
+	if v <= 0.0:
+		return -80.0
+	if kind == "owl":
+		var ov := float(balance.get_value("time_signals", "owl_volume", 0.22))
+		return linear_to_db(maxf(0.0001, v * ov * maxf(0.0001, owl_env)))
+	var rv := float(balance.get_value("time_signals", "rooster_volume", 0.42))
+	return linear_to_db(maxf(0.0001, v * rv))
+
+
+func _update_owl_player_volume() -> void:
+	if owl_player != null:
+		owl_player.volume_db = get_time_signal_volume_db("owl")
+
+
+func _update_time_signals(delta: float) -> void:
+	time_signal_clock += delta
+	# ① 닭 울음 — NIGHT 종료 rooster_lead_sec(4.5초) 전에 하루 1회 (해 뜨기 직전 미리 알림)
+	var lead := float(balance.get_value("time_signals", "rooster_lead_sec", 4.5))
+	if phase == Phase.NIGHT and not rooster_crowed_tonight and phase_timer <= lead:
+		_trigger_rooster()
+	# ② 부엉이 — DUSK_WARNING·NIGHT에만, 18~30초 랜덤 간격으로 드물게
+	if phase == Phase.DUSK_WARNING or phase == Phase.NIGHT:
+		if not owl_schedule_active:
+			owl_schedule_active = true
+			owl_last_gap = _pick_owl_interval()
+			owl_timer = owl_last_gap
+		owl_timer -= delta
+		if owl_timer <= 0.0 and not owl_active:
+			_trigger_owl()
+			owl_last_gap = _pick_owl_interval()
+			owl_timer = owl_last_gap
+	else:
+		owl_schedule_active = false
+	# ③ 부엉이 페이드 엔벨로프 (서서히 커지고 → 잠시 유지 → 서서히 작아짐)
+	if owl_active:
+		owl_elapsed += delta
+		owl_env = _owl_fade_env(owl_elapsed)
+		if owl_elapsed >= _owl_total_dur():
+			owl_active = false
+			owl_env = 0.0
+			if owl_player != null:
+				owl_player.stop()
+		_update_owl_player_volume()
 
 
 func _synth_bgm(events: Array, total_beats: float, beat_sec: float, drone_freqs: Array, wind_amp: float, note_decay: float = 4.4, pad_gain: float = 0.075) -> PackedFloat32Array:
@@ -7613,6 +7813,7 @@ func unlock_audio() -> void:
 	_build_all_audio()
 	audio_unlocked = true
 	_ensure_bgm_players()
+	_ensure_time_signal_player()
 	if bgm_players.is_empty():
 		return
 	_update_bgm_for_phase(true)
@@ -7716,6 +7917,8 @@ func _apply_audio_volume() -> void:
 		bgm_player.volume_db = linear_to_db(maxf(0.0001, v * master))
 	for p in sfx_players:
 		p.volume_db = linear_to_db(maxf(0.0001, v * 0.90))
+	if owl_player != null:
+		owl_player.volume_db = get_time_signal_volume_db("owl")
 	_update_audio_button_labels()
 
 
@@ -10467,6 +10670,150 @@ func _restore_officers_after_night() -> void:
 		u["officer_mode"] = "idle"
 
 
+# =========================================================
+# Sprint 34A: 해질녘 귀가 — 농민·목수가 하던 일을 멈추고 마을 안쪽 안전 구역으로 돌아온다
+#  · 안전 구역 = 안쪽 성벽(기본 성벽) 선에서 wall_margin(72px) 들어온 마을 안쪽
+#  · 들고 있던 엽전(carry_coins)·작업 진행률(site build_work/tree cut_work/work_timer)은 그대로 보존
+#  · 해질녘 15초 안에 도착 못 하면 timeout_sec 클램프, 밤 진입 시 밖에 남은 유닛은 안전 구역으로 즉시 정렬
+# =========================================================
+func _has_collapsed_wall_to_rebuild() -> bool:
+	for w in walls:
+		if bool(w.get("collapsed", false)) and int(w["tier"]) == 0:
+			return true
+	return false
+
+
+func get_dusk_safe_bounds() -> Vector2:
+	var wx_l := _inner_wall_x_for_side(-1.0)
+	var wx_r := _inner_wall_x_for_side(1.0)
+	var margin := float(balance.get_value("dusk_homing", "wall_margin", 72.0))
+	var lo := minf(wx_l, wx_r) + margin
+	var hi := maxf(wx_l, wx_r) - margin
+	if hi < lo:
+		lo = 0.0
+		hi = 0.0
+	return Vector2(lo, hi)
+
+
+func is_in_dusk_safe_zone(x: float) -> bool:
+	var b := get_dusk_safe_bounds()
+	return x >= b.x and x <= b.y
+
+
+func get_dusk_safe_x(job: int, unit_idx: int) -> float:
+	# 본진 중심 좌우로 직업별 거리대(농민 104~ · 목수 176~)에서 겹치지 않게 흩어 선다
+	var b := get_dusk_safe_bounds()
+	var tc := float(town_center.get("x", 0.0))
+	var base := float(balance.get_value("dusk_homing", "farmer_offset" if job == Job.FARMER else "builder_offset", 104.0 if job == Job.FARMER else 176.0))
+	var step := float(balance.get_value("dusk_homing", "spread_step", 28.0))
+	var slots := maxi(1, int(balance.get_value("dusk_homing", "spread_slots", 6)))
+	var slot := absi(unit_idx) % slots
+	var side := -1.0 if (absi(unit_idx) % 2) == 0 else 1.0
+	var dist := base + float(slot / 2) * step
+	return clampf(tc + side * dist, b.x, b.y)
+
+
+func _dusk_homing_active() -> bool:
+	# 해질녘 경고(DUSK_WARNING)에 들어서면서 켜지고 아침(DAY)에 꺼진다 — 실제 플레이에서는 항상 해질녘을 거쳐 밤이 온다
+	if not bool(balance.get_value("dusk_homing", "enabled", true)):
+		return false
+	return dusk_homing_today and (phase == Phase.DUSK_WARNING or phase == Phase.NIGHT or phase == Phase.DAWN_SUMMARY)
+
+
+func _dusk_work_snapshot(u: Dictionary) -> Dictionary:
+	# 귀가 시점의 작업 상태 기록 (보존 확인용 — 실제 진행률은 site build_work/tree cut_work/work_timer에 남는다)
+	return {
+		"work_kind": str(u.get("work_kind", "")),
+		"resume_x": float(u.get("resume_x", -1.0)),
+		"carry_coins": int(u.get("carry_coins", 0)),
+		"work_timer": float(u.get("work_timer", 0.0)),
+	}
+
+
+func _step_dusk_home(u: Dictionary, unit_idx: int, delta: float, speed: float) -> void:
+	# DUSK_WARNING: 빠른 걸음(speed_mult)으로 안전 구역까지 이동(작업 중단)
+	#  NIGHT·DAWN: 안전 구역 밖이면 즉시 클램프 — 밤새 외곽 잔류 0명
+	var job := int(u["job"])
+	if not bool(u.get("dusk_returning", false)):
+		u["dusk_returning"] = true
+		u["dusk_elapsed"] = 0.0
+		u["dusk_arrived"] = false
+		u["dusk_clamped"] = false
+		u["dusk_resumed"] = false
+		u["dusk_target_x"] = get_dusk_safe_x(job, unit_idx)
+		u["dusk_work_snapshot"] = _dusk_work_snapshot(u)
+	var tx := clampf(float(u.get("dusk_target_x", get_dusk_safe_x(job, unit_idx))), world_min_x + 20.0, world_max_x - 20.0)
+	var ux := float(u["x"])
+	var arrive_r := float(balance.get_value("dusk_homing", "arrive_radius", 24.0))
+	if phase == Phase.DUSK_WARNING:
+		u["dusk_elapsed"] = float(u.get("dusk_elapsed", 0.0)) + delta
+		if not bool(u.get("dusk_arrived", false)):
+			var spd := speed * float(balance.get_value("dusk_homing", "speed_mult", 1.6))
+			var nx := move_toward(ux, tx, spd * delta)
+			u["x"] = nx
+			if absf(tx - ux) > 0.5:
+				u["facing"] = signf(tx - ux)
+			if absf(nx - tx) <= arrive_r:
+				u["dusk_arrived"] = true
+			var timeout := float(balance.get_value("dusk_homing", "timeout_sec", 15.0))
+			if not bool(u.get("dusk_arrived", false)) and float(u.get("dusk_elapsed", 0.0)) >= timeout:
+				# 타임아웃 클램프: 해질녘 15초 안에 못 들어오면 안쪽 성벽 안(경계 안쪽)으로 정렬
+				if not is_in_dusk_safe_zone(float(u["x"])):
+					var sb := get_dusk_safe_bounds()
+					u["x"] = clampf(float(u["x"]), sb.x, sb.y)
+					u["dusk_clamped"] = true
+				u["dusk_arrived"] = true
+	else:
+		# NIGHT·DAWN: 안전 구역 밖이면 안쪽 성벽 안(경계 안쪽)으로 즉시 클램프 — 밤새 외곽 잔류 0명
+		if not is_in_dusk_safe_zone(ux):
+			var sb2 := get_dusk_safe_bounds()
+			u["x"] = clampf(ux, sb2.x, sb2.y)
+			u["dusk_clamped"] = true
+		u["dusk_arrived"] = true
+
+
+func _enforce_dusk_shelter() -> void:
+	# 밤 진입 시 호출 — 농민·목수 전원을 안전 구역 안으로 정렬 (밤새 외곽 잔류 0명 보장)
+	if not bool(balance.get_value("dusk_homing", "enabled", true)):
+		return
+	for i in range(units.size()):
+		var u: Dictionary = units[i]
+		var job := int(u["job"])
+		if job != Job.FARMER and job != Job.BUILDER:
+			continue
+		if not bool(u.get("dusk_returning", false)):
+			u["dusk_returning"] = true
+			u["dusk_elapsed"] = 0.0
+			u["dusk_target_x"] = get_dusk_safe_x(job, i)
+			u["dusk_work_snapshot"] = _dusk_work_snapshot(u)
+		var sb := get_dusk_safe_bounds()
+		if not is_in_dusk_safe_zone(float(u["x"])):
+			u["x"] = clampf(float(u["x"]), sb.x, sb.y)
+			u["dusk_clamped"] = true
+		u["dusk_arrived"] = true
+
+
+func _reset_dusk_homing_on_day() -> void:
+	# 아침(DAY): 귀가 플래그만 해제 — 들고 있던 엽전·작업 진행률·중단 위치(resume_x/farm_plot_x)는 그대로 보존
+	for u in units:
+		var job := int(u.get("job", -1))
+		if job != Job.FARMER and job != Job.BUILDER:
+			continue
+		u["dusk_returning"] = false
+		u["dusk_arrived"] = false
+		u["dusk_elapsed"] = 0.0
+		u["dusk_clamped"] = false
+		u["dusk_target_x"] = float(u["x"])
+		u["dusk_resumed"] = true
+
+
+func _morning_commute_mult(u: Dictionary) -> float:
+	# Sprint 34A: 아침(DAY)에 안전 구역에서 중단했던 작업지로 돌아가는 길은 귀가와 같은 빠른 걸음(speed_mult)
+	if phase == Phase.DAY and (bool(u.get("dusk_resumed", false)) or bool(u.get("dusk_returning", false))):
+		return float(balance.get_value("dusk_homing", "speed_mult", 1.6))
+	return 1.0
+
+
 func _update_units(delta: float) -> void:
 	if debug_lineup_freeze:
 		return
@@ -10517,6 +10864,13 @@ func _update_units(delta: float) -> void:
 		var job := int(u["job"])
 		var ux := float(u["x"])
 
+		# Sprint 34A: 해질녘·밤·새벽 — 농민·목수는 귀가/대기를 우선한다 (들고 있던 엽전은 그대로 보존)
+		#  단, 무너진 성벽 긴급 복구(성벽 안쪽 72px)는 목수에 한해 밤에도 계속 허용한다.
+		if (job == Job.FARMER or job == Job.BUILDER) and _dusk_homing_active():
+			var allow_emergency := job == Job.BUILDER and bool(balance.get_value("dusk_homing", "emergency_rebuild_allowed", true)) and _has_collapsed_wall_to_rebuild()
+			if not allow_emergency:
+				_step_dusk_home(u, i, delta, speed)
+				continue
 		# Sprint 18: 세자가 가까이에서 천천히 움직이거나 멈추면 보유 엽전을 하나씩 뱉어 바닥에 떨어뜨린다
 		if _update_carried_delivery(u, delta):
 			continue
@@ -10595,14 +10949,23 @@ func _update_units(delta: float) -> void:
 							_spawn_particles("build", cwx, 12)
 							play_sfx("build")
 					busy = true
+				# Sprint 34A: 해질녘·밤·새벽 — 긴급 복구 외의 작업은 멈추고 안전 구역으로 귀가/대기
+				if not busy and _dusk_homing_active():
+					_step_dusk_home(u, i, delta, speed)
+					busy = true
 				if not busy and (not night_pause or (phase != Phase.NIGHT)):
 					# ② 건축 사이트 — Sprint 25: 여러 현장이면 흩어서 배정, 한 현장에 여럿이면 협동 가속 (사이트당 최대 5명)
-					var site := _pick_construction_site(sites, ux, max_builders)
+					# Sprint 34A: 어제 하던 건설 위치(resume_x)가 아직 공사 중이면 그 현장을 먼저 이어 짓는다
+					var site := _pick_construction_site(sites, ux, max_builders, float(u.get("resume_x", -1.0)) if str(u.get("work_kind", "")) == "site" else -1.0)
 					if not site.is_empty():
 						site["assigned_builders"] = int(site.get("assigned_builders", 0)) + 1
 						var sx := float(site.get("x", 0.0))
-						u["x"] = move_toward(ux, sx, speed * 1.1 * delta)
+						u["work_kind"] = "site"
+						u["resume_x"] = sx
+						u["x"] = move_toward(ux, sx, speed * 1.1 * _morning_commute_mult(u) * delta)
 						if absf(float(u["x"]) - sx) < 40.0:
+							u["dusk_resumed"] = false
+							u["dusk_returning"] = false
 							# 실제 작업 중인 목수 수를 세어 두고, 유닛 루프가 끝난 뒤 한 번에 진행률을 올린다
 							# (목수 수 가속: 1명 x1.0 · 2명 x1.6 · 3명 x2.1 · 4명 x2.5 · 5명 x2.8 — build_sec는 목수 1명 기준)
 							site["working_builders"] = int(site.get("working_builders", 0)) + 1
@@ -10613,8 +10976,12 @@ func _update_units(delta: float) -> void:
 					for f in forests:
 						if int(f.get("cut_orders", 0)) > 0 and int(f.get("trees_left", 0)) > 0 and not bool(f.get("gone", false)):
 							var fsx := float(f.get("sign_x", f["x"]))
-							u["x"] = move_toward(ux, fsx, speed * delta)
+							u["work_kind"] = "cut"
+							u["resume_x"] = fsx
+							u["x"] = move_toward(ux, fsx, speed * _morning_commute_mult(u) * delta)
 							if absf(float(u["x"]) - fsx) < 35.0:
+								u["dusk_resumed"] = false
+								u["dusk_returning"] = false
 								var cut_time := float(balance.get_value("builder_work", "cut_time_per_tree", 2.0))
 								f["cut_work"] = float(f.get("cut_work", 0.0)) + delta
 								while float(f["cut_work"]) >= cut_time and int(f.get("trees_left", 0)) > 0 and int(f.get("cut_orders", 0)) > 0:
@@ -10631,8 +10998,12 @@ func _update_units(delta: float) -> void:
 					for t in trees:
 						if str(t.get("group", "")) == "" and int(t.get("cut_orders", 0)) > 0 and bool(t.get("alive", true)):
 							var trx := float(t["x"])
-							u["x"] = move_toward(ux, trx, speed * delta)
+							u["work_kind"] = "cut"
+							u["resume_x"] = trx
+							u["x"] = move_toward(ux, trx, speed * _morning_commute_mult(u) * delta)
 							if absf(float(u["x"]) - trx) < 35.0:
+								u["dusk_resumed"] = false
+								u["dusk_returning"] = false
 								var cut_time_t := float(balance.get_value("builder_work", "cut_time_per_tree", 2.0))
 								t["cut_work"] = float(t.get("cut_work", 0.0)) + delta
 								while float(t["cut_work"]) >= cut_time_t and int(t.get("cut_orders", 0)) > 0 and bool(t.get("alive", true)):
@@ -10647,9 +11018,13 @@ func _update_units(delta: float) -> void:
 						# Sprint 26 (18번): 성벽 수리도 벽 위가 아니라 안쪽 72px 지점에서 (도깨비 타격 밴드 32px 밖 + 여유)
 						var dw_wall: Dictionary = walls[damaged]
 						var dwx := get_wall_inside_x(dw_wall)
+						u["work_kind"] = "repair"
+						u["resume_x"] = dwx
 						var dw_wx := float(dw_wall["x"])
-						u["x"] = _step_inside_wall_x(ux, dwx, dw_wx, signf(float(dw_wall.get("side", -1 if dw_wx < 0.0 else 1))), speed * delta)
+						u["x"] = _step_inside_wall_x(ux, dwx, dw_wx, signf(float(dw_wall.get("side", -1 if dw_wx < 0.0 else 1))), speed * _morning_commute_mult(u) * delta)
 						if absf(float(u["x"]) - dwx) < 35.0:
+							u["dusk_resumed"] = false
+							u["dusk_returning"] = false
 							# Sprint 14: 도깨비가 성벽에 붙어 있는 동안에는 수리가 막힌다 (긴장감)
 							if _find_closest_dokkaebi(dw_wx, 80.0) == -1:
 								walls[damaged]["hp"] = minf(float(walls[damaged]["max_hp"]), float(walls[damaged]["hp"]) + repair_rate * get_builder_repair_mult() * delta)
@@ -10662,11 +11037,29 @@ func _update_units(delta: float) -> void:
 				for fp in farm_plots:
 					if fp.get("built", false):
 						built_plots.append(fp)
-				if not built_plots.is_empty() and (phase == Phase.DAY or phase == Phase.DUSK_WARNING):
-					var plot: Dictionary = built_plots[i % built_plots.size()]
+				if _dusk_homing_active():
+					# Sprint 34A: 해질녘·밤·새벽 — 농사일을 멈추고 마을 안쪽 안전 구역으로 귀가/대기
+					#  (남은 work_timer·들고 있던 엽전·작업하던 농지 farm_plot_x는 그대로 보존)
+					_step_dusk_home(u, i, delta, speed)
+				elif not built_plots.is_empty():
+					# Sprint 34A: 어제 일하던 농지(farm_plot_x)가 아직 있으면 그 농지부터 이어서 일한다
+					var plot: Dictionary = {}
+					var saved_px := float(u.get("farm_plot_x", -1.0e9))
+					if saved_px > -1.0e8:
+						for fp2 in built_plots:
+							if absf(float(fp2["x"]) - saved_px) <= 1.0:
+								plot = fp2
+								break
+					if plot.is_empty():
+						plot = built_plots[i % built_plots.size()]
 					var px := float(plot["x"])
-					u["x"] = move_toward(ux, px, speed * delta)
+					u["x"] = move_toward(ux, px, speed * _morning_commute_mult(u) * delta)
+					u["work_kind"] = "farm"
+					u["farm_plot_x"] = px
+					u["resume_x"] = px
 					if absf(float(u["x"]) - px) < 30.0:
+						u["dusk_resumed"] = false
+						u["dusk_returning"] = false
 						u["work_timer"] = float(u["work_timer"]) - delta
 						if float(u["work_timer"]) <= 0.0:
 							u["work_timer"] = farm_interval
@@ -11749,6 +12142,14 @@ func _enter_night() -> void:
 	rebalance_officer_slots()
 	phase = Phase.NIGHT
 	phase_timer = night_duration
+	# Sprint 34A: 해질녘 귀가 타임아웃 클램프 — 아직 밖에 있는 농민·목수를 안전 구역으로 정렬, 시간 신호 초기화
+	dusk_homing_today = true
+	_enforce_dusk_shelter()
+	rooster_crowed_tonight = false
+	owl_schedule_active = false
+	owl_active = false
+	owl_elapsed = 0.0
+	owl_env = 0.0
 	tonight_wave_plan.clear()
 	wave_spawn_index = 0
 	if is_region_cleared():
@@ -11803,6 +12204,15 @@ func _enter_night() -> void:
 func _enter_dawn_summary() -> void:
 	phase = Phase.DAWN_SUMMARY
 	phase_timer = dawn_summary_sec
+	# Sprint 34A: 밤이 일찍 끝난 경우에도 닭 울음은 하루 1회 — 새벽 시작 직전에 아직 안 울렸으면 지금 울린다
+	if not rooster_crowed_tonight:
+		_trigger_rooster()
+	owl_schedule_active = false
+	owl_active = false
+	owl_elapsed = 0.0
+	owl_env = 0.0
+	if owl_player != null:
+		owl_player.stop()
 	var pool_paid := _flush_night_reward_pool("night_end")
 	brute_spawn_queue.clear()
 	brute_spawn_index = 0
@@ -11834,6 +12244,14 @@ func _enter_day() -> void:
 	rest_day_today = is_rest_day(day)
 	phase_timer = day_duration + (float(balance.get_value("blood_moon", "rest_day_day_sec_bonus", 20.0)) if rest_day_today else 0.0)
 	dusk_triggered_today = false
+	# Sprint 34A: 아침 — 농민·목수 귀가 상태 해제(작업 진행률·들고 있던 엽전·농지 위치는 보존되어 이어서 일한다)
+	dusk_homing_today = false
+	_reset_dusk_homing_on_day()
+	rooster_crowed_tonight = false
+	owl_schedule_active = false
+	owl_active = false
+	owl_elapsed = 0.0
+	owl_env = 0.0
 	peddler["purchases_today"] = 0
 	if not dice_board.is_empty():
 		dice_board["rolls_today"] = 0
@@ -12041,6 +12459,8 @@ func load_game() -> bool:
 		_: phase = Phase.DAY
 	phase_timer = maxf(1.0, float(d.get("phase_timer", day_duration)))
 	dusk_triggered_today = bool(d.get("dusk_triggered_today", false))
+	# Sprint 34A: 밤·해질녘 세이브를 이어할 때도 귀가 모드 유지
+	dusk_homing_today = phase != Phase.DAY
 	king_x = float(d.get("king_x", 0.0))
 	king_facing = float(d.get("king_facing", 1.0))
 	king_coins = int(d.get("king_coins", 10))
@@ -14827,6 +15247,8 @@ func _draw() -> void:
 	# Sprint 24: 인트로 연출 (게임 시작 시 활잡이→세자→보부상→본진)
 	if intro_active:
 		_draw_intro_scene()
+	# Sprint 34A: 섬 이동/자산 준비 중 검은 화면 대신 짧은 진행률 표시
+	_draw_bg_load_overlay(cam_x)
 	if _char_tf_on:
 		read_frame_stats["tf_leaked"] = 1
 		_char_tf_end()
@@ -17533,6 +17955,25 @@ func _draw_sailing_anim() -> void:
 	_draw_nameplate(sx, water_y - 96.0, "출항!", Color(1.0, 0.92, 0.62))
 
 
+func _draw_bg_load_overlay(cam_x: float) -> void:
+	# Sprint 34A: 섬 이동/자산 준비 중 검은 화면 대신 짧은 진행률 바 (화면 고정)
+	if island_load_timer <= 0.0:
+		return
+	var scr := _bg_v2_screen_rect(cam_x)
+	var prog := clampf(island_load_progress, 0.0, 1.0)
+	draw_rect(scr, Color(0.03, 0.04, 0.07, 0.72))
+	var bw := minf(520.0, scr.size.x * 0.62)
+	var bh := 14.0
+	var bx := scr.position.x + (scr.size.x - bw) * 0.5
+	var by := scr.position.y + scr.size.y * 0.5 + 6.0
+	draw_rect(Rect2(bx - 4.0, by - 4.0, bw + 8.0, bh + 8.0), Color(0.10, 0.12, 0.18, 0.92))
+	draw_rect(Rect2(bx, by, bw * prog, bh), Color(1.0, 0.82, 0.42, 0.95))
+	draw_rect(Rect2(bx, by, bw, bh), Color(0.96, 0.88, 0.66, 0.35), false, 1.5)
+	var title := "섬 자산 불러오는 중… %d%%" % int(round(prog * 100.0))
+	draw_string(KOREAN_FONT, Vector2(scr.position.x, by - 16.0), title, HORIZONTAL_ALIGNMENT_CENTER, scr.size.x, 20, Color(1.0, 0.94, 0.78))
+	bg_load_overlay_draws += 1
+
+
 func _draw_rain() -> void:
 	if rain_intensity <= 0.01:
 		return
@@ -17739,19 +18180,149 @@ func _get_bg_profile() -> Dictionary:
 #  지면 띠(흙길·이끼·풀·물가 돌담) / 전경 물(수련·반사) + 갈대
 #  모든 층은 정적 텍스처 1장을 타일링만 한다(런타임 재렌더 없음).
 # =========================================================
+func _bg_v2_load_key(key: String) -> bool:
+	if not BG_V2_FILES.has(key):
+		return false
+	var path: String = BG_V2_DIR + str(BG_V2_FILES[key])
+	if ResourceLoader.exists(path):
+		var res: Variant = load(path)
+		if res is Texture2D:
+			bg_v2_tex[key] = res
+			return true
+	return false
+
+
 func _load_bg_v2_textures() -> void:
+	# Sprint 34A: 시작 섬(1섬) 첫 화면에 필요한 코어 자산(13종)만 먼저 로드한다.
+	#  밤 전용 sky·moon은 지연 키로 남겨두고 필요 시(request_bg_v2_texture) 읽는다.
+	#  헤드리스 테스트는 기존 S33 검증(15종 로드)을 그대로 유지하려고 전부 즉시 로드한다.
 	bg_v2_tex.clear()
-	for key in BG_V2_FILES.keys():
-		var path: String = BG_V2_DIR + str(BG_V2_FILES[key])
-		if ResourceLoader.exists(path):
-			var res: Variant = load(path)
-			if res is Texture2D:
-				bg_v2_tex[key] = res
-	bg_v2_loaded = bg_v2_tex.size() == BG_V2_FILES.size()
+	bg_v2_lazy_pending.clear()
+	bg_v2_lazy_loads = 0
+	bg_v2_lazy_hits = 0
+	var core_ok := 0
+	for key in BG_V2_CORE_KEYS:
+		if _bg_v2_load_key(str(key)):
+			core_ok += 1
+	if is_headless_test:
+		for key in BG_V2_LAZY_KEYS:
+			if _bg_v2_load_key(str(key)):
+				bg_v2_lazy_loads += 1
+	else:
+		for key in BG_V2_LAZY_KEYS:
+			if not bg_v2_tex.has(str(key)):
+				bg_v2_lazy_pending.append(str(key))
+	bg_v2_loaded = core_ok == BG_V2_CORE_KEYS.size()
 
 
 func _bg_v2_on() -> bool:
 	return bg_v2_loaded
+
+
+func request_bg_v2_texture(key: String) -> bool:
+	# 지연 로딩 진입점 — 이미 캐시에 있으면 재로드 없이 캐시 히트(재방문 재다운로드 방지).
+	if bg_v2_tex.has(key):
+		bg_v2_lazy_hits += 1
+		bg_v2_lazy_pending.erase(key)
+		return true
+	if _bg_v2_load_key(key):
+		bg_v2_lazy_loads += 1
+		bg_v2_lazy_pending.erase(key)
+		return true
+	return false
+
+
+func _bg_v2_ensure_phase_assets() -> void:
+	# 해질녘·밤(밤 하늘·달)이 필요해지는 순간에만 지연 로드 — 낮 시작 로딩에는 포함되지 않는다
+	if _bg_v2_sky_key() == "sky":
+		if not bg_v2_tex.has("sky"):
+			request_bg_v2_texture("sky")
+		if not bg_v2_tex.has("moon"):
+			request_bg_v2_texture("moon")
+
+
+func get_region_bg_assets(idx: int) -> Array:
+	# 섬별 전용 배경 자산 목록(밸런스 regions[idx].bg_assets, 없으면 빈 목록) — 후속 섬 전용/변주 자산 확장 지점
+	var regs: Variant = balance.data.get("regions", [])
+	if not (regs is Array):
+		return []
+	var reg_arr: Array = regs
+	if idx < 0 or idx >= reg_arr.size() or not (reg_arr[idx] is Dictionary):
+		return []
+	var arr: Variant = (reg_arr[idx] as Dictionary).get("bg_assets", [])
+	if arr is Array:
+		return arr
+	return []
+
+
+func prefetch_bg_v2_for_region(idx: int) -> int:
+	# 섬 이동 시 호출 — 그 섬 전용 자산(현재 0개)을 요청하고, 이미 캐시에 있는 키는 재로드 없이 캐시 히트로 센다.
+	var newly := 0
+	for k in get_region_bg_assets(idx):
+		if bg_v2_tex.has(str(k)):
+			bg_v2_lazy_hits += 1
+			continue
+		if request_bg_v2_texture(str(k)):
+			newly += 1
+	if bool(bg_v2_region_loaded.get(idx, false)):
+		for k in (bg_v2_region_cache.get(idx, []) as Array):
+			if bg_v2_tex.has(str(k)):
+				bg_v2_lazy_hits += 1
+	else:
+		var cached_keys: Array = []
+		for k in get_region_bg_assets(idx):
+			if bg_v2_tex.has(str(k)):
+				cached_keys.append(str(k))
+		bg_v2_region_cache[idx] = cached_keys
+		bg_v2_region_loaded[idx] = true
+	return newly
+
+
+func get_bg_v2_load_progress() -> Dictionary:
+	var core_loaded := 0
+	for k in BG_V2_CORE_KEYS:
+		if bg_v2_tex.has(str(k)):
+			core_loaded += 1
+	var lazy_loaded := 0
+	for k in BG_V2_LAZY_KEYS:
+		if bg_v2_tex.has(str(k)):
+			lazy_loaded += 1
+	var total := BG_V2_CORE_KEYS.size() + BG_V2_LAZY_KEYS.size()
+	var loaded := core_loaded + lazy_loaded
+	# 지금 시간대에 필요한 자산 기준 진행률 (낮에는 밤 전용 지연 자산을 기다리지 않는다)
+	var needed := BG_V2_CORE_KEYS.size() + (BG_V2_LAZY_KEYS.size() if phase != Phase.DAY else 0)
+	var needed_loaded := core_loaded + (lazy_loaded if phase != Phase.DAY else 0)
+	return {
+		"core_loaded": core_loaded, "core_total": BG_V2_CORE_KEYS.size(),
+		"lazy_loaded": lazy_loaded, "lazy_total": BG_V2_LAZY_KEYS.size(),
+		"loaded": loaded, "total": total,
+		"percent": float(loaded) / float(maxi(1, total)),
+		"needed_percent": float(needed_loaded) / float(maxi(1, needed)),
+		"pending": bg_v2_lazy_pending.duplicate(),
+		"loads": bg_v2_lazy_loads, "cache_hits": bg_v2_lazy_hits,
+		"region_loaded": bg_v2_region_loaded.duplicate(),
+	}
+
+
+func start_island_load_progress(region_idx: int, new_assets: int = 0) -> void:
+	# 섬 이동 로딩 표시 — 검은 화면 대신 짧은 진행률 바 (0.9~1.8초)
+	island_load_last_region = region_idx
+	island_load_progress = clampf(float(get_bg_v2_load_progress()["needed_percent"]), 0.0, 1.0)
+	island_load_timer = clampf(0.9 + 0.25 * float(new_assets), 0.9, 1.8)
+
+
+func _update_island_load(delta: float) -> void:
+	if island_load_timer > 0.0:
+		island_load_timer = maxf(0.0, island_load_timer - delta)
+	var p := float(get_bg_v2_load_progress()["needed_percent"])
+	if island_load_timer > 0.0:
+		island_load_progress = lerpf(island_load_progress, p, 0.35)
+	else:
+		island_load_progress = p
+
+
+func is_island_load_overlay_active() -> bool:
+	return island_load_timer > 0.0
 
 
 func _bg_v2_screen_rect(cam_x: float) -> Rect2:
@@ -17882,6 +18453,11 @@ func _bg_v2_sky_key() -> String:
 func _draw_bg_v2_sky(cam_x: float, view_l: float, view_r: float) -> void:
 	var g := _bg_v2_grade("sky")
 	var sky_key := _bg_v2_sky_key()
+	if not bg_v2_tex.has(sky_key):
+		# 지연 자산이 아직 없으면 먼저 요청하고, 그동안 낮 하늘로 대체한다 (빈 하늘 방지)
+		request_bg_v2_texture(sky_key)
+		if not bg_v2_tex.has(sky_key):
+			sky_key = "sky_day"
 	var y_top := float(BG_V2_LAYOUT["sky_top"])
 	_bg_v2_tile(sky_key, y_top, float(BG_V2_PARALLAX["sky"]), cam_x, view_l, view_r, g["mod"])
 	var ov: Color = g["ov"]
