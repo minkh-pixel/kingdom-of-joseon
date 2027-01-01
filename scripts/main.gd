@@ -6146,7 +6146,7 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_PERIOD: action = "gate_squad_demo"
 		KEY_SEMICOLON: action = "archer_hold_demo"
 		KEY_APOSTROPHE: action = "officer_split_demo"
-		KEY_F9: action = "officer_down_demo"
+		KEY_F10: action = "officer_down_demo"
 		KEY_SLASH: action = "view_east_wall"
 		KEY_BACKSLASH: action = "view_west_wall"
 	if action == "":
@@ -11749,7 +11749,7 @@ func _get_debug_status_text() -> String:
 	var op_txt := "서 %d · 동 %d" % [int(op_dbg["west"]), int(op_dbg["east"])]
 	if int(op_dbg["center"]) > 0:
 		op_txt += " · 중앙 %d" % int(op_dbg["center"])
-	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n활잡이 %s · 무관 %s [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · K 어보낙하 · L 어보탈취 · Q/H/J/2/3 먼 구역 · - 궁수배치 · = 무관벽 · , 무관몸빵 · . 귀문공략 · ; 궁수고정 · ' 무관분산 · F9 무관쓰러짐 · /·\\ 시점" % [
+	return "[개발자 모드] F1/` 토글 · ?dev=1\n왕 x=%.0f (%s) · 열린 범위 [%.0f, %.0f]\n%d일차 · %s (%.0f초) · 위협 x%.2f · 영토 [%.0f, %.0f]\n웨이브 예정 %d · 스폰 %d · 처치 %d · 필드 %d\n성벽 L %.0f/%.0f Lv%d · R %.0f/%.0f Lv%d · 외성 [%s]\n활잡이 %s · 무관 %s [%s]\n자원 엽전 %d/%d · 옥 %d(금고 %d) · 석재기술 %s\n본진 %d단계 · 망루 [%s] · 화차 [%s] · 전초 %d/%d\n날씨 %s · 기력 %.0f/%.0f · 보석상자 %d/%d\n디버그키 N 밤/낮 · R 비 · C 엽전 · Z 옥+5 · X 작은 귀문 봉쇄 · V 본진 단계+1 · Y 영토 데모 · E 성벽 · B 전투 · K 어보낙하 · L 어보탈취 · Q/H/J/2/3 먼 구역 · - 궁수배치 · = 무관벽 · , 무관몸빵 · . 귀문공략 · ; 궁수고정 · ' 무관분산 · F10 무관쓰러짐 · /·\\ 시점" % [
 		king_x, get_sector_name_at(king_x), rng.x, rng.y,
 		day, phase_name, maxf(0.0, phase_timer), get_wave_scale_multiplier(), terr_b.x, terr_b.y,
 		plan.size(), night_dokkaebi_spawned, night_dokkaebi_defeated, dokkaebis.size(),

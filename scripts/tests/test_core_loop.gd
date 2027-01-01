@@ -6513,7 +6513,7 @@ func _init() -> void:
 	var dm28_drop: bool = main.drop_coin()
 	main.step_simulation(0.1)
 	var dbg28b: String = main._get_debug_status_text()
-	_assert(dm28_ok and dm28_drop and not bool(main.units[od28_ui].get("downed", false)) and is_equal_approx(float(main.units[od28_ui]["hp"]), 8.0) and not dbg28b.contains("↓"), "S28-5: 디버그 F9 무관 쓰러짐 데모 — 서 무관 쓰러짐·세자 곁(-822)·오버레이 '↓엽전1'·안내 '쓰러짐 · 엽전 1닢 주기' → 엽전 떨어뜨리면 HP 8/8 기상(오버레이 ↓ 해제)")
+	_assert(dm28_ok and dm28_drop and not bool(main.units[od28_ui].get("downed", false)) and is_equal_approx(float(main.units[od28_ui]["hp"]), 8.0) and not dbg28b.contains("↓"), "S28-5: 디버그 F10 무관 쓰러짐 데모 — 서 무관 쓰러짐·세자 곁(-822)·오버레이 '↓엽전1'·안내 '쓰러짐 · 엽전 1닢 주기' → 엽전 떨어뜨리면 HP 8/8 기상(오버레이 ↓ 해제)")
 	main.debug_mode = false
 
 	# --- 28-6. 세이브/로드에 쓰러짐·회복 엽전 진행 보존 ---
