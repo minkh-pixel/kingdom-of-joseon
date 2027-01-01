@@ -682,7 +682,48 @@
       "has_general": false,
       "has_archer_shop": false,
       "quarry_x": -880.0,
-      "mount_unlock": "horse"
+      "mount_unlock": "horse",
+      "bg_profile": {
+        "style": "misty_exile",
+        "fog": 0.55,
+        "sea_horizon": true,
+        "skyline": "distant_islet",
+        "particles": "mist",
+        "accent": [
+          0.72,
+          0.82,
+          0.88
+        ],
+        "event_note": "안개 낀 유배의 섬 — 표류물과 유배의 이야기 조각"
+      },
+      "island_jade_site": {
+        "id": "seal_chest_r0",
+        "kind": "sealed_chest",
+        "label": "유배의 봉인 상자",
+        "x": -8800.0,
+        "cost": 2,
+        "jades": 2,
+        "desc": "유배도에 숨겨진 봉인 상자 — 2엽전으로 봉인을 풀면 옥 2개 (섬마다 하나씩 있는 보장 획득처)"
+      },
+      "island_events": [
+        {
+          "id": "isl_r0_story",
+          "kind": "exile_story",
+          "label": "유배의 이야기 조각 — 한양이 불타던 밤",
+          "x": -13700.0,
+          "cost": 1,
+          "coins_base": 6,
+          "story": "한양이 불타던 밤"
+        },
+        {
+          "id": "isl_r0_drift",
+          "kind": "driftwood_cache",
+          "label": "밀려온 뗏목 자재 더미",
+          "x": -16500.0,
+          "cost": 1,
+          "coins_base": 8
+        }
+      ]
     },
     {
       "id": "hansan",
@@ -783,7 +824,49 @@
           "cost": 2
         }
       ],
-      "quarry_x": -9200.0
+      "quarry_x": -9200.0,
+      "bg_profile": {
+        "style": "maple_hills",
+        "fog": 0.2,
+        "sea_horizon": true,
+        "skyline": "maple_ridge",
+        "particles": "maple",
+        "accent": [
+          0.82,
+          0.44,
+          0.28
+        ],
+        "event_note": "붉은 단풍의 큰 섬 — 약초밭과 사냥꾼의 은신처"
+      },
+      "island_jade_site": {
+        "id": "gem_rock_r1",
+        "kind": "gem_rock",
+        "label": "보석 바위",
+        "x": -8800.0,
+        "cost": 2,
+        "jades": 3,
+        "desc": "더 큰 섬의 보석 바위 — 2엽전으로 캐내면 옥 3개 (섬 보장 획득처)"
+      },
+      "island_events": [
+        {
+          "id": "isl_r1_maple",
+          "kind": "maple_harvest",
+          "label": "붉은 단풍 약초밭",
+          "x": -13700.0,
+          "cost": 1,
+          "coins_base": 6,
+          "buff": "morale"
+        },
+        {
+          "id": "isl_r1_hideout",
+          "kind": "hunter_hideout",
+          "label": "표범 사냥꾼의 은신처",
+          "x": -16500.0,
+          "cost": 1,
+          "coins_base": 10,
+          "story": "표범 사냥꾼의 노래"
+        }
+      ]
     },
     {
       "id": "jeju",
@@ -867,7 +950,48 @@
       "has_general": true,
       "has_archer_shop": true,
       "mount_unlock": "noru",
-      "quarry_x": 12500.0
+      "quarry_x": 12500.0,
+      "bg_profile": {
+        "style": "ganghwa_mudflat",
+        "fog": 0.6,
+        "sea_horizon": true,
+        "skyline": "fortress_far",
+        "particles": "mist",
+        "accent": [
+          0.56,
+          0.74,
+          0.72
+        ],
+        "event_note": "안개 갯벌의 강화도 — 갯벌 유물과 한강 뱃길 지도"
+      },
+      "island_jade_site": {
+        "id": "tidal_relic_r2",
+        "kind": "tidal_relic",
+        "label": "강화도 갯벌 유물",
+        "x": -8800.0,
+        "cost": 2,
+        "jades": 3,
+        "desc": "갯벌 밀물이 드러낸 유물 — 2엽전으로 건지면 옥 3개 (섬 보장 획득처)"
+      },
+      "island_events": [
+        {
+          "id": "isl_r2_ferry",
+          "kind": "ferry_map",
+          "label": "나루터 뱃사공의 지도",
+          "x": -13700.0,
+          "cost": 1,
+          "coins_base": 6,
+          "story": "한강 뱃길의 지도"
+        },
+        {
+          "id": "isl_r2_clam",
+          "kind": "mudflat_clam",
+          "label": "갯벌 조개밭",
+          "x": -16500.0,
+          "cost": 1,
+          "coins_base": 9
+        }
+      ]
     },
     {
       "id": "ulleung",
@@ -951,7 +1075,49 @@
       "has_general": true,
       "has_archer_shop": true,
       "mount_unlock": "tiger",
-      "quarry_x": 10500.0
+      "quarry_x": 10500.0,
+      "bg_profile": {
+        "style": "hanyang_ruins",
+        "fog": 0.25,
+        "sea_horizon": true,
+        "skyline": "burned_palace",
+        "particles": "ash",
+        "accent": [
+          0.5,
+          0.46,
+          0.44
+        ],
+        "event_note": "폐허의 한양 — 궁궐 보고와 불탄 무기고"
+      },
+      "island_jade_site": {
+        "id": "palace_report_r3",
+        "kind": "palace_report",
+        "label": "한양 궁궐 보고",
+        "x": -8800.0,
+        "cost": 1,
+        "jades": 2,
+        "desc": "폐허 궁궐의 숨은 보고 — 1엽전으로 열면 옥 2개 (섬 보장 획득처)"
+      },
+      "island_events": [
+        {
+          "id": "isl_r3_forge",
+          "kind": "ruined_forge",
+          "label": "불탄 무기고의 쇳조각",
+          "x": -13700.0,
+          "cost": 1,
+          "coins_base": 12,
+          "buff": "morale"
+        },
+        {
+          "id": "isl_r3_scroll",
+          "kind": "palace_scroll",
+          "label": "궁궐 서고의 어보 기록",
+          "x": -16500.0,
+          "cost": 1,
+          "coins_base": 7,
+          "story": "어보의 기록"
+        }
+      ]
     }
   ],
   "tutorial": {
@@ -2815,10 +2981,10 @@
       {
         "id": "exp_w_03",
         "kind": "resource_node",
-        "label": "자원 노드: 마른 장작 창고 (서쪽)",
+        "label": "자원 노드: 오래된 장작 창고 (서쪽)",
         "x": -14902.0,
         "cost": 2,
-        "coins_base": 4,
+        "coins_base": 5,
         "coins_per_band": 1
       },
       {
@@ -2832,10 +2998,11 @@
       {
         "id": "exp_w_05",
         "kind": "peddler_camp",
-        "label": "보부상이 남긴 짐 (서쪽 변경)",
+        "label": "보부상이 남긴 엽전 꾸러미 (서쪽 변경)",
         "x": -20773.0,
         "cost": 3,
-        "coins_base": 7
+        "coins_base": 7,
+        "variant": "coins"
       },
       {
         "id": "exp_w_06",
@@ -2859,10 +3026,10 @@
       {
         "id": "exp_w_08",
         "kind": "abandoned_shrine",
-        "label": "폐사찰 터 (서쪽 황무지)",
+        "label": "무너진 산신각 (서쪽 황무지)",
         "x": -30948.0,
         "cost": 3,
-        "coins_base": 8,
+        "coins_base": 9,
         "talisman_from_band": 2
       },
       {
@@ -2880,15 +3047,15 @@
         "label": "도움 필요한 사냥꾼 (서쪽)",
         "x": -37844.0,
         "cost": 1,
-        "coins_base": 4
+        "coins_base": 5
       },
       {
         "id": "exp_w_11",
-        "kind": "peddler_camp",
-        "label": "보부상이 남긴 짐 (서쪽 황무지)",
+        "kind": "stone_cache",
+        "label": "무너진 돌담 자재 더미 (서쪽 황무지)",
         "x": -40780.0,
-        "cost": 3,
-        "coins_base": 7
+        "cost": 2,
+        "coins_base": 9
       },
       {
         "id": "exp_w_12",
@@ -2903,15 +3070,17 @@
       {
         "id": "exp_w_13",
         "kind": "peddler_camp",
-        "label": "보부상이 남긴 짐 (서쪽 끝자락)",
+        "label": "보부상이 남긴 약초 꾸러미 (서쪽 끝자락)",
         "x": -46651.0,
         "cost": 3,
-        "coins_base": 7
+        "coins_base": 5,
+        "variant": "buff",
+        "buff": "morale"
       },
       {
         "id": "exp_w_14",
         "kind": "abandoned_shrine",
-        "label": "버려진 봉수대 터 (서쪽 끝자락)",
+        "label": "버려진 봉수대 터 (서쪽 끝자락 — 개울가)",
         "x": -49586.0,
         "cost": 3,
         "coins_base": 8,
@@ -2920,10 +3089,10 @@
       {
         "id": "exp_w_15",
         "kind": "resource_node",
-        "label": "자원 노드: 돌채석터 (서쪽 끝자락)",
+        "label": "자원 노드: 버려진 채석터 (서쪽 끝자락)",
         "x": -52522.0,
         "cost": 2,
-        "coins_base": 4,
+        "coins_base": 5,
         "coins_per_band": 1
       },
       {
@@ -2932,15 +3101,17 @@
         "label": "도움 필요한 은둔 화공 (서쪽)",
         "x": -55458.0,
         "cost": 1,
-        "coins_base": 4
+        "coins_base": 6
       },
       {
         "id": "exp_w_17",
         "kind": "peddler_camp",
-        "label": "보부상이 남긴 짐 (서쪽 끝자락)",
+        "label": "보부상이 남긴 옥 꾸러미 (서쪽 끝자락)",
         "x": -58393.0,
         "cost": 3,
-        "coins_base": 7
+        "coins_base": 3,
+        "variant": "jade",
+        "jades_base": 1
       },
       {
         "id": "exp_w_18",
@@ -2955,7 +3126,7 @@
       {
         "id": "exp_w_19",
         "kind": "abandoned_shrine",
-        "label": "버려진 봉수대 터 (서쪽 끝자락)",
+        "label": "버려진 봉수대 터 (서쪽 끝자락 — 능선)",
         "x": -64264.0,
         "cost": 3,
         "coins_base": 8,
@@ -2964,41 +3135,41 @@
       {
         "id": "exp_w_20",
         "kind": "abandoned_shrine",
-        "label": "버려진 봉수대 터 (서쪽 끝자락)",
+        "label": "폐봉수대 탄약고 (서쪽 끝자락)",
         "x": -67200.0,
         "cost": 3,
-        "coins_base": 8,
+        "coins_base": 9,
         "talisman_from_band": 2
       },
       {
         "id": "exp_w_21",
         "kind": "resource_node",
-        "label": "자원 노드: 돌채석터 (서쪽 끝자락)",
+        "label": "자원 노드: 오래된 기와가마 (서쪽 끝자락)",
         "x": -70135.0,
         "cost": 2,
-        "coins_base": 4,
+        "coins_base": 6,
         "coins_per_band": 1
       },
       {
         "id": "exp_w_22",
         "kind": "npc_help",
-        "label": "도움 필요한 은둔 화공 (서쪽)",
+        "label": "도움 필요한 뱃사공 (서쪽)",
         "x": -73070.0,
         "cost": 1,
-        "coins_base": 4
+        "coins_base": 5
       },
       {
         "id": "exp_w_23",
-        "kind": "peddler_camp",
-        "label": "보부상이 남긴 짐 (서쪽 끝자락)",
+        "kind": "stone_cache",
+        "label": "버려진 기와가마 자재 (서쪽 끝자락)",
         "x": -76006.0,
-        "cost": 3,
-        "coins_base": 7
+        "cost": 2,
+        "coins_base": 11
       },
       {
         "id": "exp_w_24",
         "kind": "ambush",
-        "label": "매복: 도깨비 대장 굴 (서쪽 끝자락)",
+        "label": "매복: 도깨비 장군 굴 (서쪽 끝자락)",
         "x": -78942.0,
         "cost": 0,
         "coins_base": 10,
@@ -3008,7 +3179,7 @@
       {
         "id": "exp_e_01",
         "kind": "jade_chest",
-        "label": "옥 상자 (동쪽 변경)",
+        "label": "옥 상자 (동쪽 변경 — 관문 옆)",
         "x": 9031.0,
         "cost": 2,
         "jades_base": 1,
@@ -3035,7 +3206,7 @@
       {
         "id": "exp_e_04",
         "kind": "npc_help",
-        "label": "도움 필요한 행상인 (동쪽)",
+        "label": "도움 필요한 짐꾼 (동쪽)",
         "x": 17838.0,
         "cost": 1,
         "coins_base": 4
@@ -3043,7 +3214,7 @@
       {
         "id": "exp_e_05",
         "kind": "jade_chest",
-        "label": "옥 상자 (동쪽 변경)",
+        "label": "옥 상자 (동쪽 변경 — 수레길)",
         "x": 20773.0,
         "cost": 2,
         "jades_base": 1,
@@ -3062,7 +3233,7 @@
       {
         "id": "exp_e_07",
         "kind": "jade_chest",
-        "label": "옥 상자 (동쪽 황무지)",
+        "label": "옥 상자 (동쪽 황무지 — 폐가 터)",
         "x": 28696.0,
         "cost": 2,
         "jades_base": 1,
@@ -3080,7 +3251,7 @@
       {
         "id": "exp_e_09",
         "kind": "jade_chest",
-        "label": "옥 상자 (동쪽 황무지)",
+        "label": "옥 상자 (동쪽 황무지 — 오솔길 끝)",
         "x": 35593.0,
         "cost": 2,
         "jades_base": 1,
@@ -3092,15 +3263,17 @@
         "label": "도움 필요한 사냥꾼 (동쪽)",
         "x": 38528.0,
         "cost": 1,
-        "coins_base": 4
+        "coins_base": 5
       },
       {
         "id": "exp_e_11",
         "kind": "peddler_camp",
-        "label": "보부상이 남긴 짐 (동쪽 황무지)",
+        "label": "보부상이 남긴 약초 꾸러미 (동쪽 황무지)",
         "x": 41464.0,
         "cost": 3,
-        "coins_base": 7
+        "coins_base": 5,
+        "variant": "buff",
+        "buff": "morale"
       },
       {
         "id": "exp_e_12",
@@ -3115,7 +3288,7 @@
       {
         "id": "exp_e_13",
         "kind": "jade_chest",
-        "label": "옥 상자 (동쪽 끝자락)",
+        "label": "옥 상자 (동쪽 끝자락 — 봉화대 아래)",
         "x": 47335.0,
         "cost": 2,
         "jades_base": 1,
@@ -3136,13 +3309,13 @@
         "label": "자원 노드: 돌채석터 (동쪽 끝자락)",
         "x": 53206.0,
         "cost": 2,
-        "coins_base": 4,
+        "coins_base": 5,
         "coins_per_band": 1
       },
       {
         "id": "exp_e_16",
         "kind": "jade_chest",
-        "label": "옥 상자 (동쪽 끝자락)",
+        "label": "옥 상자 (동쪽 끝자락 — 바위틈)",
         "x": 56484.0,
         "cost": 2,
         "jades_base": 1,
@@ -3150,16 +3323,17 @@
       },
       {
         "id": "exp_e_17",
-        "kind": "peddler_camp",
-        "label": "보부상이 남긴 짐 (동쪽 끝자락)",
+        "kind": "story_cache",
+        "label": "나그네의 이야기 조각 (동쪽 끝자락)",
         "x": 59419.0,
-        "cost": 3,
-        "coins_base": 7
+        "cost": 1,
+        "coins_base": 5,
+        "story": "떠도는 나그네의 노래"
       },
       {
         "id": "exp_e_18",
         "kind": "ambush",
-        "label": "매복: 도깨비 대장 굴 (동쪽 끝자락)",
+        "label": "매복: 도깨비 장군 굴 (동쪽 끝자락)",
         "x": 62354.0,
         "cost": 0,
         "coins_base": 10,
@@ -3169,7 +3343,7 @@
       {
         "id": "exp_e_19",
         "kind": "jade_chest",
-        "label": "옥 상자 (동쪽 끝자락)",
+        "label": "옥 상자 (동쪽 끝자락 — 옛 우물가)",
         "x": 65290.0,
         "cost": 2,
         "jades_base": 1,
@@ -3178,25 +3352,25 @@
       {
         "id": "exp_e_20",
         "kind": "abandoned_shrine",
-        "label": "버려진 봉수대 터 (동쪽 끝자락)",
+        "label": "무너진 봉수대 창고 (동쪽 끝자락)",
         "x": 69252.0,
         "cost": 3,
-        "coins_base": 8,
+        "coins_base": 9,
         "talisman_from_band": 2
       },
       {
         "id": "exp_e_21",
         "kind": "resource_node",
-        "label": "자원 노드: 돌채석터 (동쪽 끝자락)",
+        "label": "자원 노드: 숯가마 터 (동쪽 끝자락)",
         "x": 72187.0,
         "cost": 2,
-        "coins_base": 4,
+        "coins_base": 6,
         "coins_per_band": 1
       },
       {
         "id": "exp_e_22",
         "kind": "jade_chest",
-        "label": "옥 상자 (동쪽 끝자락)",
+        "label": "옥 상자 (동쪽 끝자락 — 절벽 동굴)",
         "x": 75122.0,
         "cost": 2,
         "jades_base": 1,
@@ -3205,12 +3379,16 @@
       {
         "id": "exp_e_23",
         "kind": "peddler_camp",
-        "label": "보부상이 남긴 짐 (동쪽 끝자락)",
+        "label": "보부상이 남긴 편지 꾸러미 (동쪽 끝자락)",
         "x": 78058.0,
         "cost": 3,
-        "coins_base": 7
+        "coins_base": 6,
+        "variant": "story",
+        "story": "보부상의 마지막 편지"
       }
-    ]
+    ],
+    "buff_sec": 20.0,
+    "buff_note": "임시 버프(morale): 20초간 백성 공격 준비(쿨다운) 빨라짐 — 이야기 조각은 story_fragments에 영구 기록"
   },
   "construction": {
     "builder_factor": [
@@ -3331,7 +3509,30 @@
         "requires_wall": "wall_R3",
         "label": "동쪽 외성 3"
       }
-    ]
+    ],
+    "ground_tint": false,
+    "castle_wall": {
+      "height_by_tier": [
+        26.0,
+        46.0,
+        70.0,
+        104.0
+      ],
+      "tower_height_by_tier": [
+        34.0,
+        58.0,
+        88.0,
+        128.0
+      ],
+      "tower_width": 46.0,
+      "segment_px": 92.0,
+      "banner_every_px": 460.0,
+      "materials": {
+        "wood": "나무 성벽 (목책·통나무)",
+        "stone": "석재 성벽 (돌성곽·성가퀴)"
+      },
+      "note": "영토는 땅 색칠 대신 배경 성벽으로 표시 — tier0 낮은 나무 울타리 · tier1 통나무 목책 · tier2 석성곽+성가퀴 · tier3 대석성(높은 성가퀴+망루+깃발)"
+    }
   },
   "vagrant_respawn": {
     "interval_sec": 10.0,
@@ -3583,5 +3784,78 @@
     "key_hold_interval_sec": 0.28,
     "hud_linger_sec": 1.6,
     "note": "아래로 끌면 엽전 드롭, 유지하면 간격 반복 · 키보드(스페이스/↓/S) 누르면 드롭·길게 누르면 연속"
+  },
+  "prince_torch": {
+    "light_radius": 190.0,
+    "haetae_passive_radius": 260.0,
+    "light_alpha": 0.14,
+    "flame_height": 17.0,
+    "flicker_speed": 12.0,
+    "hand_forward_px": 15.0,
+    "hand_lift_px": 22.0,
+    "mount_hand_lift": {
+      "horse": 0.0,
+      "bull": 2.0,
+      "noru": 4.0,
+      "tiger": 5.0,
+      "haetae": 6.0
+    },
+    "dusk_lead_sec": 6.0,
+    "note": "밤(해 질 녘 6초 전 포함)이 되면 세자가 손에 횃불을 들어 주변을 밝힌다 · 탈것별 손 위치 보정 · 해태 탑승 시 밤 빛 반경 +260px 합산 · 낮에는 꺼짐"
+  },
+  "pouch_ui": {
+    "linger_sec": 2.4,
+    "fade_sec": 0.6,
+    "flight_sec": 0.42,
+    "drop_linger_sec": 1.6,
+    "panel_width": 196.0,
+    "panel_height": 252.0,
+    "slide_px": 46.0,
+    "max_fx_coins": 6,
+    "always_show_jade_panel": true,
+    "note": "엽전이 들어오거나 나가면 화면 오른쪽 주머니가 나타나 동전 입출 애니메이션을 보여주고 마지막 변화 + 2.4초 후 0.6초 페이드로 사라진다(합 3.0초). 드롭 제스처 중에는 유지되고 마지막 드롭 + 1.6초 + 0.6초 페이드 = 2.2초 후 사라진다 · 평소에는 숨김"
+  },
+  "intro_flow": {
+    "skippable": true,
+    "steps": [
+      {
+        "id": "hanyang_archer",
+        "title": "폐허의 한양, 어보를 든 활잡이",
+        "text": "도깨비에게 점령된 한양. 충신 활잡이 한 명이 어보를 품에 안고 유배된 세자를 찾아 밤길을 달려왔습니다.",
+        "scene": "hanyang_ruins",
+        "sec": 3.0,
+        "speaker": "활잡이",
+        "reward_coins": 0
+      },
+      {
+        "id": "meet_prince",
+        "title": "유배도, 세자를 만나다",
+        "text": "활잡이: \"세자 저하, 어보를 가지고 왔습니다. 이 섬에서 첫 불씨를 지펴 조선을 되찾으셔야 합니다.\"",
+        "scene": "exile_shore",
+        "sec": 3.0,
+        "speaker": "활잡이",
+        "reward_coins": 0
+      },
+      {
+        "id": "peddler_gift",
+        "title": "길 위의 보부상",
+        "text": "보부상: \"한양 가는 길은 험하지요. 이 엽전 두 닢과 안내라도 챙겨 가시오.\" — 엽전 2닢과 길 안내를 받았습니다.",
+        "scene": "peddler_road",
+        "sec": 3.2,
+        "speaker": "보부상",
+        "reward_coins": 2
+      },
+      {
+        "id": "enter_base",
+        "title": "본진 도착",
+        "text": "세자는 활잡이와 목수 한 명을 거느리고 본진에 첫 불씨를 지폈습니다. 해가 지기 전에 성벽을 쌓고 백성을 모으세요.",
+        "scene": "base_enter",
+        "sec": 2.8,
+        "speaker": "세자",
+        "reward_coins": 0
+      }
+    ],
+    "skip_banner": "인트로를 건너뛰었습니다 — 본진에서 바로 시작합니다",
+    "note": "새 게임 시작 시 4단계 인트로(활잡이→세자→보부상→본진) · Esc/Enter/건너뛰기 버튼으로 스킵 가능 · 보부상 엽전 2닢은 스킵해도 지급 · 종료 후 활잡이 1+목수 1 시작 구성 유지"
   }
 }

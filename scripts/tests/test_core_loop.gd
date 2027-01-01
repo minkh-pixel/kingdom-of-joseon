@@ -2709,7 +2709,7 @@ func _init() -> void:
 				continue
 			if absf(float(pp17["x"]) - float(ev17f["x"])) < 200.0:
 				ev_spacing_ok17 = false
-	_assert(pts17.size() == 133 and min_gap17 >= 200.0 and ev_spacing_ok17, "S17/S21/S23: 건물·POI·작은 귀문·외성 터·이정표·이벤트 %d곳 최소 간격 %.0fpx (≥200 · 채석장 제외) · 이벤트 47곳 모두 월드 안·겹침 없음 (유배도 활 상점·탈것 지대 없음, 채석장 성벽 안쪽)" % [pts17.size(), min_gap17])
+	_assert(pts17.size() == 136 and min_gap17 >= 200.0 and ev_spacing_ok17, "S17/S21/S23/S24: 건물·POI·작은 귀문·외성 터·이정표·이벤트 %d곳(섬 옥 획득처 1+섬 고유 이벤트 2 포함) 최소 간격 %.0fpx (≥200 · 채석장 제외) · 이벤트 47곳 모두 월드 안·겹침 없음 (유배도 활 상점·탈것 지대 없음, 채석장 성벽 안쪽)" % [pts17.size(), min_gap17])
 	# 이벤트 완료 동작: 옥 상자(엽전 투입 → 옥 획득), 자원 노드(목재), 신사(깊은 곳 부적)
 	main.restart_game()
 	main.king_coins = 10
@@ -3433,7 +3433,7 @@ func _init() -> void:
 	main.merchant["first_gift_done"] = false
 	main.merchant["trip_count"] = 0
 	_assert(main.load_game() == true and int(main.merchant.get("trip_count", 0)) == 2 and main.merchant.get("first_gift_done", false) == true and main.cleared_lots.size() == 1 and bool(main.cleared_lots[0].get("built", false)) == true and int(main.units[0].get("carry_coins", 0)) == 3, "S18-PT: 세이브 v8 라운드트립 — 벌목 터·보부상 상태·주민 보유 엽전 복원")
-	_assert(int(main._serialize_state().get("version", 0)) == 11 and not main._serialize_state().has("wood_stock"), "S18-PT/S19/S21/S23: 세이브 버전 v11 (Sprint 23 필드 포함) · 목재 필드 없음")
+	_assert(int(main._serialize_state().get("version", 0)) == 12 and not main._serialize_state().has("wood_stock"), "S18-PT/S19/S21/S23/S24: 세이브 버전 v12 (Sprint 24 섬 옥 획득처·이야기 조각·인트로 포함) · 목재 필드 없음")
 
 	# =========================================================
 	# [Sprint 19] 보석(옥) 오른쪽 끝 배치 · 영수 등장 이벤트 · 후반 획득
@@ -3466,7 +3466,7 @@ func _init() -> void:
 		min_gap19 = minf(min_gap19, g19)
 		if g19 < 200.0:
 			overlap19 += 1
-	_assert(pts19.size() == 133 and overlap19 == 0 and min_gap19 >= 200.0, "S19/S21/S23: 전체 POI %d곳 최소 간격 %.0fpx (≥200 · 채석장 제외) · 겹침 %d건" % [pts19.size(), min_gap19, overlap19])
+	_assert(pts19.size() == 136 and overlap19 == 0 and min_gap19 >= 200.0, "S19/S21/S23/S24: 전체 POI %d곳 최소 간격 %.0fpx (≥200 · 채석장 제외) · 겹침 %d건" % [pts19.size(), min_gap19, overlap19])
 	var ha19 := float(main.balance.data["mount_sites"]["haetae"]["x"])
 	var noru19 := float(main.balance.data["mount_sites"]["noru"]["x"])
 	var ch6x19 := float(main.jade_chests[5]["x"])
@@ -3596,7 +3596,7 @@ func _init() -> void:
 	main._do_context_action()
 	main._autosave("s19_paid1")
 	main.restart_game()
-	_assert(main.load_game() == true and main.region_idx == 1 and int(main._get_mount_site_runtime("bull").get("paid_jades", 0)) == 1 and bool(main._get_mount_site_runtime("bull").get("appearing", false)) == false, "S19-PT/S23: 세이브 v11 — 황소 봉헌 슬롯 1/2 진행도 복원 (섬 유지)")
+	_assert(main.load_game() == true and main.region_idx == 1 and int(main._get_mount_site_runtime("bull").get("paid_jades", 0)) == 1 and bool(main._get_mount_site_runtime("bull").get("appearing", false)) == false, "S19-PT/S23: 세이브 v11→v12 — 황소 봉헌 슬롯 1/2 진행도 복원 (섬 유지)")
 	main.king_x = float(main._get_mount_site_runtime("bull")["x"])
 	main._do_context_action()
 	main._autosave("s19_mid_appear")
@@ -3607,7 +3607,7 @@ func _init() -> void:
 			break
 		main.step_simulation(0.1)
 	_assert(main.bull_unlocked == true and main.current_mount == "bull" and is_equal_approx(main.king_speed, 225.0), "S19-PT/S23: 복원된 등장 이벤트 완료 → 황소 해금·탑승 (속도 225)")
-	_assert(int(main._serialize_state().get("version", 0)) == 11, "S19-PT/S21/S23: 세이브 버전 v11")
+	_assert(int(main._serialize_state().get("version", 0)) == 12, "S19-PT/S21/S23/S24: 세이브 버전 v12")
 	var legacy8: Dictionary = main._serialize_state()
 	legacy8["version"] = 8
 	for sm8 in (legacy8.get("mount_sites", []) as Array):
@@ -4901,6 +4901,309 @@ func _init() -> void:
 	main.general_joined = false
 	main.general_present = false
 	_assert(main.load_game() == true and main.night_reward_pool == 7 and main.bull_discovered == true and main.general_joined == true and main.general_present == true and bool(main.hidden_pieces[0].get("discovered", false)) == true, "S23-7: 세이브 v11 라운드트립 — 밤 보상 풀 7닢·황소 발견·궁장 합류·히든피스 발견 복원")
+
+	# =========================================================
+	# [Sprint 24] 8) 세자 밤 횃불 · 9) 섬별 보장 옥 획득처/고유 이벤트 · 10) 인트로 · 11) 섬 배경/배경 성벽 · 12) 엽전 주머니 UI
+	# =========================================================
+	# --- 24-1. 밤에 세자가 횃불 들기 (낮 꺼짐 · 해태 빛 반경 합산 · 탈것별 손 위치) ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.anim_time = 0.0
+	main.king_x = 0.0
+	main.king_facing = 1.0
+	main.king_moving = false
+	main.ride_cycle = 0.0
+	main.phase = main.Phase.DAY
+	main.phase_timer = 90.0
+	var pt24: Dictionary = main.balance.data["prince_torch"]
+	_assert(is_equal_approx(float(pt24["light_radius"]), 190.0) and is_equal_approx(float(pt24["haetae_passive_radius"]), 260.0) and is_equal_approx(float(pt24["dusk_lead_sec"]), 6.0), "S24-1: 횃불 설정 — 빛 반경 190px · 해태 패시브 +260px · 해질녘 6초 전 점등")
+	_assert(main.phase == main.Phase.DAY and main.is_prince_torch_lit() == false and is_equal_approx(main.get_prince_torch_light_radius(), 0.0) and is_equal_approx(main.get_prince_torch_flame_height(), 0.0) and is_equal_approx(main.get_prince_torch_light_level(), 0.0), "S24-1: 낮에는 횃불이 꺼짐 — 불꽃 높이 0 · 빛 반경 0 · 밝기 0")
+	main.phase = main.Phase.NIGHT
+	main.phase_timer = 75.0
+	var torch_lvl_a24: float = main.get_prince_torch_light_level(0.0)
+	var torch_lvl_b24: float = main.get_prince_torch_light_level(0.3)
+	var torch_fl_a24: float = main.get_prince_torch_flicker(0.0)
+	var torch_fl_b24: float = main.get_prince_torch_flicker(0.4)
+	_assert(main.is_prince_torch_lit() == true and is_equal_approx(main.get_prince_torch_light_radius(), 190.0) and main.get_prince_torch_flame_height() > 10.0, "S24-1: 밤이 되면 자동으로 횃불 점등 — 빛 반경 190px · 불꽃 높이 %.1fpx" % main.get_prince_torch_flame_height())
+	_assert(torch_lvl_a24 >= 0.0 and torch_lvl_a24 <= 1.0 and absf(torch_lvl_a24 - torch_lvl_b24) > 0.01 and absf(torch_fl_a24 - torch_fl_b24) > 0.5, "S24-1: 불꽃 흔들림 — 밝기 %.2f↔%.2f · 기울기 %.2f↔%.2f" % [torch_lvl_a24, torch_lvl_b24, torch_fl_a24, torch_fl_b24])
+	var torch_hand24: Vector2 = main.get_prince_torch_hand_pos()
+	_assert(absf(torch_hand24.x - 15.0) < 0.1 and absf(torch_hand24.y - (main.ground_y - 52.0)) < 0.1, "S24-1: 횃불 든 손 위치 — 오른쪽 보행 시 (+15, %.0f)" % torch_hand24.y)
+	main.king_facing = -1.0
+	var torch_hand_l24: Vector2 = main.get_prince_torch_hand_pos()
+	main.king_facing = 1.0
+	main._apply_mount_stats("haetae")
+	var torch_hand_h24: Vector2 = main.get_prince_torch_hand_pos()
+	_assert(absf(torch_hand_l24.x - (-15.0)) < 0.1 and main.current_mount == "haetae" and is_equal_approx(main.get_prince_torch_light_radius(), 450.0) and torch_hand_h24.y < torch_hand24.y - 4.0, "S24-1: 탈것 탑승 시 손 위치 보정 + 해태 밤 빛 반경 합산(190+260=%.0fpx) · 해태 손 %.0f" % [main.get_prince_torch_light_radius(), torch_hand_h24.y])
+	main._apply_mount_stats("bull")
+	var torch_hand_b24: Vector2 = main.get_prince_torch_hand_pos()
+	main._apply_mount_stats("horse")
+	_assert(torch_hand_b24.y < torch_hand24.y and torch_hand_b24.y > torch_hand_h24.y and is_equal_approx(main.get_prince_torch_light_radius(), 190.0), "S24-1: 황소 손 위치 보정 %.0f (조랑말 %.0f / 해태 %.0f 사이) · 조랑말로 돌아오면 빛 반경 190" % [torch_hand_b24.y, torch_hand24.y, torch_hand_h24.y])
+	main.phase = main.Phase.DUSK_WARNING
+	main.phase_timer = 10.0
+	var dusk_off24: bool = main.is_prince_torch_lit()
+	main.phase_timer = 3.0
+	var dusk_on24: bool = main.is_prince_torch_lit()
+	main.phase = main.Phase.DAY
+	main.phase_timer = 90.0
+	_assert(dusk_off24 == false and dusk_on24 == true and main.is_prince_torch_lit() == false, "S24-1: 해질녘 6초 전 점등(10초 남음 꺼짐 · 3초 남음 켜짐) · 낮이 되면 다시 꺼짐")
+
+	# --- 24-2. 옥 획득처 확대 + 섬 고유 이벤트 + 탐험 반복 해소 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var kinds24: Dictionary = {}
+	var label_cnt24: Dictionary = {}
+	var pc_var24: Dictionary = {}
+	var resource_coins24: Dictionary = {}
+	var npc_coins24: Dictionary = {}
+	for e24 in main.exploration_events:
+		var k24 := str(e24["kind"])
+		kinds24[k24] = int(kinds24.get(k24, 0)) + 1
+		label_cnt24[str(e24["label"])] = int(label_cnt24.get(str(e24["label"]), 0)) + 1
+		var rw24: Dictionary = main.get_exploration_event_reward(e24)
+		if k24 == "peddler_camp":
+			if int(rw24["jades"]) > 0: pc_var24["jade"] = true
+			if int(rw24["coins"]) > 0: pc_var24["coins"] = true
+			if str(rw24.get("story", "")) != "": pc_var24["story"] = true
+			if str(rw24.get("buff", "")) != "": pc_var24["buff"] = true
+		if k24 == "resource_node": resource_coins24[int(rw24["coins"])] = true
+		if k24 == "npc_help": npc_coins24[int(rw24["coins"])] = true
+	var dup_cnt24 := 0
+	for lk24 in label_cnt24:
+		if int(label_cnt24[lk24]) > 1:
+			dup_cnt24 += 1
+	_assert(main.exploration_events.size() == 47 and dup_cnt24 == 0, "S24-2: 탐험 지점 47곳 라벨 전부 고유(중복 %d) — 같은 장소 반복 이름 제거" % dup_cnt24)
+	_assert(int(kinds24.get("peddler_camp", 0)) == 5 and int(kinds24.get("stone_cache", 0)) == 2 and int(kinds24.get("story_cache", 0)) == 1, "S24-2: '보부상이 남긴 짐' 반복 8→5곳(17%→10.6%) · 돌담 자재 2곳·이야기 조각 1곳 신설")
+	_assert(pc_var24.has("coins") and pc_var24.has("jade") and pc_var24.has("story") and pc_var24.has("buff") and resource_coins24.size() >= 2 and npc_coins24.size() >= 2, "S24-2: 반복 장소도 보상 변주 — 보부상 꾸러미(엽전·옥·이야기·버프) · 자원 노드 엽전 %d종 · NPC 엽전 %d종" % [resource_coins24.size(), npc_coins24.size()])
+	_assert(not main.island_jade_site.is_empty() and str(main.island_jade_site["id"]) == "seal_chest_r0" and str(main.island_jade_site["kind"]) == "sealed_chest" and str(main.island_jade_site["label"]) == "유배의 봉인 상자" and is_equal_approx(float(main.island_jade_site["x"]), -8800.0) and int(main.island_jade_site["jades"]) == 2 and int(main.island_jade_site["cost"]) == 2, "S24-2: 유배도 보장 옥 획득처 — '유배의 봉인 상자' 서쪽 근교(-8,800) 2엽전 → 옥 2개 (기존 옥은 전부 동쪽에만 있었음)")
+	_assert(main.island_events.size() == 2 and str(main.island_events[0]["kind"]) == "exile_story" and str(main.island_events[1]["kind"]) == "driftwood_cache" and str(main.island_events[0]["label"]) != str(main.island_events[1]["label"]) and float(main.island_events[0]["x"]) < 0.0 and float(main.island_events[1]["x"]) < 0.0, "S24-2: 유배도 고유 이벤트 2곳 — 유배의 이야기 조각·밀려온 뗏목 자재 더미 (서쪽)")
+	var has_poi24 := false
+	for p24l in main.get_layout_points():
+		if str(p24l["name"]) == "섬옥획득처_seal_chest_r0" or str(p24l["name"]) == "isl_r0_story":
+			has_poi24 = true
+	_assert(has_poi24, "S24-2: 섬 보장 옥 획득처·섬 고유 이벤트가 POI 간격 검사 목록에 포함 (유배도 136곳)")
+	main.king_coins = 10
+	main.king_jades = 0
+	main.vault_jades = 0
+	main.dropped_coins.clear()
+	main.king_x = float(main.island_jade_site["x"])
+	main.drop_coin()
+	var ij_partial24: bool = bool(main.island_jade_site["opened"]) == false and int(main.island_jade_site["coins"]) == 1
+	main.drop_coin()
+	_assert(ij_partial24 and bool(main.island_jade_site["opened"]) == true and main.get_total_jades() == 2 and main.autosave_events.has("open_island_seal_chest_r0"), "S24-2: 보장 옥 획득처 — 2엽전 투입 후 개방, 옥 +2 · 자동 저장")
+	var ij_after24: int = main.get_total_jades()
+	main.drop_coin()
+	_assert(main.get_total_jades() == ij_after24, "S24-2: 개방한 섬 옥 획득처는 재획득 불가 (유한)")
+	main.king_coins = 10
+	main.dropped_coins.clear()
+	var st_ev24: Dictionary = main.island_events[0]
+	main.king_x = float(st_ev24["x"])
+	main.drop_coin()
+	_assert(bool(st_ev24["completed"]) == true and main.story_fragments.has("한양이 불타던 밤") and main.dropped_coins.size() >= 6, "S24-2: 섬 고유 이벤트(이야기 조각) — 1엽전 완료, 이야기 조각 '한양이 불타던 밤' + 엽전 %d닢 바닥" % main.dropped_coins.size())
+	var dr_ev24: Dictionary = main.island_events[1]
+	main.king_coins = 10
+	main.dropped_coins.clear()
+	main.king_x = float(dr_ev24["x"])
+	main.drop_coin()
+	_assert(bool(dr_ev24["completed"]) == true and main.dropped_coins.size() >= 8 and main.story_fragments.size() == 1, "S24-2: 뗏목 자재 더미 — 엽전 %d닢 지급 · 이야기 조각 중복 없음" % main.dropped_coins.size())
+	# 다른 섬: 섬마다 다른 보장 옥 획득처·고유 이벤트·배경
+	main._init_world(1, false)
+	main.game_started = true
+	var js_r1_24: Dictionary = main.island_jade_site.duplicate()
+	var iev_r1_24: Array = main.island_events.duplicate()
+	_assert(str(js_r1_24["kind"]) == "gem_rock" and str(js_r1_24["label"]).contains("보석 바위") and int(js_r1_24["jades"]) == 3 and is_equal_approx(float(js_r1_24["x"]), -9720.0), "S24-2: 더 큰 섬 보장 옥 획득처 — '보석 바위' (1.4배 스케일 x=%.0f, 옥 3)" % float(js_r1_24["x"]))
+	_assert(str(iev_r1_24[0]["kind"]) == "maple_harvest" and str(iev_r1_24[1]["kind"]) == "hunter_hideout" and str(iev_r1_24[0].get("buff", "")) == "morale", "S24-2: 더 큰 섬 고유 이벤트 — 단풍 약초밭(사기 버프)·표범 사냥꾼의 은신처(이야기)")
+	main.king_coins = 10
+	main.dropped_coins.clear()
+	main.king_x = float(iev_r1_24[0]["x"])
+	main.drop_coin()
+	_assert(bool(iev_r1_24[0]["completed"]) == true and is_equal_approx(main.explore_buff_timer, 20.0) and main.explore_buff_kind == "morale" and main.morale_timer >= 19.95, "S24-2: 임시 버프 이벤트 — 20초 사기 버프(공격 쿨다운 단축) 발동")
+	main.step_simulation(0.5)
+	_assert(main.explore_buff_timer < 19.95 and main.explore_buff_timer > 19.0, "S24-2: 임시 버프 타이머 감소 (%.2f초 남음)" % main.explore_buff_timer)
+	main._init_world(2, false)
+	main.game_started = true
+	_assert(str(main.island_jade_site["kind"]) == "tidal_relic" and str(main.island_jade_site["label"]).contains("갯벌") and is_equal_approx(float(main.island_jade_site["x"]), -9145.0) and str(main.island_events[0]["kind"]) == "ferry_map" and str(main.island_events[1]["kind"]) == "mudflat_clam", "S24-2: 강화도 — '갯벌 유물' 보장 옥 획득처(x=%.0f) + 뱃사공 지도·갯벌 조개밭" % float(main.island_jade_site["x"]))
+	main._init_world(3, false)
+	main.game_started = true
+	_assert(str(main.island_jade_site["kind"]) == "palace_report" and str(main.island_jade_site["label"]).contains("궁궐") and is_equal_approx(float(main.island_jade_site["x"]), -8800.0) and str(main.island_events[0]["kind"]) == "ruined_forge" and str(main.island_events[1]["kind"]) == "palace_scroll", "S24-2: 한양 본토 — '궁궐 보고' 보장 옥 획득처 + 불탄 무기고·궁궐 서고 기록")
+
+	# --- 24-3. 인트로 동선: 활잡이 → 세자 상봉 → 보부상 → 본진 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var steps24: Array = main.get_intro_steps()
+	_assert(steps24.size() == 4 and str(steps24[0]["scene"]) == "hanyang_ruins" and str(steps24[1]["scene"]) == "exile_shore" and str(steps24[2]["id"]) == "peddler_gift" and int(steps24[2]["reward_coins"]) == 2 and str(steps24[3]["scene"]) == "base_enter", "S24-3: 인트로 4단계 — 폐허 한양 활잡이 → 세자 상봉 → 보부상 엽전 2닢 → 본진 진입")
+	_assert(str(steps24[0]["text"]).contains("어보") and str(steps24[0]["text"]).contains("활잡이") and str(steps24[2]["text"]).contains("보부상") and bool(main.balance.get_value("intro_flow", "skippable", false)) == true, "S24-3: 스토리 연결(어보 든 활잡이·보부상 지원) · 건너뛰기 가능")
+	_assert(main.intro_active == false and main.intro_completed == true, "S24-3: restart_game은 인트로 없이 바로 시작")
+	var coins_pre24: int = main.king_coins
+	var timer_pre24: float = main.phase_timer
+	main.begin_intro()
+	_assert(main.is_intro_active() == true and main.intro_step_index == 0 and str(main.get_intro_current_step()["id"]) == "hanyang_archer", "S24-3: begin_intro로 첫 장면 시작")
+	main.step_simulation(0.5)
+	_assert(main.intro_active == true and is_equal_approx(main.phase_timer, timer_pre24), "S24-3: 인트로 동안 낮 타이머·시뮬레이션 정지 (phase_timer %.1f 유지)" % main.phase_timer)
+	var skip_ok24: bool = main.skip_intro()
+	main.step_simulation(0.5)
+	_assert(skip_ok24 == true and main.intro_active == false and main.intro_completed == true and main.king_coins == coins_pre24 + 2 and main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.BUILDER) == 1, "S24-3: 인트로 건너뛰기 — 보부상 엽전 2닢은 지급(%d→%d) · 활잡이 1+목수 1 유지" % [coins_pre24, main.king_coins])
+	_assert(main.skip_intro() == false and main.king_coins == coins_pre24 + 2, "S24-3: 스킵은 한 번만 — 중복 지급 없음")
+	main.king_x = 0.0
+	main.move_input_override = 1.0
+	main.step_simulation(0.3)
+	main.move_input_override = 0.0
+	_assert(main.king_x > 20.0, "S24-3: 인트로 종료 후 정상 조작 — 오른쪽 이동 x=%.0f" % main.king_x)
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.wildlife.clear()
+	main.campfire_wildlife_timer = 999.0
+	main.begin_intro()
+	for _i24i in range(130):
+		main.step_simulation(0.1)
+	_assert(main.intro_active == false and main.intro_completed == true and main.king_coins == coins_pre24 + 2 and main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.BUILDER) == 1, "S24-3: 인트로 자동 진행 완료(12초) — 엽전 %d닢 · 시작 구성 활잡이 1+목수 1 유지" % main.king_coins)
+
+	# --- 24-4. 섬별 배경 차별화 + 영토는 배경 성벽으로 ---
+	var bg_styles24: Array = []
+	var bg_fogs24: Array = []
+	var bg_sky24: Array = []
+	var bg_part24: Array = []
+	var isl_jade_kinds24: Array = []
+	var isl_ev_kinds24: Array = []
+	for r24 in range(4):
+		main._init_world(r24, false)
+		main.game_started = true
+		var bp24: Dictionary = main._get_bg_profile()
+		bg_styles24.append(str(bp24.get("style", "")))
+		bg_fogs24.append(float(bp24.get("fog", 0.0)))
+		bg_sky24.append(str(bp24.get("skyline", "")))
+		bg_part24.append(str(bp24.get("particles", "")))
+		isl_jade_kinds24.append(str(main.island_jade_site.get("kind", "")))
+		isl_ev_kinds24.append(str(main.island_events[0].get("kind", "")))
+	_assert(bg_styles24 == ["misty_exile", "maple_hills", "ganghwa_mudflat", "hanyang_ruins"] and bg_sky24 == ["distant_islet", "maple_ridge", "fortress_far", "burned_palace"], "S24-4: 섬별 배경 4종 차별화 — 유배도 안개 섬 · 단풍 능선 · 갯벌 성곽 · 불탄 궁궐 실루엣")
+	_assert(bg_fogs24[2] > bg_fogs24[0] and bg_fogs24[0] > bg_fogs24[1] and bg_part24 == ["mist", "maple", "mist", "ash"], "S24-4: 섬별 대기·입자 — 안개 강화도 %.2f > 유배도 %.2f > 단풍 섬 %.2f · 입자 %s" % [bg_fogs24[2], bg_fogs24[0], bg_fogs24[1], str(bg_part24)])
+	var uniq_j24: Dictionary = {}
+	var uniq_e24: Dictionary = {}
+	for kk in isl_jade_kinds24: uniq_j24[kk] = true
+	for kk in isl_ev_kinds24: uniq_e24[kk] = true
+	_assert(isl_jade_kinds24 == ["sealed_chest", "gem_rock", "tidal_relic", "palace_report"] and isl_ev_kinds24 == ["exile_story", "maple_harvest", "ferry_map", "ruined_forge"] and uniq_j24.size() == 4 and uniq_e24.size() == 4, "S24-4: 섬마다 일어나는 이벤트도 다름 — 보장 옥 4종 · 고유 이벤트 4종 모두 상이")
+	main.restart_game()
+	main.has_quarry_tech = true
+	_assert(bool(main.balance.get_value("territory", "ground_tint", true)) == false and bool(main.get_territory_wall_style()["ground_tint"]) == false, "S24-4: 영토 구분 — 지표면 색칠 폐지(ground_tint=false), 배경 성벽으로 대체")
+	var ws0_24: Dictionary = main.get_territory_wall_style()
+	_assert(int(ws0_24["tier"]) == 0 and str(ws0_24["material"]) == "wood" and is_equal_approx(float(ws0_24["height"]), 26.0), "S24-4: 성벽 0단계(흙·터) — 낮은 나무 울타리 26px")
+	for w24 in main.walls:
+		if not bool(w24.get("outer", false)):
+			w24["tier"] = 1
+	var ws1_24: Dictionary = main.get_territory_wall_style()
+	for w24 in main.walls:
+		if not bool(w24.get("outer", false)):
+			w24["tier"] = 2
+	var ws2_24: Dictionary = main.get_territory_wall_style()
+	for w24 in main.walls:
+		if not bool(w24.get("outer", false)):
+			w24["tier"] = 3
+	var ws3_24: Dictionary = main.get_territory_wall_style()
+	_assert(int(ws1_24["tier"]) == 1 and str(ws1_24["material"]) == "wood" and str(ws1_24["material_label"]).contains("나무") and is_equal_approx(float(ws1_24["height"]), 46.0), "S24-4: 목책(1단계) — 나무 성벽(통나무) 46px")
+	_assert(str(ws2_24["material"]) == "stone" and str(ws2_24["material_label"]).contains("석재") and is_equal_approx(float(ws2_24["height"]), 70.0) and str(ws3_24["material"]) == "stone" and is_equal_approx(float(ws3_24["height"]), 104.0) and is_equal_approx(float(ws3_24["tower_height"]), 128.0), "S24-4: 석벽(2~3단계) — 석재 성곽(성가퀴) 70px→대석성 104px · 경계 탑 128px")
+	_assert(float(ws0_24["height"]) < float(ws1_24["height"]) and float(ws1_24["height"]) < float(ws2_24["height"]) and float(ws2_24["height"]) < float(ws3_24["height"]) and main.get_territory_wall_material(0) == "wood" and main.get_territory_wall_material(1) == "wood" and main.get_territory_wall_material(2) == "stone" and main.get_territory_wall_material(3) == "stone" and main.get_territory_wall_summary_text().contains("석재" ), "S24-4: 업그레이드할수록 배경 성벽이 높고 웅장해짐(26→46→70→104px) · 요약 '%s'" % main.get_territory_wall_summary_text())
+	main.restart_game()
+	for w24 in main.walls:
+		if not bool(w24.get("outer", false)):
+			w24["tier"] = 1
+	for p24w in main.portals:
+		p24w["destroyed"] = true
+	var ow24: Dictionary = main.get_wall_by_id("wall_L2")
+	ow24["tier"] = 2
+	ow24["max_hp"] = 70.0
+	ow24["hp"] = 70.0
+	var wsx_24: Dictionary = main.get_territory_wall_style()
+	_assert(is_equal_approx(float(wsx_24["bounds"].x), -12500.0) and int(wsx_24["left_tier"]) == 2 and int(wsx_24["right_tier"]) == 1 and int(wsx_24["tier"]) == 2 and str(wsx_24["material"]) == "stone", "S24-4: 외성 확장 시 영토 경계(-12,500)의 성벽 티어·재질이 배경 성벽에 반영(좌 석재 2 / 우 목책 1)")
+
+	# --- 24-5. 엽전 주머니 UI (평소 숨김 · 입출 시 등장 · 자동 페이드아웃) ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.units.clear()
+	main.wildlife.clear()
+	main.dokkaebis.clear()
+	var pcfg24: Dictionary = main.balance.data["pouch_ui"]
+	_assert(is_equal_approx(float(pcfg24["linger_sec"]), 2.4) and is_equal_approx(float(pcfg24["fade_sec"]), 0.6) and is_equal_approx(float(pcfg24["drop_linger_sec"]), 1.6) and bool(pcfg24["always_show_jade_panel"]) == true, "S24-5: 주머니 UI 설정 — 대기 2.4초+페이드 0.6초(합 3.0초) · 드롭 1.6초+0.6초(합 2.2초) · 옥 패널은 상시")
+	var ps0_24: Dictionary = main.get_pouch_ui_state()
+	_assert(ps0_24["visible"] == false and is_equal_approx(float(ps0_24["total_visible_sec"]), 3.0) and main.pouch_canvas == null, "S24-5: 평소 플레이 중에는 주머니가 숨겨져 있음(visible=false)")
+	main.king_coins = 10
+	main.pouch_ui_last_coins = 10
+	main.pouch_ui_alpha = 0.0
+	main.pouch_ui_timer = 0.0
+	main.pouch_ui_reason = ""
+	main.add_yeopjeon(3)
+	var ps1_24: Dictionary = main.get_pouch_ui_state()
+	_assert(ps1_24["visible"] == true and str(ps1_24["reason"]) == "gain" and is_equal_approx(float(ps1_24["hide_in_sec"]), 3.0) and int(ps1_24["fx_count"]) >= 1 and main.king_coins == 13, "S24-5: 엽전 획득 시 등장 — reason=gain · 동전 3닢 입장 애니메이션 · 3.0초 뒤 숨김 예정")
+	for _i24g in range(50):
+		main.step_simulation(0.05)
+	var ps2_24: Dictionary = main.get_pouch_ui_state()
+	_assert(ps2_24["visible"] == true and float(ps2_24["alpha"]) > 0.2 and float(ps2_24["alpha"]) < 1.0, "S24-5: 마지막 변화 +2.5초에는 아직 페이드 중(alpha %.2f)" % float(ps2_24["alpha"]))
+	for _i24g in range(12):
+		main.step_simulation(0.05)
+	var ps3_24: Dictionary = main.get_pouch_ui_state()
+	_assert(ps3_24["visible"] == false and float(ps3_24["alpha"]) <= 0.001, "S24-5: 마지막 변화 +3.0초(2.4+0.6)에는 완전히 사라짐")
+	# 지출 감지 (킹 엽전 직접 감소 → step에서 spend 트리거)
+	main.king_coins = 7
+	main.step_simulation(0.05)
+	var ps_spend24: Dictionary = main.get_pouch_ui_state()
+	_assert(ps_spend24["visible"] == true and str(ps_spend24["reason"]) == "spend" and ps_spend24["fx_count"] >= 1, "S24-5: 엽전 지출 시 등장 — reason=spend · 동전 3닢 퇴장 애니메이션")
+	# 드롭 제스처 연동
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.units.clear()
+	main.wildlife.clear()
+	main.dokkaebis.clear()
+	main.king_coins = 10
+	main.pouch_ui_last_coins = 10
+	main.pouch_ui_alpha = 0.0
+	main.pouch_ui_timer = 0.0
+	main.pouch_ui_reason = ""
+	main.handle_world_pointer_press(Vector2(800.0, 300.0), 640.0)
+	main.handle_world_pointer_move(Vector2(800.0, 350.0))
+	main.step_simulation(0.1)
+	var pd1_24: Dictionary = main.get_pouch_ui_state()
+	_assert(main.drop_gesture_active == true and main.king_coins == 9 and pd1_24["visible"] == true and str(pd1_24["reason"]) == "drop" and bool(pd1_24["drop_active"]) == true and is_equal_approx(float(pd1_24["total_visible_sec"]), 2.2), "S24-5: 드롭 제스처 중 주머니 표시 + 떨어지는 동전(남은 주머니 %d/%d) · 해제 후 2.2초 뒤 숨김" % [main.get_pouch_free(), main.get_pouch_max()])
+	main.step_simulation(0.5)
+	var pd2_24: Dictionary = main.get_pouch_ui_state()
+	_assert(pd2_24["visible"] == true and main.king_coins <= 8 and main.drop_gesture_total >= 2, "S24-5: 드롭 유지 중 주머니가 계속 떠 있음 (드롭 누적 %d닢)" % main.drop_gesture_total)
+	main.handle_world_pointer_move(Vector2(800.0, 310.0))
+	main.handle_world_pointer_release()
+	for _i24d in range(40):
+		main.step_simulation(0.05)
+	var pd3_24: Dictionary = main.get_pouch_ui_state()
+	for _i24d in range(6):
+		main.step_simulation(0.05)
+	var pd4_24: Dictionary = main.get_pouch_ui_state()
+	_assert(pd3_24["visible"] == true and pd4_24["visible"] == false, "S24-5: 드롭 제스처 종료 후 — 2.0초에는 보이고 2.3초에는 사라짐 (1.6+0.6=2.2초)")
+
+	# --- 24-6. 세이브 v12 라운드트립 + 디버그 키 (F2~F7) ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.king_coins = 10
+	main.dropped_coins.clear()
+	main.king_x = float(main.island_jade_site["x"])
+	main.drop_coin()
+	main.drop_coin()
+	main.king_coins = 10
+	main.dropped_coins.clear()
+	main.king_x = float(main.island_events[0]["x"])
+	main.drop_coin()
+	main.intro_completed = true
+	main._autosave("s24_roundtrip")
+	_assert(main.load_game() == true and bool(main.island_jade_site.get("opened", false)) == true and bool(main.island_events[0].get("completed", false)) == true and main.story_fragments.has("한양이 불타던 밤") and main.intro_completed == true and main.intro_active == false and int(main._serialize_state().get("version", 0)) == 12, "S24-6: 세이브 v12 라운드트립 — 섬 옥 획득처 개방·섬 이벤트 완료·이야기 조각·인트로 완료 복원")
+	main.debug_mode = true
+	main.restart_game()
+	main.has_quarry_tech = true
+	_assert(main.apply_debug_action("island_jade") == true and is_equal_approx(main.king_x, float(main.island_jade_site["x"])), "S24-6: 디버그 F3 — 보장 옥 획득처로 이동")
+	main.king_x = 0.0
+	_assert(main.apply_debug_action("island_event") == true and is_equal_approx(main.king_x, float(main.island_events[0]["x"])), "S24-6: 디버그 F4 — 섬 고유 이벤트로 이동")
+	var m_before24: String = main.current_mount
+	var nm_ok24: bool = main.apply_debug_action("next_mount")
+	_assert(nm_ok24 == true and m_before24 == "horse" and main.current_mount == "bull", "S24-6: 디버그 F2 — 탈것 순환(조랑말→황소)")
+	var wt_ok24: bool = main.apply_debug_action("wall_tier")
+	_assert(wt_ok24 == true and int(main.walls[0]["tier"]) == 1 and int(main.walls[1]["tier"]) == 1 and str(main.get_territory_wall_style()["material_label"]).contains("나무") and main.get_territory_wall_material(1) == "wood", "S24-6: 디버그 F5 — 성벽 한 단계 올림(배경 성벽 나무 목책)")
+	var pd_ok24: bool = main.apply_debug_action("pouch_demo")
+	_assert(pd_ok24 == true and main.get_pouch_ui_state()["visible"] == true, "S24-6: 디버그 F7 — 엽전 주머니 표시")
+	_assert(main.apply_debug_action("replay_intro") == false, "S24-6: 디버그 F6 replay_intro는 헤드리스에서 비활성 (라이브 전용)")
+	main.debug_mode = false
 
 	main.queue_free()
 
