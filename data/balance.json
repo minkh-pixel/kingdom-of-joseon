@@ -1237,12 +1237,19 @@
       "jade_cost": 2,
       "appear_style": "emerge",
       "appear_sec": 2.6,
-      "appear_banner": "황소가 울부짖으며 달려옵니다!"
+      "appear_banner": "황소가 울부짖으며 달려옵니다!",
+      "habitat_sfx": "mount_bull",
+      "call_radius": 1500.0,
+      "waystone_label": "황소 우리",
+      "hint_near": "황소 울음소리가 들립니다 — 울타리(우리)가 가깝습니다",
+      "hint_mid": "황소 우리 냄새가 납니다 — 이정표 돌탑을 따라가세요",
+      "hint_far": "들판 너머에서 황소 울음소리… 동쪽 들판에 우리가 있습니다",
+      "note": "Sprint 30(34번): 서식지 랜드마크(황소 우리) + 울음소리 단서(call_radius 1500px, mount_bull) + 적시 힌트 + 접근 이정표 돌탑 3기"
     },
     "noru": {
-      "x": 79540.0,
+      "x": 57950.0,
       "region_idx": 2,
-      "label": "노루 샘터 (강화도 동쪽 끝)",
+      "label": "노루 샘터 (강화도 동쪽 물가)",
       "discover_radius": 105.0,
       "unlock_cost": 3,
       "required_town_tier": 0,
@@ -1250,7 +1257,14 @@
       "jade_cost": 3,
       "appear_style": "emerge",
       "appear_sec": 3.0,
-      "appear_banner": "노루가 샘터에서 뛰어나옵니다!"
+      "appear_banner": "노루가 샘터에서 뛰어나옵니다!",
+      "habitat_sfx": "mount_noru",
+      "call_radius": 1500.0,
+      "waystone_label": "노루 샘터",
+      "hint_near": "노루 울음소리가 들립니다 — 샘터가 가깝습니다",
+      "hint_mid": "노루 샘터 물소리가 납니다 — 이정표 돌탑을 따라가세요",
+      "hint_far": "강화도 동쪽 물가에 노루 샘터가 있습니다 — 이정표를 따라가세요",
+      "note": "Sprint 30(34번): 서식지 랜드마크(노루 샘터) + 울음소리 단서(call_radius 1500px, mount_noru) + 적시 힌트 + 접근 이정표 돌탑 3기"
     },
     "tiger": {
       "x": 27260.0,
@@ -1264,7 +1278,14 @@
       "requires_hangang": true,
       "appear_style": "emerge",
       "appear_sec": 3.2,
-      "appear_banner": "호랑이가 굴에서 포효하며 걸어 나옵니다!"
+      "appear_banner": "호랑이가 굴에서 포효하며 걸어 나옵니다!",
+      "habitat_sfx": "mount_tiger",
+      "call_radius": 1500.0,
+      "waystone_label": "호랑이 바위굴",
+      "hint_near": "호랑이 포효가 들립니다 — 바위굴이 가깝습니다",
+      "hint_mid": "산등성이에서 포효가 납니다 — 이정표 돌탑을 따라가세요",
+      "hint_far": "산등성 너머에서 호랑이 포효… 동쪽 산등성이에 바위굴이 있습니다",
+      "note": "Sprint 30(34번): 서식지 랜드마크(호랑이 바위굴) + 울음소리 단서(call_radius 1500px, mount_tiger) + 적시 힌트 + 접근 이정표 돌탑 3기"
     },
     "haetae": {
       "x": 42932.0,
@@ -1278,8 +1299,16 @@
       "requires_hangang": true,
       "appear_style": "descend",
       "appear_sec": 3.8,
-      "appear_banner": "해태 강림! 구름을 가르고 하늘에서 내려옵니다!"
-    }
+      "appear_banner": "해태 강림! 구름을 가르고 하늘에서 내려옵니다!",
+      "habitat_sfx": "mount_haetae",
+      "call_radius": 1500.0,
+      "waystone_label": "해태 석상 제단",
+      "hint_near": "해태의 울림이 들립니다 — 석상 제단이 가깝습니다",
+      "hint_mid": "바람에 신령한 울림이 납니다 — 이정표 돌탑을 따라가세요",
+      "hint_far": "황무지 너머에서 해태의 울림… 동쪽 황무지 제단에 있습니다",
+      "note": "Sprint 30(34번): 서식지 랜드마크(해태 석상 제단) + 울음소리 단서(call_radius 1500px, mount_haetae) + 적시 힌트 + 접근 이정표 돌탑 3기"
+    },
+    "_note": "탈것 서식지: 섬마다 1곳 · 발견 반경 105px · 옥 봉헌으로 해금 · Sprint 30에서 노루 샘터를 79,540 → 57,950(런타임 65,667px)으로 당기고 돌탑·소리·힌트 단서를 붙임"
   },
   "signposts": [
     {
@@ -3853,46 +3882,75 @@
   },
   "intro_flow": {
     "skippable": true,
+    "total_sec": 27.0,
     "steps": [
       {
         "id": "hanyang_archer",
         "title": "폐허의 한양, 어보를 든 활잡이",
         "text": "도깨비에게 점령된 한양. 충신 활잡이 한 명이 어보를 품에 안고 유배된 세자를 찾아 밤길을 달려왔습니다.",
         "scene": "hanyang_ruins",
-        "sec": 3.0,
+        "sec": 6.5,
         "speaker": "활잡이",
-        "reward_coins": 0
+        "reward_coins": 0,
+        "cam_from": -70.0,
+        "cam_to": 110.0,
+        "fade_in": 0.8,
+        "fade_out": 0.6,
+        "caption_delay": 0.9,
+        "caption_type_sec": 2.6,
+        "note": "불타는 궁궐 앞 — 활잡이가 왼쪽에서 달려와(0.35~4.25초) 멈춰 서고, 4.6초에 품의 어보가 금빛으로 빛난다. 카메라가 오른쪽(궁궐)으로 천천히 패닝."
       },
       {
         "id": "meet_prince",
         "title": "유배도, 세자를 만나다",
         "text": "활잡이: \"세자 저하, 어보를 가지고 왔습니다. 이 섬에서 첫 불씨를 지펴 조선을 되찾으셔야 합니다.\"",
         "scene": "exile_shore",
-        "sec": 3.0,
+        "sec": 7.0,
         "speaker": "활잡이",
-        "reward_coins": 0
+        "reward_coins": 0,
+        "cam_from": 60.0,
+        "cam_to": -30.0,
+        "fade_in": 0.8,
+        "fade_out": 0.6,
+        "caption_delay": 1.1,
+        "caption_type_sec": 2.6,
+        "note": "유배도 물가 — 세자가 서 있고 활잡이가 달려와(0.4~3.8초) 멈춘 뒤, 4.8~5.8초에 어보가 활잡이→세자로 호를 그리며 건네진다."
       },
       {
         "id": "peddler_gift",
         "title": "길 위의 보부상",
         "text": "보부상: \"한양 가는 길은 험하지요. 이 엽전 두 닢과 안내라도 챙겨 가시오.\" — 엽전 2닢과 길 안내를 받았습니다.",
         "scene": "peddler_road",
-        "sec": 3.2,
+        "sec": 7.0,
         "speaker": "보부상",
-        "reward_coins": 2
+        "reward_coins": 2,
+        "cam_from": 40.0,
+        "cam_to": -20.0,
+        "fade_in": 0.8,
+        "fade_out": 0.6,
+        "caption_delay": 1.0,
+        "caption_type_sec": 2.6,
+        "note": "숲길 — 세자 일행(왼쪽)과 보부상(오른쪽)이 서로에게 걸어와 멈추고(0.4~3.3초), 3.8초부터 엽전 2닢이 시차를 두고 호를 그리며 건네진다."
       },
       {
         "id": "enter_base",
         "title": "본진 도착",
         "text": "세자는 활잡이와 목수 한 명을 거느리고 본진에 첫 불씨를 지폈습니다. 해가 지기 전에 성벽을 쌓고 백성을 모으세요.",
         "scene": "base_enter",
-        "sec": 2.8,
+        "sec": 6.5,
         "speaker": "세자",
-        "reward_coins": 0
+        "reward_coins": 0,
+        "cam_from": -70.0,
+        "cam_to": 15.0,
+        "fade_in": 0.9,
+        "fade_out": 0.7,
+        "caption_delay": 1.0,
+        "caption_type_sec": 2.4,
+        "note": "본진 — 세자·활잡이가 걸어 들어와(0.4~3.4초) 모닥불에 불이 붙고(1.5초부터), 목수가 망치질을 이어 간다."
       }
     ],
     "skip_banner": "인트로를 건너뛰었습니다 — 본진에서 바로 시작합니다",
-    "note": "새 게임 시작 시 4단계 인트로(활잡이→세자→보부상→본진) · Esc/Enter/건너뛰기 버튼으로 스킵 가능 · 보부상 엽전 2닢은 스킵해도 지급 · 종료 후 활잡이 1+목수 1 시작 구성 유지"
+    "note": "Sprint 30(32번) 재설계: 4장면 총 27.0초(6.5·7.0·7.0·6.5) · 장면마다 페이드 인/아웃 · 카메라 패닝 · 인물 등장/이동 · 불티/물결/불씨 · 자막 타이핑 · Esc/Enter/Space/건너뛰기 버튼으로 스킵 · 보부상 엽전 2닢은 스킵해도 1회 지급 · 종료 후 활잡이 1+목수 1 시작 구성 유지"
   },
   "play_notify": {
     "max_simultaneous": 1,

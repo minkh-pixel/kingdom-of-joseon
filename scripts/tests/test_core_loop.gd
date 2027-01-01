@@ -3473,7 +3473,7 @@ func _init() -> void:
 	var noru19 := float(main.balance.data["mount_sites"]["noru"]["x"])
 	var ch6x19 := float(main.jade_chests[5]["x"])
 	_assert(absf(ha19 - 42932.0) < 1.0 and absf(ha19 / 130.0 - 330.2) < 0.2 and absf(ha19 / 260.0 - 165.1) < 0.2 and absf(ha19 / 390.0 - 110.1) < 0.2, "S19/S21/S23: 한양 해태 제단(42,932 — 데이터) · 조랑말 걷기 %.1f초 · 달리기 %.1f초 · 전력질주 %.1f초" % [ha19 / 130.0, ha19 / 260.0, ha19 / 390.0])
-	_assert(absf(noru19 - 79540.0) < 1.0 and absf(noru19 / 130.0 - 611.8) < 0.2 and absf(noru19 / 260.0 - 305.9) < 0.2, "S19/S21/S23: 강화도 노루 샘터(79,540 — 데이터) · 조랑말 걷기 %.1f초 · 달리기 %.1f초" % [noru19 / 130.0, noru19 / 260.0])
+	_assert(absf(noru19 - 57950.0) < 1.0 and absf(noru19 / 130.0 - 445.8) < 0.2 and absf(noru19 / 260.0 - 222.9) < 0.2, "S19/S21/S23 → S30-34: 강화도 노루 샘터(79,540 → 57,950 데이터, 의도된 조정) · 조랑말 걷기 %.1f초 · 달리기 %.1f초" % [noru19 / 130.0, noru19 / 260.0])
 	_assert(absf(ch6x19 - 80395.0) < 1.0 and absf(ch6x19 / 260.0 - 309.2) < 0.2 and absf(ch6x19 / 310.0 - 259.3) < 0.2, "S19/S21: 본진→끝 보석 상자(80,395px) 조랑말 달리기 %.1f초 · 해태 달리기 %.1f초" % [ch6x19 / 260.0, ch6x19 / 310.0])
 
 	# --- 19-2. 획득 전 기본 이동 수단 = 조랑말 (다른 탈것은 처음부터 없음) ---
@@ -4178,9 +4178,9 @@ func _init() -> void:
 	var d_sign1_21 := 10948.0
 	var d_outer1_21 := 12500.0
 	var d_haetae21 := 42932.0
-	var d_cheong21 := 79540.0
+	var d_cheong21 := 57950.0
 	_assert(absf(d_wall21 / 260.0 - 3.9) < 0.05 and absf(d_sgate21 / 260.0 - 13.4) < 0.05 and absf(d_portal21 / 260.0 - 27.2) < 0.1 and absf(d_sign1_21 / 260.0 - 42.1) < 0.1 and absf(d_outer1_21 / 260.0 - 48.1) < 0.1, "S21-6: 본진→주요 지점 달리기(말 260) — 성벽 3.9초 · 작은 귀문 13.4초 · 큰 귀문 27.2초 · 첫 외곽 이정표 42.1초 · 외성1 48.1초 (모두 낮 90초 안)")
-	_assert(absf(d_haetae21 / 330.0 - 130.1) < 0.1 and absf(d_cheong21 / 330.0 - 241.0) < 0.2 and absf(d_haetae21 / 260.0 - 165.1) < 0.1 and absf(d_cheong21 / 260.0 - 305.9) < 0.2, "S21-6/S23: 먼 지점 이동 — 해태 제단 42,932px 노루 달리기 130.1초·조랑말 달리기 165.1초 · 노루 샘터 79,540px 노루 달리기 241.0초·조랑말 305.9초 (다일 탐험 + 이정표 귀환)")
+	_assert(absf(d_haetae21 / 330.0 - 130.1) < 0.1 and absf(d_cheong21 / 330.0 - 175.6) < 0.2 and absf(d_haetae21 / 260.0 - 165.1) < 0.1 and absf(d_cheong21 / 260.0 - 222.9) < 0.2, "S21-6/S23 → S30-34: 먼 지점 이동 — 해태 제단 42,932px 노루 달리기 130.1초·조랑말 달리기 165.1초 · 노루 샘터 57,950px(조정) 노루 달리기 175.6초·조랑말 222.9초 (다일 탐험 + 이정표 귀환)")
 	_assert(absf(d_sgate21 / 130.0 - 26.7) < 0.1 and absf(d_portal21 / 130.0 - 54.5) < 0.1 and absf(d_sign1_21 / 130.0 - 84.2) < 0.1, "S21-6: 걷기(말 130) 기준 — 작은 귀문 26.7초 · 큰 귀문 54.5초 · 첫 외곽 이정표 84.2초 (< 낮 90초)")
 	# 하루 길이·웨이브 밸런스: 하루 90/15/75 유지 · 큰 귀문→성벽 도달 시간이 밤(75초)의 절반 이내
 	var portal_walk21 := (d_portal21 - d_wall21) / 190.0
@@ -5057,9 +5057,9 @@ func _init() -> void:
 	main.wildlife.clear()
 	main.campfire_wildlife_timer = 999.0
 	main.begin_intro()
-	for _i24i in range(130):
+	for _i24i in range(280):
 		main.step_simulation(0.1)
-	_assert(main.intro_active == false and main.intro_completed == true and main.king_coins == coins_pre24 + 2 and main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.BUILDER) == 1, "S24-3: 인트로 자동 진행 완료(12초) — 엽전 %d닢 · 시작 구성 활잡이 1+목수 1 유지" % main.king_coins)
+	_assert(main.intro_active == false and main.intro_completed == true and main.king_coins == coins_pre24 + 2 and main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.BUILDER) == 1, "S24-3: 인트로 자동 진행 완료(Sprint 30 재설계로 12초→27초) — 엽전 %d닢 · 시작 구성 활잡이 1+목수 1 유지" % main.king_coins)
 
 	# --- 24-4. 섬별 배경 차별화 + 영토는 배경 성벽으로 ---
 	var bg_styles24: Array = []
@@ -6908,6 +6908,227 @@ func _init() -> void:
 	var n6_29: String = main.get_play_notify_text()
 	var pcfg29: Dictionary = main.balance.data.get("play_notify", {})
 	_assert(n5_29.contains("활 상점") and n6_29.contains("출항") and int(pcfg29.get("max_simultaneous", 0)) == 1 and float(main._play_notify_duration(95)) >= 3.5 and float(main._play_notify_duration(50)) <= 2.5 and int(pcfg29.get("nameplate_max", 0)) >= 8 and float(pcfg29.get("nameplate_radius", 0.0)) <= 600.0, "S29-5: 근처 활 상점 힌트(60) · 출항 가능(88) 알림 · 규칙 설정 — 동시 1줄 · 위험 3.5초/힌트 2.5초 · 이름표 반경 %.0fpx·최대 %d개 [%s / %s]" % [float(pcfg29.get("nameplate_radius", 0.0)), int(pcfg29.get("nameplate_max", 0)), n5_29, n6_29])
+
+	# =========================================================
+	# [Sprint 30] 32) 인트로 애니메이션 재설계 · 30) 성능 캐시 · 33) 밸런스/오류 점검 · 34) 탈것 발견 랜드마크
+	# =========================================================
+	# --- 30-32. 인트로: 장면별 호흡(카메라 패닝·등장·페이드·자막 타이핑) ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.wildlife.clear()
+	main.campfire_wildlife_timer = 999.0
+	var steps32: Array = main.get_intro_steps()
+	var total32: float = main.get_intro_total_sec()
+	_assert(steps32.size() == 4 and is_equal_approx(total32, 27.0), "S30-32: 인트로 4장면 총 재생 %.1f초 (기존 12.0초에서 27.0초로 확대)" % total32)
+	_assert(is_equal_approx(float(steps32[0]["sec"]), 6.5) and is_equal_approx(float(steps32[1]["sec"]), 7.0) and is_equal_approx(float(steps32[2]["sec"]), 7.0) and is_equal_approx(float(steps32[3]["sec"]), 6.5) and float(steps32[0].get("cam_from", 0.0)) != float(steps32[0].get("cam_to", 0.0)) and float(steps32[1].get("cam_from", 0.0)) != float(steps32[1].get("cam_to", 0.0)) and float(steps32[2].get("cam_from", 0.0)) != float(steps32[2].get("cam_to", 0.0)) and float(steps32[3].get("cam_from", 0.0)) != float(steps32[3].get("cam_to", 0.0)), "S30-32: 장면 체류 6.5·7.0·7.0·6.5초 + 네 장면 모두 카메라 패닝(cam_from→cam_to)")
+	_assert(float(steps32[0].get("fade_in", 0.0)) > 0.0 and float(steps32[0].get("fade_out", 0.0)) > 0.0 and float(steps32[0].get("caption_delay", 0.0)) > 0.0 and float(steps32[0].get("caption_type_sec", 0.0)) > 0.0 and int(steps32[2].get("reward_coins", 0)) == 2, "S30-32: 장면마다 페이드 인/아웃·자막 지연·타이핑 시간, 보부상 장면 보상 2닢 유지")
+	main.begin_intro()
+	var st32a: Dictionary = main.get_intro_stage_state()
+	_assert(is_equal_approx(float(st32a["fade"]), 1.0) and is_equal_approx(float(st32a["cam_pan"]), float(steps32[0]["cam_from"])) and is_equal_approx(float(st32a["caption_reveal"]), 0.0) and main.intro_caption_text == "", "S30-32: 장면 시작 — 페이드 인(검은 화면 100%%) · 카메라 %.0f · 자막 타이핑 전" % float(st32a["cam_pan"]))
+	for _i32a in range(20):
+		main.step_simulation(0.1)
+	var st32b: Dictionary = main.get_intro_stage_state()
+	var full32 := str(steps32[0]["text"])
+	var txt32: String = main.intro_caption_text
+	_assert(float(st32b["fade"]) <= 0.001 and txt32.length() > 0 and txt32.length() < full32.length() and full32.begins_with(txt32) and float(st32b["cam_pan"]) > float(st32a["cam_pan"]), "S30-32: 2초 시점 — 페이드 끝 · 카메라 패닝 진행(%.0f→%.0f) · 자막 타이핑 중(%d/%d자)" % [float(st32a["cam_pan"]), float(st32b["cam_pan"]), txt32.length(), full32.length()])
+	for _i32b in range(21):
+		main.step_simulation(0.1)
+	_assert(main.intro_caption_text == full32 and is_equal_approx(float(main.get_intro_stage_state()["caption_reveal"]), 1.0), "S30-32: 4.1초 시점 — 자막 타이핑 완료(전문 표시, %d자)" % full32.length())
+	var _guard32 := 0
+	while main.intro_step_index == 0 and _guard32 < 100:
+		main.step_simulation(0.1)
+		_guard32 += 1
+	var st32c: Dictionary = main.get_intro_stage_state()
+	_assert(main.intro_step_index == 1 and main.intro_active == true and float(main.intro_step_elapsed) < 0.25 and float(st32c["fade"]) > 0.5 and str(main.get_intro_current_step()["scene"]) == "exile_shore", "S30-32: 6.5초 뒤 2번째 장면(유배도 물가)으로 자동 전환 — 새 장면도 페이드 인(%.2f)부터" % float(st32c["fade"]))
+	var sc32 := str(main.get_intro_current_step()["scene"])
+	var _sc32_check: bool = sc32 == "exile_shore"
+	# 3번째 장면(보부상, 누적 13.5초) 중간에서 건너뛰기 → 엽전 2닢 1회만
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.wildlife.clear()
+	main.campfire_wildlife_timer = 999.0
+	main.begin_intro()
+	for _i32d in range(140):
+		main.step_simulation(0.1)
+	_assert(main.intro_active == true and main.intro_step_index == 2 and str(main.get_intro_current_step()["id"]) == "peddler_gift" and main.king_coins == 10, "S30-32: 14초 시점 — 3번째 장면(보부상) 진행 중 · 보부상 보상은 아직 지급 전(엽전 %d)" % main.king_coins)
+	var skip32: bool = main.skip_intro()
+	_assert(skip32 == true and main.intro_active == false and main.intro_completed == true and main.king_coins == 12 and main.skip_intro() == false and main.king_coins == 12, "S30-32: 3번째 장면에서 건너뛰기 — 보부상 엽전 2닢 1회만 지급(%d→%d) · 중복 없음" % [10, main.king_coins])
+	# 스킵 키(Esc/Enter/Space) 유지
+	for _k32 in ["space", "enter", "escape"]:
+		main.restart_game()
+		main.has_quarry_tech = true
+		main.begin_intro()
+		main.step_simulation(0.4)
+		var ev32 := InputEventKey.new()
+		ev32.pressed = true
+		match str(_k32):
+			"space": ev32.keycode = KEY_SPACE
+			"enter": ev32.keycode = KEY_ENTER
+			_: ev32.keycode = KEY_ESCAPE
+		main._unhandled_input(ev32)
+		_assert(main.intro_active == false and main.intro_completed == true and main.king_coins == 12, "S30-32: 인트로 스킵 키 %s → 즉시 본진 시작 · 엽전 %d닢" % [str(_k32), main.king_coins])
+	# 전체 자동 재생(27초) → 완료 · 엽전 2닢 · 활잡이 1+목수 1
+	main.restart_game()
+	main.has_quarry_tech = true
+	main.wildlife.clear()
+	main.campfire_wildlife_timer = 999.0
+	main.begin_intro()
+	for _i32e in range(280):
+		main.step_simulation(0.1)
+	_assert(main.intro_active == false and main.intro_completed == true and main.intro_time >= 27.0 and main.king_coins == 12 and main.count_units(main.Job.ARCHER) == 1 and main.count_units(main.Job.BUILDER) == 1, "S30-32: 인트로 27초 자동 재생 완료(%.1f초) — 엽전 %d닢 · 활잡이 1+목수 1 시작 구성" % [main.intro_time, main.king_coins])
+	_assert(is_equal_approx(float(main.balance.get_value("intro_flow", "total_sec", 0.0)), 27.0) and str(main.balance.get_value("intro_flow", "steps", [])[0].get("note", "")).contains("패닝"), "S30-32: balance.json intro_flow에 총 시간(27.0)과 장면별 연출 노트 기록")
+
+	# --- 30-30. 성능 캐시 정확성 (캐시 값 == 원래 순회 계산) ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var brute_ok30 := true
+	for cx30 in [-900.0, -301.0, 0.0, 145.0, 420.5, 1000.0, 3200.0, 5000.0]:
+		var brute30 := 1.0
+		for tt30 in main.trees:
+			if bool(tt30.get("alive", true)) and absf(cx30 - float(tt30["x"])) <= float(tt30.get("radius", 68.0)):
+				brute30 = float(tt30.get("slow_mult", 0.85))
+				break
+		if not is_equal_approx(main.get_tree_slow_mult_at(cx30), brute30):
+			brute_ok30 = false
+	_assert(brute_ok30, "S30-30: 나무 감속 정렬 인덱스(이진 탐색) 결과가 전체 순회와 동일 — 대표 8지점")
+	var t_cut30: Dictionary = main.trees[0]
+	var tx30 := float(t_cut30["x"])
+	var before30: float = main.get_tree_slow_mult_at(tx30)
+	main._cut_tree(t_cut30, -1)
+	var after30: float = main.get_tree_slow_mult_at(tx30)
+	_assert(before30 < 1.0 and is_equal_approx(after30, 1.0), "S30-30: 나무 벌목 즉시 캐시 무효화 — 감속 %.2f → %.2f" % [before30, after30])
+	var cfg_ok30 := true
+	for vid30 in ["normal", "swift", "flyer", "brute", "thief"]:
+		var a30: Dictionary = main.get_variant_cfg(vid30)
+		var b30: Dictionary = main.balance.get_value("dokkaebi", "variants", {}).get(vid30, {})
+		if str(a30.get("label", "?")) != str(b30.get("label", "?")):
+			cfg_ok30 = false
+	_assert(cfg_ok30 and str(main.get_variant_cfg("brute").get("label", "")) == "거대 도깨비", "S30-30: 도깨비 변종 설정 캐시 == balance.json")
+	# _find_closest_dokkaebi 캐시 == 순회 계산
+	main.dokkaebis.clear()
+	main._spawn_dokkaebi(-1, "normal")
+	main._spawn_dokkaebi(1, "swift")
+	main._spawn_dokkaebi(-1, "flyer")
+	main.dokkaebis[0]["x"] = -300.0
+	main.dokkaebis[1]["x"] = 120.0
+	main.dokkaebis[2]["x"] = 90.0
+	main._dok_pos_active = true
+	main._rebuild_dok_pos_cache()
+	var cached30: int = main._find_closest_dokkaebi(100.0, 400.0, false)
+	var manual30 := -1
+	for di30 in range(main.dokkaebis.size()):
+		var e30: Dictionary = main.dokkaebis[di30]
+		if bool(e30.get("flying", false)):
+			continue
+		if absf(float(e30["x"]) - 100.0) <= 400.0:
+			manual30 = di30
+	_assert(cached30 == manual30 and cached30 == 1 and main._find_closest_dokkaebi(100.0, 400.0, true) == 2, "S30-30: _find_closest_dokkaebi 캐시(비행 제외/포함) == 순회 결과 (idx %d)" % cached30)
+	main._dok_pos_active = false
+	# 무관 어그로 캐시 == 전체 순회
+	main.units.clear()
+	main._spawn_unit(main.Job.OFFICER, -200.0)
+	main._spawn_unit(main.Job.OFFICER, 50.0)
+	main._spawn_unit(main.Job.PEASANT, 10.0)
+	main.units[0]["officer_mode"] = "block"
+	main.units[1]["officer_mode"] = "idle"
+	main._rebuild_officer_unit_indices()
+	var t30a: int = main._find_taunting_officer(0.0, 500.0)
+	main.units[0]["officer_mode"] = "idle"
+	main.units[1]["officer_mode"] = "block"
+	var t30b: int = main._find_taunting_officer(0.0, 500.0)
+	main.units[1]["officer_mode"] = "idle"
+	var t30c: int = main._find_taunting_officer(0.0, 500.0)
+	_assert(t30a == 0 and t30b == 1 and t30c == -1, "S30-30: 몸빵 무관 인덱스 캐시 — block 무관만 어그로 (결과 %d·%d·%d)" % [t30a, t30b, t30c])
+	# 사냥 탐색 범위 프레임 메모 == 직접 계산
+	main._unit_frame_tick += 1
+	var hr30a: float = main.get_archer_hunt_search_range(0.0)
+	var hr30b: float = main.get_archer_hunt_search_range(500.0)
+	_assert(is_equal_approx(hr30a, hr30b) and hr30a >= 650.0, "S30-30: 사냥 탐색 범위 프레임 상수 메모 (%.0fpx)" % hr30a)
+
+	# --- 30-31. 그래픽 프로토타입(저비용 연출) ---
+	_assert(main.has_method("_draw_accent_glows") and main.has_method("_draw_drifting_fog") and main.has_method("_draw_foreground_reeds"), "S30-31: 그래픽 프로토타입 함수 — 귀문 보랏빛 글로우 · 흐르는 안개 · 전경 갈대 실루엣")
+
+	# --- 30-33. 밸런스·경제 점검 (수치 불변식) ---
+	var eco33: Dictionary = main.balance.data.get("economy", {})
+	var ws33: Dictionary = main.balance.data.get("wave_scaling", {})
+	var farm3: float = 20.0 + maxf(0.0, 3.0 - 3.0) * float(eco33.get("farm_interval_extra_sec_per_day_after_3", 4.0))
+	var farm9: float = minf(float(eco33.get("farm_interval_cap_sec", 36.0)), 20.0 + 6.0 * float(eco33.get("farm_interval_extra_sec_per_day_after_3", 4.0)))
+	_assert(int(eco33.get("upkeep_start_day", 3)) == 3 and is_equal_approx(float(eco33.get("upkeep_growth_per_day_after_3", 0.08)), 0.08) and is_equal_approx(float(eco33.get("upkeep_max_mult", 2.0)), 2.0) and is_equal_approx(farm3, 20.0) and is_equal_approx(farm9, 36.0), "S30-33: 유지비 3일차 시작·하루 +8%%·상한 x2, 농사 주기 20→36초(9일차 상한)")
+	_assert(ws33.get("base_by_day", [])[0] == 4 and ws33.get("base_by_day", [])[9] == 30 and int(ws33.get("scaled_cap", 0)) == 50 and int(ws33.get("dual_pressure", {}).get("from_day", 0)) == 3 and is_equal_approx(float(ws33.get("spawn_interval", {}).get("min", 0.0)), 0.8), "S30-33: 웨이브 곡선 1일 4 → 10일 30 (상한 50) · 3일차부터 양쪽 동시 압박 · 스폰 간격 최소 0.8초")
+	var jade_cost33 := 0
+	for mk33 in ["bull", "noru", "tiger", "haetae"]:
+		jade_cost33 += int(main.balance.data["mounts"][mk33].get("jade_cost", 0))
+	jade_cost33 += int(main.balance.data["hermit"].get("jade_cost", 0))
+	for st33 in main.balance.data.get("stone_statues", []):
+		jade_cost33 += int(st33.get("jade_cost", 0))
+	var jade_avail33 := int(main.balance.data["regions"][0].get("island_jade_site", {}).get("jades", 0))
+	for jc33 in main.balance.data.get("jade_chests", []):
+		jade_avail33 += int(jc33.get("jades", 0))
+	_assert(jade_cost33 == 19 and jade_avail33 >= jade_cost33, "S30-33: 옥 총비용 %d개 ≤ 유배도 한 섬의 기본 획득처(보장 %d + 상자 %d) — 소프트락 없음" % [jade_cost33, int(main.balance.data["regions"][0].get("island_jade_site", {}).get("jades", 0)), jade_avail33 - int(main.balance.data["regions"][0].get("island_jade_site", {}).get("jades", 0))])
+	_assert(str(main.balance.data.get("shipyard", {}).get("ship_name", "")) == "판옥선" and int(main.balance.data.get("shipyard", {}).get("total_cost", 0)) == 12, "S30-33: 판옥선 수리 12엽전 (4+4+4) — 단계·비용 유지")
+
+	# --- 30-34. 탈것 발견 단서: 서식지 소리·돌탑·힌트 + 노루 샘터 위치 조정 ---
+	main.restart_game()
+	main.has_quarry_tech = true
+	var ms34: Dictionary = main.balance.data.get("mount_sites", {})
+	var audit34_ok := true
+	for mk34 in ["bull", "noru", "tiger", "haetae"]:
+		var mm34: Dictionary = ms34.get(mk34, {})
+		if str(mm34.get("habitat_sfx", "")) == "" or float(mm34.get("call_radius", 0.0)) <= 0.0 or str(mm34.get("hint_near", "")) == "" or str(mm34.get("hint_mid", "")) == "" or str(mm34.get("hint_far", "")) == "" or str(mm34.get("waystone_label", "")) == "":
+			audit34_ok = false
+	_assert(audit34_ok and int(ms34["bull"].get("region_idx", -1)) == 1 and int(ms34["noru"].get("region_idx", -1)) == 2 and int(ms34["tiger"].get("region_idx", -1)) == 3 and int(ms34["haetae"].get("region_idx", -1)) == 3 and is_equal_approx(float(ms34["bull"]["x"]), 5380.0) and is_equal_approx(float(ms34["noru"]["x"]), 57950.0) and is_equal_approx(float(ms34["tiger"]["x"]), 27260.0) and is_equal_approx(float(ms34["haetae"]["x"]), 42932.0), "S30-34: 탈것 4종 서식지 감사 — 황소 5380(2섬) · 노루 57950(강화도, 79540→조정) · 호랑이 27260 · 해태 42932(한양) + 소리·힌트·돌탑 필드")
+	_assert(int(ms34["bull"].get("jade_cost", 0)) == 2 and int(ms34["noru"].get("jade_cost", 0)) == 3 and int(ms34["tiger"].get("jade_cost", 0)) == 3 and int(ms34["haetae"].get("jade_cost", 0)) == 4 and int(ms34["tiger"].get("required_town_tier", 0)) == 2 and int(ms34["tiger"].get("required_small_gate_breached", 0)) == 1 and bool(ms34["tiger"].get("requires_hangang", false)) and bool(ms34["haetae"].get("requires_hangang", false)), "S30-34: 해금 비용 황소 2·노루 3·호랑이 3·해태 4옥 + 후반 조건(본진 2단계·작은 귀문 1곳·한강 뱃길)")
+	# 2섬(더 큰 섬)에서 황소 서식지 — 런타임 스케일 반영 확인
+	main._init_world(1, false)
+	main.game_started = true
+	var bull34: Dictionary = main._get_mount_site_runtime("bull")
+	_assert(not bull34.is_empty() and absf(float(bull34["x"]) - (6500.0 + (5380.0 - 6500.0))) < 1.0 and str(bull34.get("habitat_sfx", "")) == "mount_bull" and is_equal_approx(float(bull34.get("call_radius", 0.0)), 1500.0), "S30-34: 2섬 황소 우리 런타임 배치 x=%.0f · 울음소리 단서(mount_bull, 반경 %.0fpx)" % [float(bull34.get("x", 0.0)), float(bull34.get("call_radius", 0.0))])
+	var ws34: Array = main.get_mount_waystones("bull")
+	_assert(ws34.size() == 3 and float(ws34[0]) < float(ws34[1]) and float(ws34[1]) < float(ws34[2]) and absf(float(ws34[2]) - (float(bull34["x"]) - 500.0)) < 1.0, "S30-34: 접근 이정표 돌탑 3기 — 서식지 500·1000·1500px 앞 (%.0f → %.0f → %.0f)" % [float(ws34[0]), float(ws34[1]), float(ws34[2])])
+	# 소리 단서: 반경 안 → 울림 / 밖 → 없음 / 발견 후 → 없음
+	main.units.clear()
+	main.dokkaebis.clear()
+	main._mount_sites_runtime[0]["call_timer"] = 0.0
+	var calls_before34: int = main.mount_call_count
+	main.king_x = float(bull34["x"]) - 400.0
+	main._update_mount_habitat_cues(0.1)
+	var calls_in34: int = main.mount_call_count
+	main._update_mount_habitat_cues(0.1)
+	_assert(calls_in34 == calls_before34 + 1 and main.mount_call_count == calls_in34 and is_equal_approx(float(main._mount_sites_runtime[0]["call_timer"]), 6.4), "S30-34: 서식지 400px — 울음소리 단서 1회 울림 · 6.5초 쿨다운(연속 타지 않음)")
+	main.king_x = float(bull34["x"]) - 6000.0
+	main._mount_sites_runtime[0]["call_timer"] = 0.0
+	main._update_mount_habitat_cues(0.1)
+	_assert(main.mount_call_count == calls_in34, "S30-34: 서식지 6000px 밖 — 울음소리 없음")
+	# 적시 힌트: 멀리 → 방향·거리 힌트, 가까이 → 소리·랜드마크 힌트, 발견 후 → 사라짐
+	main.king_x = float(bull34["x"]) - 12000.0
+	var cands34: Array = main._get_play_notify_candidates()
+	var far34: Dictionary = {}
+	for c34 in cands34:
+		if str(c34.get("key", "")) == "mount_habitat_far_bull":
+			far34 = c34
+	_assert(not far34.is_empty() and str(far34.get("text", "")).contains("동쪽") and str(far34.get("text", "")).contains("12000px"), "S30-34: 먼 거리 적시 힌트 — 방향·거리 표시 [%s]" % str(far34.get("text", "")))
+	main.king_x = float(bull34["x"]) - 6000.0
+	var mid34: Dictionary = {}
+	for c34m in main._get_play_notify_candidates():
+		if str(c34m.get("key", "")) == "mount_habitat_mid_bull":
+			mid34 = c34m
+	_assert(not mid34.is_empty() and str(mid34.get("text", "")).contains("돌탑") and int(mid34.get("priority", 0)) == 50, "S30-34: 중거리 적시 힌트 — 이정표 돌탑 안내 [%s]" % str(mid34.get("text", "")))
+	main.king_x = float(bull34["x"]) - 700.0
+	var cands34b: Array = main._get_play_notify_candidates()
+	var near34: Dictionary = {}
+	for c34b in cands34b:
+		if str(c34b.get("key", "")) == "mount_habitat_near_bull":
+			near34 = c34b
+	_assert(not near34.is_empty() and str(near34.get("text", "")).contains("울음소리") and int(near34.get("priority", 0)) > int(far34.get("priority", 0)), "S30-34: 가까울 때 힌트 우선순위 상승(46→63) [%s]" % str(near34.get("text", "")))
+	main._set_mount_discovered("bull", true)
+	main._mount_sites_runtime[0]["call_timer"] = 0.0
+	var calls_disc34: int = main.mount_call_count
+	main._update_mount_habitat_cues(0.1)
+	var still34 := false
+	for c34c in main._get_play_notify_candidates():
+		if str(c34c.get("key", "")).contains("mount_habitat"):
+			still34 = true
+	_assert(main.mount_call_count == calls_disc34 and not still34, "S30-34: 발견 후에는 울음소리·힌트 중단")
 
 	main.queue_free()
 

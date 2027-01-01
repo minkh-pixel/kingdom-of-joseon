@@ -16,6 +16,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "..", "data", "balance.json"), encoding="utf-8") as f:
     B = json.load(f)
 
+# Sprint 30 수정: 구 시뮬레이터(스프린트 19~22 시점)는 탈것 'cheongryong(청룡)' 키를 참조하지만
+#  Sprint 23 이후 탈것이 5종(조랑말·황소·노루·호랑이·해태)으로 바뀌며 cheongryong 키가 사라졌다(KeyError 원인).
+#  과거 수치 비교가 목적이므로 없는 키는 현재 최상위 탈것(해태) 값으로 별칭해 계산을 이어 간다(게임 코드에는 영향 없음).
+for _sec_alias in ("mounts", "mount_sites"):
+    _d_alias = B.get(_sec_alias, {})
+    if isinstance(_d_alias, dict) and "cheongryong" not in _d_alias and isinstance(_d_alias.get("haetae"), dict):
+        _d_alias["cheongryong"] = dict(_d_alias["haetae"])
+
 DAY_SEC = B["cycle"]["day_duration_sec"]
 PORTAL_L = float(B["world"]["left_portal_x"])
 PORTAL_R = float(B["world"]["right_portal_x"])
