@@ -5779,6 +5779,10 @@ func _handle_debug_key(keycode: int) -> bool:
 		KEY_Y: action = "territory"
 		KEY_K: action = "seal_drop"
 		KEY_L: action = "seal_take"
+		KEY_O: action = "join_site"
+		KEY_P: action = "hidden_piece"
+		KEY_I: action = "mount_site"
+		KEY_U: action = "next_region"
 	if action == "":
 		return false
 	return apply_debug_action(action)
@@ -5949,6 +5953,48 @@ func apply_debug_action(action: String) -> bool:
 				# 라이브 확인용: 먼 큰 귀문(±6,952/7,084)으로 도주시켜 추격 HUD를 오래 보여준다
 				de_dbg["from_gate"] = "big"
 				_dokkaebi_grab_seal(de_dbg)
+			return true
+		"join_site":
+			# Sprint 23 라이브 확인: 궁장 합류 지점으로 이동
+			var gj_d: Dictionary = _get_region().get("general_join", {}) if _get_region().get("general_join", {}) is Dictionary else {}
+			if not gj_d.is_empty() and not general_joined:
+				king_x = general_join_x
+				return true
+			return false
+		"hidden_piece":
+			# Sprint 23 라이브 확인: 가장 가까운 미발견 히든피스로 이동
+			var best_hp_d := {}
+			var best_hp_dist := INF
+			for hp_d in hidden_pieces:
+				if bool(hp_d.get("discovered", false)):
+					continue
+				var dd := absf(float(hp_d["x"]) - king_x)
+				if dd < best_hp_dist:
+					best_hp_dist = dd
+					best_hp_d = hp_d
+			if not best_hp_d.is_empty():
+				king_x = float(best_hp_d["x"])
+				return true
+			return false
+		"mount_site":
+			# Sprint 23 라이브 확인: 이 섬의 탈것 지대로 이동
+			if not _mount_sites_runtime.is_empty():
+				king_x = float(_mount_sites_runtime[0]["x"])
+				return true
+			return false
+		"next_region":
+			# Sprint 23 라이브 확인: 다음 섬으로 출항 (디버그 전용)
+			if region_idx >= 3:
+				return false
+			var nxt := region_idx + 1
+			if not cleared_regions.has(region_idx):
+				cleared_regions.append(region_idx)
+			if shipyard.has("stages") and shipyard.has("stage"):
+				shipyard["stage"] = (shipyard["stages"] as Array).size()
+			shipyard["coins"] = 0
+			if nxt >= 3:
+				hangang_route_passed = true
+			sail_to_region(nxt)
 			return true
 		"battle":
 			# 야간 전투 테스트: 밤으로 전환하고 세자 쪽 성벽 앞에 단단한 도깨비 3마리 배치
