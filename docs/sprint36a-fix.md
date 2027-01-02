@@ -37,7 +37,14 @@
 - 산출물: `/workspace/kingdom-of-joseon-screenshots/sprint36a-fix/` — `after/before-intro-s1..s6-*.png`, `after/before-intro-s4-general_seal-handover.png`, `after/before-event-*.png`, `after/before-island0-day-*.png`, `capture36afix.gd`, `capture-*.log`, `tests-pass.txt`, `perf-summary.txt`, `perf-{before,after}-rep{1..3}.{json,txt}`, `pck-probe.txt`, `deploy.log`, `live-01-title.png`, `character-audit.md`.
 
 ## 6. 배포 해시 (2027-01-02)
-- (빌드 후 기입 예정 — build_deploy.sh 결과로 갱신)
+- **main**: 소스 `3459e3f` → 웹 빌드 `14a3af3` → 미러 핀 `33ffff8` → 문서 해시(이 커밋)
+- **gh-pages**: 빌드 `ff32d91` → 핀 `29af396`
+- **`index.pck` 1,928,512B `h=a35a47f2`** — 직전 1,911,024B `595d224d` 대비 +17,488B(+0.92%)
+- 해시 일치: Pages · raw@29af396 · raw@ff32d91 · jsDelivr@ff32d91 · fastly@ff32d91 모두 `a35a47f2` · `mainPack: index.pck?v=1928512&h=a35a47f2`
+- pck 내 `chars_v2` 0 · `assets/chars/` 0 · `test_core_loop` 0 · `design-references`/`.webp` 각 1건(기존 `data/chars_sheet_v1.json` source 표기 그대로)
+- `index.wasm.gz` 미변경 9,550,068B · 핀 `9b97ddd` 유지
+- 라이브 https://minkh-pixel.github.io/kingdom-of-joseon/ HTTP 200 · 타이틀 로드 스크린샷 `live-01-title.png`
+- 누적 회귀 **1267/1267 PASS** · 성능 night 100/160: draw +1.7%/−0.2%, frame +1.4%/−1.1% (교차 3회 중앙값)
 
 ## 7. 정직한 한계
 - 인트로 일러스트는 여전히 코드 도형 기반(월페이퍼풍 정지 일러스트)이며 뮤즈 그림이 아니다. 연기·불꽃·구름·인물이 단순 도형 합성이라 질감·조명 디테일에 한계가 뚜렷하다.
