@@ -9479,6 +9479,114 @@ func _init() -> void:
 	var frame_ok36: bool = gs_src36.contains("func _intro_dark_frame(") and gs_src36.contains("0.18\n")
 	_assert(tok_ok36 and grad_ok36 and rim_ok36, "S36A-5(v4): 디자인 토큰 — 한지 #F2D8A7→#E8A56B · 밤 #16213E→#0B1026 · 등불 #FFC46B · 귀문 #8B5CF6 · 패널 #14101F 72%% · 인트로 6장면 그라데이션 모두 토큰 사용 · 낮 림라이트 %s 1px" % [main.READ_RIM_DAY.to_html(false)])
 
+	# ======================================================================
+	# Sprint 36A-fix: ① 인트로 전 장면 텍스트 넘침 0 · ② 인물 비율/화염 도성 · ③ 이벤트 2줄+2줄 비겹침 · ④ 좌하단 버튼 대비 · ⑤ 이름표 겹침 회피
+	# ======================================================================
+	# --- S36AF-1. 인트로 전 장면(1~6) 텍스트 넘침 자동검사 (실제 폰트 26px·줄바꿈·패널 882×96) ---
+	var rep36af: Dictionary = main.get_intro_text_overflow_report()
+	var rows36af: Array = rep36af.get("rows", [])
+	var ovf_ok36af: bool = bool(rep36af.get("ok", false)) and rows36af.size() == 6
+	var s4_lines36af := 0
+	var lines_list36af: Array = []
+	for row36af in rows36af:
+		var rr36af: Dictionary = row36af
+		lines_list36af.append(int(rr36af.get("lines", 0)))
+		if str(rr36af.get("scene", "")) == "general_seal":
+			s4_lines36af = int(rr36af.get("lines", 0))
+		if not bool(rr36af.get("ok", false)):
+			ovf_ok36af = false
+	var s4_text36af: String = str(main.balance.data["intro_flow"]["steps"][3].get("text", ""))
+	var s4_ok36af: bool = s4_lines36af == 2 and s4_lines36af <= int(rep36af.get("max_lines", 3)) and s4_text36af.contains("이 어보를 세자에게 전해라") and s4_text36af.contains("조선을 다시 살릴 수 있다")
+	_assert(ovf_ok36af and s4_ok36af, "S36AF-1: 인트로 전 장면 텍스트 넘침 0 — 실제 폰트 %dpx·줄바꿈·패널 %.0f×%.0f(최대 %d줄) · 장면별 줄 수 %s · 장면4 %d줄(≤2)에 전문 수용" % [main.INTRO_BODY_FONT, float(rep36af.get("avail_w", 0.0)), float(rep36af.get("avail_h", 0.0)), int(rep36af.get("max_lines", 0)), str(lines_list36af), s4_lines36af])
+
+	# --- S36AF-2. 인트로 6장면 인물 비율(정정 기준: 주인공·장수 12~14%, 활잡이·목수 10.5~12%, 일반 도깨비 9~11%) + 확대 적용 ---
+	var gsaf_i: int = gs_src36.find("func _intro_scene_general_seal(")
+	var gsaf_j: int = gs_src36.find("func _intro_scene_exile_shore(")
+	var gsaf_body: String = gs_src36.substr(gsaf_i, gsaf_j - gsaf_i) if gsaf_i >= 0 and gsaf_j > gsaf_i else ""
+	var h_king36af := 64.0 * 1.50
+	var h_child36af := 56.0 * 1.75
+	var h_gen36af := 76.0 * 1.30
+	var h_arc36af := 50.0 * 1.60
+	var h_pr36af := 66.0 * 1.40
+	var h_child2_36af := 56.0 * 1.55
+	var h_dok36af := 50.0 * 1.48
+	var h_bld36af := 46.0 * 1.78
+	var pct36af := func(hh: float) -> float: return hh / 720.0 * 100.0
+	var band_ok36af: bool = float(pct36af.call(h_king36af)) >= 12.0 and float(pct36af.call(h_king36af)) <= 14.0 and float(pct36af.call(h_child36af)) >= 12.0 and float(pct36af.call(h_child36af)) <= 14.0 and float(pct36af.call(h_gen36af)) >= 12.0 and float(pct36af.call(h_gen36af)) <= 14.0 and float(pct36af.call(h_pr36af)) >= 12.0 and float(pct36af.call(h_pr36af)) <= 14.0 and float(pct36af.call(h_child2_36af)) >= 12.0 and float(pct36af.call(h_child2_36af)) <= 14.0 and float(pct36af.call(h_arc36af)) >= 10.5 and float(pct36af.call(h_arc36af)) <= 12.0 and float(pct36af.call(h_bld36af)) >= 10.5 and float(pct36af.call(h_bld36af)) <= 12.0 and float(pct36af.call(h_dok36af)) >= 9.0 and float(pct36af.call(h_dok36af)) <= 11.0
+	var scale_src36af: bool = gs_src36.contains("_intro_sprite_king(king_x2, gy, 1.50, 1.0)") and gs_src36.contains("_intro_sprite_child_prince(child_x2, gy, 1.75, 1.0)") and gs_src36.contains("var gen_s := 1.30") and gs_src36.contains("var arc_s := 1.60") and gs_src36.contains("var pr_s := 1.40") and gs_src36.contains("_intro_sprite_child_prince(bx - 16.0, by + 4.0, 1.55, 1.0)") and gs_src36.contains("_intro_dokkaebi_sil(dx, gy, 1.48") and gs_src36.contains("var bs := 1.78") and gs_src36.contains("func _intro_ridge(") and gs_src36.contains("func _intro_cloud_band(")
+	_assert(band_ok36af and scale_src36af, "S36AF-2: 인트로 인물 비율 확대 — 왕 %.1f%% · 어린 세자 %.1f%% · 장군 %.1f%% · 세자 %.1f%% · 활잡이 %.1f%% · 목수 %.1f%% · 도깨비 %.1f%% (정정 기준 밴드 전부 충족) · 구름·산등성이 레이어 적용" % [float(pct36af.call(h_king36af)), float(pct36af.call(h_child36af)), float(pct36af.call(h_gen36af)), float(pct36af.call(h_pr36af)), float(pct36af.call(h_arc36af)), float(pct36af.call(h_bld36af)), float(pct36af.call(h_dok36af))])
+
+	# --- S36AF-3. 장면4 불타는 도성 — 화염 기둥·연기 기둥·불티·무너지는 전각 + 세자/도깨비 미등장 유지 ---
+	var burn_ok36af: bool = gsaf_body.contains("_intro_fire_pillar(") and gsaf_body.contains("_intro_smoke_column(") and gsaf_body.contains("_intro_embers(") and gsaf_body.contains("_intro_burning_ruin(") and gsaf_body.contains("_intro_palace(") and gsaf_body.contains("_intro_water_front(") and gsaf_body.contains("_intro_sprite_general(") and gsaf_body.contains("_intro_sprite_archer(") and not gsaf_body.contains("_intro_sprite_prince(") and not gsaf_body.contains("_intro_sprite_child_prince(") and not gsaf_body.contains("_intro_dokkaebi_sil(") and gs_src36.contains("func _intro_fire_pillar(") and gs_src36.contains("func _intro_smoke_column(") and gs_src36.contains("func _intro_embers(") and gs_src36.contains("func _intro_burning_ruin(")
+	_assert(burn_ok36af, "S36AF-3: 장면4 불타는 도성 — 화염 기둥·연기 기둥·불티·무너지는 전각 실루엣·성곽/성문/궁궐 3동 적용 · 등장은 장군·활잡이뿐(세자·도깨비 호출 0)")
+
+	# --- S36AF-4. 2줄 배너 + 2줄 알림 동시 표시 — 스택 상향으로 이야기 도감 버튼(y294) 겹침 0 ---
+	main.intro_active = false
+	main.island_entry_timer = 0.0
+	if main.banner_label == null or main.btn_codex == null:
+		main._setup_camera_and_hud()
+	main.banner_label.text = "은둔자 장수가 합류했습니다! 장군이 각성 — 공격력 x1.6 · 사거리 +80 · 오늘 밤 붉은 달이 뜹니다"
+	main.notify_label.text = "약한 도깨비가 귀문에서 나타났습니다 — 활잡이로 막아내세요! 성벽 안으로 들어오기 전에 세자와 무관을 배치하세요."
+	main.notify_label.visible = true
+	main._update_event_message_layout()
+	var rb_b36af: Rect2 = Rect2(main.banner_panel.position, main.banner_panel.size)
+	var rb_n36af: Rect2 = Rect2(main.notify_panel.position, main.notify_panel.size)
+	var codex_top36af: float = main.btn_codex.offset_top if main.btn_codex != null else 294.0
+	var stack_ok36af: bool = main.banner_panel.visible and main.notify_panel.visible and not rb_b36af.intersects(rb_n36af) and rb_n36af.end.y <= codex_top36af - 6.0 and rb_b36af.position.y >= 72.0 - 0.5 and rb_b36af.position.x >= 100.0 and rb_b36af.end.x <= 1072.0 and rb_n36af.position.x >= 100.0 and rb_n36af.end.x <= 1072.0 and rb_b36af.size.y <= 129.0 and rb_n36af.size.y <= 129.0 and main.banner_label.get_theme_font_size("font_size") == 33 and main.notify_label.get_theme_font_size("font_size") == 29
+	_assert(stack_ok36af, "S36AF-4: 이벤트 2줄+2줄 동시 표시 — 배너 y%.0f~%.0f(높이 %.0f) · 알림 y%.0f~%.0f(높이 %.0f) · 도감 버튼 y%.0f 위 %.1fpx 여유 · x100~1072 · 1.5배 폰트 유지" % [rb_b36af.position.y, rb_b36af.end.y, rb_b36af.size.y, rb_n36af.position.y, rb_n36af.end.y, rb_n36af.size.y, codex_top36af, codex_top36af - rb_n36af.end.y])
+	main.banner_label.text = ""
+	main.notify_label.visible = false
+	main.notify_label.text = ""
+	main.banner_override_text = ""
+	main.banner_override_timer = 0.0
+	main.play_notify_current = {}
+	main._update_event_message_layout()
+
+	# --- S36AF-5. 좌하단 비활성 버튼('무관 귀문 공략') 가시성 — 배경 alpha·테두리·글자 대비·외곽선 ---
+	var sb_d36af: StyleBoxFlat = main.btn_squad.get_theme_stylebox("disabled") as StyleBoxFlat
+	var dis_col36af: Color = main.btn_squad.get_theme_color("font_disabled_color")
+	var bg_d36af: Color = sb_d36af.bg_color if sb_d36af != null else Color(0, 0, 0, 0)
+	var bright_bg36af := Color(0.42, 0.56, 0.68)
+	var comp36af := Color(bright_bg36af.r * (1.0 - bg_d36af.a) + bg_d36af.r * bg_d36af.a, bright_bg36af.g * (1.0 - bg_d36af.a) + bg_d36af.g * bg_d36af.a, bright_bg36af.b * (1.0 - bg_d36af.a) + bg_d36af.b * bg_d36af.a, 1.0)
+	var dis_ratio36af: float = main.get_wcag_contrast(dis_col36af, comp36af)
+	var btn_geo36af: bool = main.btn_squad.position.y >= main.btn_promote.position.y + main.btn_promote.size.y - 0.5 and main.btn_special.position.y >= main.btn_squad.position.y + main.btn_squad.size.y - 0.5 and main.btn_squad.position.x >= 0.0
+	var dis_ok36af: bool = sb_d36af != null and bg_d36af.a >= 0.85 and sb_d36af.border_color.get_luminance() >= 0.4 and dis_ratio36af >= 4.5 and int(main.btn_squad.get_theme_constant("outline_size")) >= 2 and btn_geo36af
+	_assert(dis_ok36af, "S36AF-5: 좌하단 '무관 귀문 공략' 비활성 가시성 — 배경 alpha %.2f·테두리 휘도 %.2f·글자 rgb(%.2f,%.2f,%.2f)·최악 밝은 물 배경 합성 대비 %.1f:1(≥4.5) · 외곽선 %dpx · 버튼 세로 겹침 0" % [bg_d36af.a, sb_d36af.border_color.get_luminance() if sb_d36af != null else 0.0, dis_col36af.r, dis_col36af.g, dis_col36af.b, dis_ratio36af, int(main.btn_squad.get_theme_constant("outline_size"))])
+
+	# --- S36AF-6. 이름표 겹침 회피 — 밀집 라인업 프레임에서 이름표 쌍 겹침 0 ---
+	main.restart_game()
+	main.phase = main.Phase.DAY
+	main.game_started = true
+	main.intro_active = false
+	main.is_game_over = false
+	main.debug_mode = true
+	main.apply_debug_action("lineup_demo")
+	main.debug_mode = false
+	main.debug_lineup_freeze = true
+	main.phase = main.Phase.DAY
+	main.anim_time = 2.0
+	if main.cam != null:
+		main.cam.position.x = main.king_x
+	main.queue_redraw()
+	await process_frame
+	main.queue_redraw()
+	await process_frame
+	var np_rects36af: Array = []
+	var np_labels36af: Array = []
+	for np36af in main.read_frame_nameplates:
+		np_rects36af.append(np36af["rect"] as Rect2)
+		np_labels36af.append(str(np36af.get("label", "")))
+	var np_overlaps36af := 0
+	for a36af in range(np_rects36af.size()):
+		for b36af in range(a36af + 1, np_rects36af.size()):
+			if (np_rects36af[a36af] as Rect2).intersects(np_rects36af[b36af] as Rect2):
+				np_overlaps36af += 1
+	var np_skip36af: int = int(main.read_frame_stats.get("nameplate_overlap_skip", 0))
+	var np_ok36af: bool = np_overlaps36af == 0 and np_rects36af.size() >= 4
+	main.debug_lineup_freeze = false
+	main.debug_mode = false
+	_assert(np_ok36af, "S36AF-6: 이름표 겹침 회피 — 밀집 라인업 프레임 이름표 %d개·겹침 쌍 %d·숨김 %d회 [%s]" % [np_rects36af.size(), np_overlaps36af, np_skip36af, ", ".join(PackedStringArray(np_labels36af))])
+
 	main.restart_game()
 
 	main.queue_free()

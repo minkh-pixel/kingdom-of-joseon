@@ -798,6 +798,8 @@ var dusk_homing_today := false
 var read_frame_stats: Dictionary = {"shadow": 0, "outline": 0, "rim": 0, "sparkle": 0, "pulse": 0, "pool": 0, "streak": 0, "tf_leaked": 0}
 # Sprint 34D: 이번 프레임에 실제로 그린 이름표(라벨·rect) — 활잡이 21px 대열 겹침 검증·중복 숨김용
 var read_frame_nameplates: Array = []
+var read_frame_nameplate_rects: Array[Rect2] = []
+var read_frame_np_flat: PackedFloat32Array = PackedFloat32Array()
 var _char_tf_on := false
 var _char_tf_ox := 0.0
 var _char_tf_oy := 0.0
@@ -3817,18 +3819,20 @@ func _make_hud_action_button(label: String, top_off: float, bottom_off: float) -
 	b.offset_bottom = bottom_off
 	_style_hud_small_button(b)
 	var sb_dis := StyleBoxFlat.new()
-	sb_dis.bg_color = Color(0.06, 0.07, 0.09, 0.5)
+	sb_dis.bg_color = Color(0.05, 0.06, 0.09, 0.90)
 	sb_dis.border_width_left = 2
 	sb_dis.border_width_right = 2
 	sb_dis.border_width_top = 2
 	sb_dis.border_width_bottom = 2
-	sb_dis.border_color = Color(0.32, 0.30, 0.26)
+	sb_dis.border_color = Color(0.68, 0.60, 0.42)
 	sb_dis.corner_radius_top_left = 9
 	sb_dis.corner_radius_top_right = 9
 	sb_dis.corner_radius_bottom_left = 9
 	sb_dis.corner_radius_bottom_right = 9
 	b.add_theme_stylebox_override("disabled", sb_dis)
-	b.add_theme_color_override("font_disabled_color", Color(0.48, 0.48, 0.50))
+	b.add_theme_color_override("font_disabled_color", Color(0.90, 0.86, 0.76))
+	b.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.04, 0.95))
+	b.add_theme_constant_override("outline_size", 2)
 	hud_layer.add_child(b)
 	return b
 
@@ -4859,6 +4863,24 @@ func _update_event_message_layout() -> void:
 			stack_y = _layout_event_message(notify_label, notify_panel, ntxt, EVENT_NOTIFY_FONT, EVENT_NOTIFY_PAD_X, EVENT_NOTIFY_PAD_Y, EVENT_PANEL_MAX_W - 40.0, stack_y, EVENT_NOTIFY_LINE_SPACING) + 4.0
 			boxes.append(Rect2(notify_panel.position, notify_panel.size))
 	_event_stack_bottom = stack_y
+	# Sprint 36A-fix: 2줄 배너+2줄 알림이 동시에 떠도 스택 하단이 '이야기 도감' 버튼(y294)을 넘지 않도록 전체 스택을 위로 올린다
+	var safe_bottom := 286.0
+	if not boxes.is_empty() and stack_y > safe_bottom:
+		var shift := minf(stack_y - safe_bottom, maxf(0.0, EVENT_STACK_TOP - 72.0))
+		if shift > 0.0:
+			for bi in range(boxes.size()):
+				var rb: Rect2 = boxes[bi]
+				boxes[bi] = Rect2(rb.position.x, rb.position.y - shift, rb.size.x, rb.size.y)
+			if banner_panel != null and banner_panel.visible:
+				banner_panel.position.y -= shift
+				if banner_label != null:
+					banner_label.position.y -= shift
+			if notify_panel != null and notify_panel.visible:
+				notify_panel.position.y -= shift
+				if notify_label != null:
+					notify_label.position.y -= shift
+			stack_y -= shift
+			_event_stack_bottom = stack_y
 	if event_decor != null:
 		event_decor.visible = not boxes.is_empty()
 		if not boxes.is_empty():
@@ -14601,6 +14623,42 @@ func get_intro_text_metrics() -> Dictionary:
 	}
 
 
+func get_intro_text_overflow_report() -> Dictionary:
+	# Sprint 36A-fix: 인트로 전 장면(1~6) 실제 렌더링 폰트·줄바꿈(TextServer)·패널 폭/높이로 잘림 0 검증
+	var report := {"ok": true, "rows": [], "max_lines": 0, "avail_w": 0.0, "avail_h": 0.0}
+	if intro_text_label == null:
+		report["ok"] = false
+		return report
+	var font: Font = intro_text_label.get_theme_font("font")
+	var fs: int = intro_text_label.get_theme_font_size("font_size")
+	var spacing := float(intro_text_label.get_theme_constant("line_spacing"))
+	var avail_w := intro_text_label.size.x
+	var avail_h := intro_text_label.size.y
+	var lh := float(font.get_height(fs))
+	var max_lines := maxi(1, int(floor((avail_h + spacing) / maxf(1.0, lh + spacing))))
+	var rows: Array = []
+	for st in get_intro_steps():
+		var bt := str(st.get("text", ""))
+		var tp := TextParagraph.new()
+		tp.add_string(bt, font, fs)
+		tp.width = avail_w
+		tp.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+		var lines := maxi(1, tp.get_line_count())
+		var max_line_w := 0.0
+		for li in range(tp.get_line_count()):
+			max_line_w = maxf(max_line_w, tp.get_line_size(li).x)
+		var need_h := lh * float(lines) + spacing * float(maxi(0, lines - 1))
+		var ok: bool = lines <= max_lines and max_line_w <= avail_w + 0.5 and need_h <= avail_h + 0.5
+		if not ok:
+			report["ok"] = false
+		rows.append({"scene": str(st.get("scene", "")), "lines": lines, "max_line_w": max_line_w, "need_h": need_h, "avail_w": avail_w, "avail_h": avail_h, "ok": ok})
+	report["rows"] = rows
+	report["max_lines"] = max_lines
+	report["avail_w"] = avail_w
+	report["avail_h"] = avail_h
+	return report
+
+
 func get_intro_scene_cast(scene: String) -> Array:
 	# Sprint 36A: 장면별 등장 캐릭터(그리기 함수가 실제로 호출하는 스프라이트/실루엣 목록)
 	match scene:
@@ -15052,9 +15110,22 @@ func _play_nameplate_allowed(x: float, label: String) -> bool:
 	return _play_nameplate_count < int(balance.get_value("play_notify", "nameplate_max", 12))
 
 
+func _np_rect_hits_flat(x0: float, y0: float, x1: float, y1: float) -> bool:
+	var fl := read_frame_np_flat
+	var n := fl.size()
+	var i := 0
+	while i < n:
+		if x0 < fl[i + 2] and x1 > fl[i] and y0 < fl[i + 3] and y1 > fl[i + 1]:
+			return true
+		i += 4
+	return false
+
+
 func _draw_nameplate(x: float, y: float, label: String, color: Color = Color(1, 1, 1)) -> void:
 	if not _play_nameplate_allowed(x, label):
 		return
+	if not debug_mode:
+		_play_nameplate_count += 1
 	var font_size := 13
 	var txt_size := KOREAN_FONT.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	var w := txt_size.x + 12.0
@@ -15065,9 +15136,31 @@ func _draw_nameplate(x: float, y: float, label: String, color: Color = Color(1, 
 			if str(prev.get("label", "")) == "활잡이" and rect.intersects(prev["rect"] as Rect2):
 				_read_stats_inc("nameplate_overlap_skip")
 				return
+	# Sprint 36A-fix: 이름표 겹침 회피 — 기본 위치가 겹칠 때만 위로 19px씩 비켜 쌓고, 4단까지도 겹치면 숨긴다(평면 float 배열 빠른 경로)
+	var bx0 := rect.position.x
+	var by0 := rect.position.y
+	var bx1 := bx0 + rect.size.x
+	var by1 := by0 + 19.0
+	if _np_rect_hits_flat(bx0, by0, bx1, by1):
+		var placed := false
+		for off in [-19.0, -38.0, -57.0, 19.0]:
+			var cy := by0 + float(off)
+			if not _np_rect_hits_flat(bx0, cy, bx1, cy + 19.0):
+				y += float(off)
+				rect = Rect2(bx0, cy, w, 19.0)
+				by0 = cy
+				by1 = cy + 19.0
+				placed = true
+				break
+		if not placed:
+			_read_stats_inc("nameplate_overlap_skip")
+			return
 	read_frame_nameplates.append({"label": label, "x": x, "y": y, "w": w, "rect": rect})
-	if not debug_mode:
-		_play_nameplate_count += 1
+	read_frame_nameplate_rects.append(rect)
+	read_frame_np_flat.append(bx0)
+	read_frame_np_flat.append(by0)
+	read_frame_np_flat.append(bx1)
+	read_frame_np_flat.append(by1)
 	draw_rect(rect, Color(0.05, 0.06, 0.09, 0.72))
 	draw_string(KOREAN_FONT, Vector2(x - txt_size.x * 0.5, y - 2), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 
@@ -15963,6 +16056,8 @@ func get_readability_config() -> Dictionary:
 func _draw() -> void:
 	_play_nameplate_count = 0
 	read_frame_nameplates = []
+	read_frame_nameplate_rects = []
+	read_frame_np_flat = PackedFloat32Array()
 	bg_v2_frame_draws = 0
 	read_frame_stats = {"shadow": 0, "outline": 0, "rim": 0, "sparkle": 0, "pulse": 0, "pool": 0, "streak": 0, "tf_leaked": 0, "sheet_total": 0, "sheet_prince": 0, "sheet_peasant": 0, "sheet_farmer": 0, "sheet_builder": 0, "sheet_archer": 0, "sheet_officer": 0, "sheet_general": 0, "sheet_dokkaebi": 0, "dokkaebi_club": 0, "dokkaebi_daggers": 0, "dokkaebi_eye_glow": 0, "prince_seat_line": 0, "nameplate_overlap_skip": 0}
 	_char_tf_on = false
@@ -16779,6 +16874,11 @@ func _draw() -> void:
 	_draw_float_texts()
 	# Sprint 24: 인트로 연출 (게임 시작 시 활잡이→세자→보부상→본진)
 	if intro_active:
+		# Sprint 36A-fix: 인트로 전용 이름표가 월드 이름표 예산/충돌 목록에 막히지 않도록 장면 그리기 전에 초기화
+		_play_nameplate_count = 0
+		read_frame_nameplates = []
+		read_frame_nameplate_rects = []
+		read_frame_np_flat = PackedFloat32Array()
 		_draw_intro_scene()
 	# Sprint 34A: 섬 이동/자산 준비 중 검은 화면 대신 짧은 진행률 표시
 	_draw_bg_load_overlay(cam_x)
@@ -16787,39 +16887,41 @@ func _draw() -> void:
 		_char_tf_end()
 
 
-func _intro_sprite_archer(ix: float, gy: float, facing: float, with_seal: bool) -> void:
-	draw_rect(Rect2(ix - 12.0, gy - 4.0, 24.0, 4.0), Color(0.05, 0.05, 0.05, 0.35))
-	draw_rect(Rect2(ix - 8.0, gy - 34.0, 16.0, 26.0), Color(0.24, 0.40, 0.28))
-	draw_rect(Rect2(ix - 8.0, gy - 34.0, 5.0, 26.0), Color(0.16, 0.28, 0.20))
-	draw_rect(Rect2(ix - 7.0, gy - 46.0, 14.0, 12.0), Color(0.95, 0.82, 0.68))
-	draw_rect(Rect2(ix - 9.0, gy - 50.0, 18.0, 6.0), Color(0.18, 0.16, 0.14))
-	draw_rect(Rect2(ix - 11.0, gy - 46.0, 24.0, 3.0), Color(0.18, 0.16, 0.14))
-	draw_rect(Rect2(ix - 6.0, gy - 8.0, 5.0, 8.0), Color(0.10, 0.08, 0.08))
-	draw_rect(Rect2(ix + 2.0, gy - 8.0, 5.0, 8.0), Color(0.10, 0.08, 0.08))
+func _intro_sprite_archer(ix: float, gy: float, facing: float, with_seal: bool, s: float = 1.0) -> void:
+	draw_rect(Rect2(ix - 12.0 * s, gy - 4.0, 24.0 * s, 4.0), Color(0.05, 0.05, 0.05, 0.35))
+	draw_rect(Rect2(ix - 8.0 * s, gy - 34.0 * s, 16.0 * s, 26.0 * s), Color(0.24, 0.40, 0.28))
+	draw_rect(Rect2(ix - 8.0 * s, gy - 34.0 * s, 5.0 * s, 26.0 * s), Color(0.16, 0.28, 0.20))
+	draw_rect(Rect2(ix - 7.0 * s, gy - 46.0 * s, 14.0 * s, 12.0 * s), Color(0.95, 0.82, 0.68))
+	draw_rect(Rect2(ix - 9.0 * s, gy - 50.0 * s, 18.0 * s, 6.0 * s), Color(0.18, 0.16, 0.14))
+	draw_rect(Rect2(ix - 11.0 * s, gy - 46.0 * s, 24.0 * s, 3.0 * s), Color(0.18, 0.16, 0.14))
+	draw_rect(Rect2(ix - 6.0 * s, gy - 8.0 * s, 5.0 * s, 8.0 * s), Color(0.10, 0.08, 0.08))
+	draw_rect(Rect2(ix + 2.0 * s, gy - 8.0 * s, 5.0 * s, 8.0 * s), Color(0.10, 0.08, 0.08))
 	# 활
-	var bx := ix + facing * 14.0
-	draw_arc(Vector2(bx, gy - 26.0), 16.0, -PI * 0.45, PI * 0.45, 10, Color(0.60, 0.44, 0.24), 2.4)
-	draw_line(Vector2(bx + facing * 3.0, gy - 40.0), Vector2(bx + facing * 3.0, gy - 12.0), Color(0.88, 0.86, 0.76), 1.2)
+	var bx := ix + facing * 14.0 * s
+	draw_arc(Vector2(bx, gy - 26.0 * s), 16.0 * s, -PI * 0.45, PI * 0.45, 10, Color(0.60, 0.44, 0.24), 2.4 * s)
+	draw_line(Vector2(bx + facing * 3.0 * s, gy - 40.0 * s), Vector2(bx + facing * 3.0 * s, gy - 12.0 * s), Color(0.88, 0.86, 0.76), 1.2 * s)
 	if with_seal:
-		var sx := ix - facing * 12.0
-		draw_circle(Vector2(sx, gy - 30.0), 14.0, Color(1.0, 0.88, 0.32, 0.20))
-		draw_rect(Rect2(sx - 7.0, gy - 38.0, 14.0, 14.0), Color(1.0, 0.90, 0.30))
-		draw_rect(Rect2(sx - 3.0, gy - 34.0, 6.0, 6.0), Color(0.82, 0.28, 0.22))
+		var sx := ix - facing * 12.0 * s
+		draw_circle(Vector2(sx, gy - 30.0 * s), 14.0 * s, Color(1.0, 0.88, 0.32, 0.20))
+		draw_rect(Rect2(sx - 7.0 * s, gy - 38.0 * s, 14.0 * s, 14.0 * s), Color(1.0, 0.90, 0.30))
+		draw_rect(Rect2(sx - 3.0 * s, gy - 34.0 * s, 6.0 * s, 6.0 * s), Color(0.82, 0.28, 0.22))
 
 
-func _intro_sprite_prince(ix: float, gy: float) -> void:
-	draw_rect(Rect2(ix - 14.0, gy - 4.0, 28.0, 4.0), Color(0.05, 0.05, 0.05, 0.35))
-	draw_colored_polygon(PackedVector2Array([Vector2(ix - 4.0, gy - 36.0), Vector2(ix - 20.0, gy - 18.0), Vector2(ix - 15.0, gy), Vector2(ix - 2.0, gy - 14.0)]), Color(0.08, 0.12, 0.28))
-	draw_rect(Rect2(ix - 11.0, gy - 36.0, 22.0, 30.0), Color(0.16, 0.28, 0.56))
-	draw_rect(Rect2(ix - 11.0, gy - 36.0, 5.0, 30.0), Color(0.10, 0.18, 0.40))
-	draw_circle(Vector2(ix + 2.0, gy - 22.0), 4.5, Color(0.95, 0.80, 0.36))
-	draw_circle(Vector2(ix + 2.0, gy - 22.0), 2.4, Color(0.20, 0.40, 0.70))
-	draw_rect(Rect2(ix - 11.0, gy - 10.0, 22.0, 3.0), Color(0.70, 0.86, 0.78))
-	draw_rect(Rect2(ix - 6.0, gy - 48.0, 13.0, 12.0), Color(0.95, 0.82, 0.68))
-	draw_rect(Rect2(ix - 7.0, gy - 56.0, 15.0, 8.0), Color(0.10, 0.12, 0.22))
-	draw_colored_polygon(PackedVector2Array([Vector2(ix - 6.0, gy - 52.0), Vector2(ix - 14.0, gy - 64.0), Vector2(ix - 3.0, gy - 54.0)]), Color(0.16, 0.18, 0.30))
-	draw_colored_polygon(PackedVector2Array([Vector2(ix - 1.0, gy - 53.0), Vector2(ix - 9.0, gy - 66.0), Vector2(ix + 1.0, gy - 55.0)]), Color(0.16, 0.18, 0.30))
-	draw_rect(Rect2(ix - 5.0, gy - 54.0, 11.0, 2.0), Color(0.95, 0.80, 0.36))
+func _intro_sprite_prince(ix: float, gy: float, s: float = 1.0) -> void:
+	draw_rect(Rect2(ix - 14.0 * s, gy - 4.0, 28.0 * s, 4.0), Color(0.05, 0.05, 0.05, 0.35))
+	draw_colored_polygon(PackedVector2Array([Vector2(ix - 4.0 * s, gy - 36.0 * s), Vector2(ix - 20.0 * s, gy - 18.0 * s), Vector2(ix - 15.0 * s, gy), Vector2(ix - 2.0 * s, gy - 14.0 * s)]), Color(0.08, 0.12, 0.28))
+	draw_rect(Rect2(ix - 11.0 * s, gy - 36.0 * s, 22.0 * s, 30.0 * s), Color(0.16, 0.28, 0.56))
+	draw_rect(Rect2(ix - 11.0 * s, gy - 36.0 * s, 5.0 * s, 30.0 * s), Color(0.10, 0.18, 0.40))
+	draw_rect(Rect2(ix + 3.0 * s, gy - 34.0 * s, 5.0 * s, 24.0 * s), Color(0.30, 0.46, 0.76))
+	draw_circle(Vector2(ix + 2.0 * s, gy - 22.0 * s), 4.5 * s, Color(0.95, 0.80, 0.36))
+	draw_circle(Vector2(ix + 2.0 * s, gy - 22.0 * s), 2.4 * s, Color(0.20, 0.40, 0.70))
+	draw_rect(Rect2(ix - 11.0 * s, gy - 10.0 * s, 22.0 * s, 3.0 * s), Color(0.70, 0.86, 0.78))
+	draw_rect(Rect2(ix - 6.0 * s, gy - 48.0 * s, 13.0 * s, 12.0 * s), Color(0.95, 0.82, 0.68))
+	draw_rect(Rect2(ix - 7.0 * s, gy - 56.0 * s, 15.0 * s, 8.0 * s), Color(0.10, 0.12, 0.22))
+	draw_colored_polygon(PackedVector2Array([Vector2(ix - 6.0 * s, gy - 52.0 * s), Vector2(ix - 14.0 * s, gy - 64.0 * s), Vector2(ix - 3.0 * s, gy - 54.0 * s)]), Color(0.16, 0.18, 0.30))
+	draw_colored_polygon(PackedVector2Array([Vector2(ix - 1.0 * s, gy - 53.0 * s), Vector2(ix - 9.0 * s, gy - 66.0 * s), Vector2(ix + 1.0 * s, gy - 55.0 * s)]), Color(0.16, 0.18, 0.30))
+	draw_rect(Rect2(ix - 5.0 * s, gy - 54.0 * s, 11.0 * s, 2.0 * s), Color(0.95, 0.80, 0.36))
+	draw_rect(Rect2(ix - 6.0 * s, gy - 46.0 * s, 4.0 * s, 10.0 * s), Color(0.82, 0.68, 0.56))
 
 
 func _intro_sprite_peddler(ix: float, gy: float) -> void:
@@ -16828,7 +16930,6 @@ func _intro_sprite_peddler(ix: float, gy: float) -> void:
 	draw_rect(Rect2(ix - 8.0, gy - 49.0, 14.0, 12.0), Color(0.96, 0.82, 0.68))
 	draw_rect(Rect2(ix - 15.0, gy - 56.0, 28.0, 8.0), Color(0.18, 0.18, 0.22))
 	draw_rect(Rect2(ix - 15.0, gy - 56.0, 28.0, 3.0), Color(0.30, 0.30, 0.36))
-	# 황금 봇짐 + 지팡이
 	draw_rect(Rect2(ix - 34.0, gy - 42.0, 22.0, 28.0), Color(0.96, 0.78, 0.24))
 	draw_rect(Rect2(ix - 34.0, gy - 42.0, 7.0, 28.0), Color(0.78, 0.60, 0.16))
 	draw_rect(Rect2(ix - 30.0, gy - 50.0, 14.0, 8.0), Color(0.86, 0.68, 0.20))
@@ -16837,7 +16938,6 @@ func _intro_sprite_peddler(ix: float, gy: float) -> void:
 
 func _intro_grad(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, c_top: Color, c_bot: Color, bands: int = 30) -> void:
 	# Sprint 32 (40번): 월페이퍼식 정지 일러스트 공통 — 화면 전체(커버 범위)를 불투명 그라데이션으로 채운다
-	#  밴드 위치는 sky_h를 bands로 균등 분할하고 색만 0..1로 보간한다(이전: /(bands-1) 위치 + /bands 높이 → 밴드 사이 1~3px 틈으로 게임 배경이 비침)
 	var sky_h := maxf(1.0, gy - view_top)
 	var n_b := maxi(2, bands)
 	for b in range(n_b):
@@ -16941,7 +17041,7 @@ func _intro_sprite_king(ix: float, gy: float, s: float = 1.0, face: float = 1.0)
 
 
 func _intro_sprite_general(ix: float, gy: float, s: float = 1.0, face: float = 1.0, t: float = 0.0) -> void:
-	# 장군 — 투구(붉은 술)·청록 갑옷·금빛 허리띠·청록 깃발 (Sprint 31 조우 연출과 같은 색)
+	# 장군 — 투구(붉은 술)·청록 갑옷·금빛 허리띠·청록 깃발
 	var sway := sin(t * 4.0) * 2.5
 	draw_rect(Rect2(ix - 14.0 * s, gy - 4.0, 28.0 * s, 4.0), Color(0.05, 0.05, 0.05, 0.32))
 	# 깃발 (등 뒤)
@@ -16992,7 +17092,7 @@ func _intro_dokkaebi_sil(ix: float, gy: float, s: float = 1.0, alpha: float = 1.
 
 
 func _intro_palace(bx: float, gy: float, s: float = 1.0, burning: bool = false, t: float = 0.0, lit: bool = true) -> void:
-	# 월페이퍼 톤 한옥 궁궐 — 돌 기단·진홍 기둥·기와 지붕·단청 띠·금빛 치미
+	# 월페이퍼 톤 한옥 궁궐 — 돌 기단·진홍 기둥·기와 지붕·금빛 치미
 	var floor_y := gy
 	draw_rect(Rect2(bx - 150.0 * s, floor_y - 12.0 * s, 300.0 * s, 12.0 * s), Color(0.44, 0.42, 0.40))
 	draw_rect(Rect2(bx - 150.0 * s, floor_y - 12.0 * s, 300.0 * s, 2.5 * s), Color(0.58, 0.56, 0.52))
@@ -17029,6 +17129,8 @@ func _intro_palace(bx: float, gy: float, s: float = 1.0, burning: bool = false, 
 			draw_rect(Rect2(lx2 - 3.0 * s, ly2 - 5.0 * s, 6.0 * s, 9.0 * s), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.95 * lg))
 			draw_rect(Rect2(lx2 - 1.5 * s, ly2 - 3.5 * s, 3.0 * s, 4.0 * s), TOKEN_GOLD.lerp(Color(1.0, 0.98, 0.92), 0.55))
 	if burning:
+		# 벽 안쪽에서 새어 나오는 화광
+		draw_rect(Rect2(bx - 112.0 * s, floor_y - 92.0 * s, 224.0 * s, 78.0 * s), Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.16 + 0.05 * sin(t * 6.0)))
 		for i in range(5):
 			var fx := bx - 110.0 * s + float(i) * 54.0 * s
 			var fh := (26.0 + 16.0 * sin(t * 6.0 + float(i) * 1.3)) * s
@@ -17046,438 +17148,732 @@ func _intro_pines(view_l: float, view_w: float, base_y: float, col: Color, step:
 		draw_colored_polygon(PackedVector2Array([Vector2(px - 11.0, base_y - hh * 0.68), Vector2(px, base_y - hh * 1.15), Vector2(px + 11.0, base_y - hh * 0.68)]), col)
 
 
+# =========================================================
+# Sprint 36A-fix: 월페이퍼 밀도 보강 공용 헬퍼 (구름·산등성이·안개·별·새·불길·연기·불티·나무)
+# =========================================================
+func _intro_stars(view_l: float, view_w: float, t: float, count: int, col: Color, seed_i: int = 0) -> void:
+	for i in range(count):
+		var sx := view_l + fmod(float(i * 197 + seed_i * 53), maxf(1.0, view_w))
+		var sy := 18.0 + float((i * 73 + seed_i * 17) % 300)
+		var tw := 0.55 + 0.45 * sin(t * 1.6 + float(i) * 0.7)
+		var sz := 2.0 if i % 5 == 0 else 1.5
+		draw_rect(Rect2(sx, sy, sz, sz), Color(col.r, col.g, col.b, col.a * tw))
+		if i % 9 == 0:
+			draw_rect(Rect2(sx - 3.0, sy + 0.5, 8.0, 1.0), Color(col.r, col.g, col.b, col.a * tw * 0.5))
+			draw_rect(Rect2(sx + 0.5, sy - 3.0, 1.0, 8.0), Color(col.r, col.g, col.b, col.a * tw * 0.5))
+
+
+func _intro_cloud_band(cam_x: float, y: float, t: float, col: Color, count: int, speed: float, w_scale: float, h: float, seed_i: int = 0) -> void:
+	var span := 2000.0
+	for i in range(count):
+		var w := (180.0 + float((i * 89 + seed_i * 31) % 190)) * w_scale
+		var cx := cam_x - 1000.0 + fmod(float(i) * (span / float(maxi(1, count))) + t * speed + float(seed_i) * 113.0, span)
+		var cy := y + float((i * 37 + seed_i * 19) % 44)
+		draw_rect(Rect2(cx, cy, w, h), col)
+		draw_rect(Rect2(cx + w * 0.12, cy - h * 0.55, w * 0.52, h * 0.65), col)
+		draw_rect(Rect2(cx + w * 0.42, cy - h * 0.98, w * 0.34, h * 0.75), col)
+		draw_rect(Rect2(cx + w * 0.20, cy + h * 0.72, w * 0.62, h * 0.38), Color(col.r, col.g, col.b, col.a * 0.55))
+
+
+func _intro_ridge(cam_x: float, base_y: float, height: float, col: Color, parallax: float, span: float, seed_i: int = 0) -> void:
+	# Sprint 36A-fix: x 단조 증가 능선 폴리곤(삼각분할 실패 없음) — 봉우리와 골짜기를 뚜렷하게
+	var off := fmod(cam_x * parallax, span)
+	var x_l := cam_x - 1000.0
+	var x_r := cam_x + 1000.0
+	var pts := PackedVector2Array()
+	pts.append(Vector2(x_l, base_y + 24.0))
+	var k := int(ceil((x_l + off) / span))
+	while float(k) * span - off < x_l:
+		k += 1
+	while true:
+		var px: float = float(k) * span - off
+		if px >= x_r:
+			break
+		var hn := 0.62 + 0.38 * sin(float(k) * 2.1 + float(seed_i) * 1.3)
+		var hh := height * clampf(hn, 0.35, 1.0)
+		pts.append(Vector2(px, base_y - hh))
+		var vx := px + span * 0.5
+		if vx < x_r:
+			var hn2 := 0.55 + 0.35 * sin(float(k) * 3.7 + float(seed_i) * 0.9 + 1.0)
+			var hv := height * 0.32 * clampf(hn2, 0.2, 1.0)
+			pts.append(Vector2(vx, base_y - hv))
+		k += 1
+	pts.append(Vector2(x_r, base_y + 24.0))
+	draw_colored_polygon(pts, col)
+
+
+func _intro_mist(view_l: float, view_w: float, y: float, col: Color, t: float, count: int = 5, seed_i: int = 0) -> void:
+	for i in range(count):
+		var mw := 240.0 + float((i * 53 + seed_i * 29) % 140)
+		var mx := view_l + fmod(float(i) * 331.0 + float(seed_i) * 71.0 + t * (6.0 + float(i % 3) * 2.0), maxf(1.0, view_w + 120.0)) - 60.0
+		draw_rect(Rect2(mx, y + float((i + seed_i) % 3) * 8.0, mw, 8.0), col)
+		draw_rect(Rect2(mx + mw * 0.22, y + 6.0 + float((i + seed_i) % 3) * 8.0, mw * 0.6, 5.0), Color(col.r, col.g, col.b, col.a * 0.7))
+
+
+func _intro_birds(cam_x: float, base_y: float, t: float, col: Color, count: int = 4, seed_i: int = 0) -> void:
+	for i in range(count):
+		var bx := cam_x - 520.0 + float(i) * 96.0 + float((i * 37 + seed_i * 19) % 60) + sin(t * 0.8 + float(i)) * 26.0
+		var by := base_y + float((i * 23) % 44) + sin(t * 1.6 + float(i) * 1.3) * 5.0
+		var flap := sin(t * 5.2 + float(i) * 0.9) * 4.0
+		draw_line(Vector2(bx - 9.0, by + flap), Vector2(bx, by), col, 1.6)
+		draw_line(Vector2(bx, by), Vector2(bx + 9.0, by + flap), col, 1.6)
+
+
+func _intro_flame_poly(x: float, base_y: float, w: float, h: float, sway: float, col: Color) -> void:
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(x - w * 0.50, base_y), Vector2(x - w * 0.42, base_y - h * 0.30),
+		Vector2(x - w * 0.22 + sway * 0.35, base_y - h * 0.62),
+		Vector2(x + sway, base_y - h),
+		Vector2(x + w * 0.20 + sway * 0.55, base_y - h * 0.58),
+		Vector2(x + w * 0.44, base_y - h * 0.28), Vector2(x + w * 0.50, base_y),
+	]), col)
+
+
+func _intro_fire_pillar(x: float, base_y: float, w: float, h: float, t: float, seed_i: int, alpha: float = 1.0) -> void:
+	var sway := sin(t * 5.2 + float(seed_i) * 1.7) * w * 0.30
+	var flick := 0.86 + 0.14 * sin(t * 9.0 + float(seed_i) * 2.1)
+	var hh := h * flick
+	_intro_flame_poly(x, base_y, w, hh, sway, Color(0.88, 0.22, 0.10, 0.88 * alpha))
+	_intro_flame_poly(x + w * 0.06, base_y, w * 0.68, hh * 0.78, sway * 0.8, Color(0.98, 0.46, 0.14, 0.92 * alpha))
+	_intro_flame_poly(x - w * 0.04, base_y, w * 0.42, hh * 0.54, sway * 0.6, Color(1.0, 0.72, 0.28, 0.95 * alpha))
+	_intro_flame_poly(x, base_y, w * 0.20, hh * 0.30, sway * 0.4, Color(1.0, 0.94, 0.68, 0.95 * alpha))
+	# 옆으로 갈라지는 작은 불설기
+	var sx := x + w * 0.52
+	_intro_flame_poly(sx, base_y, w * 0.44, hh * 0.55, -sway * 0.7 + w * 0.12, Color(0.92, 0.30, 0.12, 0.78 * alpha))
+	_intro_flame_poly(sx, base_y, w * 0.26, hh * 0.36, -sway * 0.5, Color(1.0, 0.64, 0.24, 0.86 * alpha))
+
+
+func _intro_smoke_column(x: float, base_y: float, w: float, h: float, t: float, seed_i: int, col: Color, alpha: float = 0.82) -> void:
+	# Sprint 36A-fix: 부드러운 원형 연기 덩어리가 위로 갈수록 퍼지며 흔들리는 연기 기둥
+	var dir := 1.0 if seed_i % 2 == 0 else -1.0
+	for i in range(14):
+		var ft := float(i) / 13.0
+		var sy := base_y - ft * h + sin(t * 1.2 + float(seed_i) * 0.7 + float(i) * 0.55) * 8.0
+		var sx := x + sin(t * 0.9 + float(i) * 0.45 + float(seed_i)) * (10.0 + 26.0 * ft) + ft * 46.0 * dir
+		var rr := w * (0.40 + ft * 0.95) * (0.86 + 0.14 * sin(float(i) * 2.3 + float(seed_i)))
+		var a := alpha * (1.0 - ft * 0.70)
+		draw_circle(Vector2(sx, sy), rr, Color(col.r, col.g, col.b, a * 0.55))
+		draw_circle(Vector2(sx - rr * 0.45, sy + rr * 0.22), rr * 0.72, Color(col.r, col.g, col.b, a * 0.45))
+		draw_circle(Vector2(sx + rr * 0.42, sy + rr * 0.18), rr * 0.66, Color(col.r, col.g, col.b, a * 0.40))
+		if i < 5:
+			draw_circle(Vector2(sx + sin(t * 2.0 + float(i)) * 6.0, sy + rr * 0.55), rr * 0.65, Color(0.98, 0.46, 0.16, a * 0.22))
+
+
+func _intro_embers(x_l: float, x_r: float, base_y: float, t: float, count: int, seed_i: int, rise: float, col1: Color, col2: Color) -> void:
+	for i in range(count):
+		var ph := fmod(t * (0.20 + float((i * 13) % 7) * 0.035) + float(i) * 0.137 + float(seed_i) * 0.07, 1.0)
+		var ex := x_l + fmod(float(i * 97 + seed_i * 41), maxf(1.0, x_r - x_l)) + sin(t * 2.4 + float(i)) * 22.0 + ph * 44.0
+		var ey := base_y - ph * rise
+		var sz := 3.0 if i % 3 == 0 else 2.0
+		var c: Color = col1 if i % 2 == 0 else col2
+		draw_rect(Rect2(ex, ey, sz, sz), Color(c.r, c.g, c.b, (1.0 - ph) * 0.95))
+
+
+func _intro_grass_tufts(view_l: float, view_w: float, gy: float, col: Color, count: int, seed_i: int = 0) -> void:
+	for i in range(count):
+		var px := view_l + fmod(float(i * 173 + seed_i * 37), maxf(1.0, view_w))
+		var hh := 4.0 + float((i * 7) % 5)
+		draw_rect(Rect2(px, gy - hh, 2.0, hh), col)
+		draw_rect(Rect2(px + 3.0, gy - hh * 0.7, 2.0, hh * 0.7), col)
+		draw_rect(Rect2(px - 3.0, gy - hh * 0.6, 2.0, hh * 0.6), col)
+
+
+func _intro_big_pine(x: float, base_y: float, h: float, col: Color, sway: float = 0.0) -> void:
+	draw_rect(Rect2(x - 5.0, base_y - h * 0.55, 10.0, h * 0.55), col.darkened(0.28))
+	draw_colored_polygon(PackedVector2Array([Vector2(x - 46.0, base_y - h * 0.42), Vector2(x - 26.0 + sway, base_y - h * 0.72), Vector2(x - 4.0, base_y - h * 0.60), Vector2(x - 24.0, base_y - h * 0.52)]), col)
+	draw_colored_polygon(PackedVector2Array([Vector2(x + 44.0, base_y - h * 0.46), Vector2(x + 22.0 + sway, base_y - h * 0.76), Vector2(x + 4.0, base_y - h * 0.62), Vector2(x + 22.0, base_y - h * 0.55)]), col)
+	draw_colored_polygon(PackedVector2Array([Vector2(x - 52.0, base_y - h * 0.64), Vector2(x - 12.0 + sway, base_y - h * 0.86), Vector2(x + 44.0, base_y - h * 0.64), Vector2(x + 14.0, base_y - h * 0.72), Vector2(x - 18.0, base_y - h * 0.72)]), col.lightened(0.05))
+	draw_colored_polygon(PackedVector2Array([Vector2(x - 36.0, base_y - h * 0.84), Vector2(x + sway, base_y - h), Vector2(x + 36.0, base_y - h * 0.84), Vector2(x, base_y - h * 0.90)]), col.lightened(0.08))
+
+
+func _intro_burning_ruin(x: float, base_y: float, w: float, h: float, t: float, seed_i: int) -> void:
+	# 무너지는 전각 실루엣 — 기울어진 들보·부서진 기둥·안쪽에서 타오르는 화광
+	var lean := 0.10 * (1.0 if seed_i % 2 == 0 else -1.0)
+	var skew := sin(t * 0.7 + float(seed_i)) * 2.0
+	# 기둥 잔해 3개 (높이가 제각각)
+	var px_list := [-0.34, 0.02, 0.32]
+	var ph_list := [0.62, 0.88, 0.48]
+	for i in range(3):
+		var px: float = x + float(px_list[i]) * w
+		var phh: float = h * float(ph_list[i])
+		draw_rect(Rect2(px - w * 0.035, base_y - phh, w * 0.07, phh), Color(0.10, 0.07, 0.08))
+	# 무너져 내린 지붕 (한쪽이 떨어진 들보)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(x - w * 0.52, base_y - h * 0.66), Vector2(x - w * 0.30, base_y - h * 0.92 + skew),
+		Vector2(x + w * 0.20, base_y - h * 0.80 + lean * h), Vector2(x + w * 0.44, base_y - h * 0.52),
+		Vector2(x + w * 0.10, base_y - h * 0.60), Vector2(x - w * 0.28, base_y - h * 0.55),
+	]), Color(0.09, 0.06, 0.07))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(x - w * 0.46, base_y - h * 0.74), Vector2(x + w * 0.06, base_y - h * 0.90 + skew), Vector2(x + w * 0.42, base_y - h * 0.70), Vector2(x - w * 0.02, base_y - h * 0.78),
+	]), Color(0.14, 0.10, 0.10))
+	# 들보 하나가 비스듬히 걸려 있다
+	draw_line(Vector2(x + w * 0.06, base_y - h * 0.86), Vector2(x + w * 0.48, base_y - h * 0.38), Color(0.12, 0.08, 0.08), maxf(4.0, w * 0.045))
+	# 안쪽에서 새어 나오는 불빛
+	draw_circle(Vector2(x, base_y - h * 0.38), w * 0.42, Color(0.98, 0.42, 0.14, 0.20 + 0.06 * sin(t * 6.0 + float(seed_i))))
+	draw_rect(Rect2(x - w * 0.28, base_y - h * 0.36, w * 0.56, h * 0.36), Color(1.0, 0.54, 0.16, 0.32 + 0.08 * sin(t * 7.0 + float(seed_i))))
+	# 잔불
+	for i in range(3):
+		var fx := x + (float(i) - 1.0) * w * 0.22
+		var fh := h * (0.34 + 0.10 * sin(t * 6.0 + float(i) * 1.4 + float(seed_i)))
+		_intro_fire_pillar(fx, base_y - h * 0.04, w * 0.18, fh, t, seed_i + i, 0.92)
+
+
 func _intro_scene_peaceful_palace(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, _prog: float) -> void:
 	# 장면 1: 어린 세자와 아버지 왕, 평화로운 궁궐
-	# Sprint 36A: 월페이퍼 톤 — 남색이 도는 황혼 하늘 + 궁궐 등불 금빛 + 전경 물가 반사
+	# Sprint 36A-fix: 월페이퍼 구도 — 해·구름 3겹·산 3겹·안개·소나무숲·궁궐 전각 2동·연못 반사로 화면을 밀도 있게 채우고 인물을 12~14%로 키운다
 	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_HANJI_TOP, TOKEN_HANJI_BOT, 30)
+	var sun_x := cam_x + 260.0
+	var sun_y := 148.0
 	var sun_p := 0.9 + 0.1 * sin(t * 0.9)
-	draw_circle(Vector2(cam_x + 250.0, 166.0), 84.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.18 * sun_p))
-	draw_circle(Vector2(cam_x + 250.0, 166.0), 42.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.94))
-	draw_circle(Vector2(cam_x + 250.0, 166.0), 27.0, TOKEN_GOLD.lerp(Color(1.0, 0.98, 0.92), 0.55))
-	# 구름
-	for i in range(4):
-		var clx := cam_x - 800.0 + fmod(float(i) * 430.0 + t * (3.0 + float(i)), 1700.0)
-		var cly := 92.0 + float((i * 47) % 64)
-		draw_rect(Rect2(clx, cly, 170.0, 12.0), Color(0.96, 0.94, 0.88, 0.22))
-		draw_rect(Rect2(clx + 30.0, cly - 9.0, 104.0, 11.0), Color(0.96, 0.94, 0.88, 0.16))
-	# 먼 산 2겹 (수묵 농담)
-	var off_far := fmod(cam_x * 0.12, 320.0)
-	for i in range(-6, 7):
-		var sx0 := cam_x + float(i) * 320.0 - off_far
-		var idx0 := int(round((cam_x * 0.12 + float(i) * 320.0 - off_far) / 320.0))
-		var hh0 := 110.0 + float(abs(idx0 * 37) % 54)
-		draw_colored_polygon(PackedVector2Array([Vector2(sx0 - 240.0, gy - 42.0), Vector2(sx0 - 40.0, gy - 42.0 - hh0 * 0.82), Vector2(sx0 + 30.0, gy - 42.0 - hh0), Vector2(sx0 + 240.0, gy - 42.0)]), Color(0.46, 0.54, 0.58, 0.55))
-	var off_mid := fmod(cam_x * 0.28, 260.0)
-	for i in range(-6, 7):
-		var sx1 := cam_x + float(i) * 260.0 - off_mid
-		var idx1 := int(round((cam_x * 0.28 + float(i) * 260.0 - off_mid) / 260.0))
-		var hh1 := 64.0 + float(abs(idx1 * 29) % 34)
-		draw_colored_polygon(PackedVector2Array([Vector2(sx1 - 200.0, gy - 36.0), Vector2(sx1, gy - 36.0 - hh1), Vector2(sx1 + 200.0, gy - 36.0)]), Color(0.34, 0.42, 0.42, 0.62))
-	# 중경 소나무숲 실루엣
-	_intro_pines(view_l, view_w, gy - 18.0, Color(0.20, 0.30, 0.26, 0.85), 88.0, 1)
-	# 궁궐 (오른쪽)
-	_intro_palace(cam_x + 250.0, gy, 0.86, false, t, true)
+	# 해 광선 (부채꼴)
+	for i in range(7):
+		var ang := -PI * 0.92 + float(i) * 0.22 + sin(t * 0.5 + float(i)) * 0.015
+		var r0 := 54.0
+		var r1 := 300.0
+		var p1 := Vector2(sun_x + cos(ang - 0.035) * r1, sun_y + sin(ang - 0.035) * r1)
+		var p2 := Vector2(sun_x + cos(ang + 0.035) * r1, sun_y + sin(ang + 0.035) * r1)
+		draw_colored_polygon(PackedVector2Array([Vector2(sun_x + cos(ang) * r0, sun_y + sin(ang) * r0), p1, p2]), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.055 * sun_p))
+	draw_circle(Vector2(sun_x, sun_y), 104.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.14 * sun_p))
+	draw_circle(Vector2(sun_x, sun_y), 66.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.22 * sun_p))
+	draw_circle(Vector2(sun_x, sun_y), 42.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.94))
+	draw_circle(Vector2(sun_x, sun_y), 27.0, TOKEN_GOLD.lerp(Color(1.0, 0.98, 0.92), 0.55))
+	# 구름 3겹
+	_intro_cloud_band(cam_x, 64.0, t, Color(1.0, 0.96, 0.88, 0.30), 5, 4.0, 1.0, 14.0, 1)
+	_intro_cloud_band(cam_x, 138.0, t, Color(1.0, 0.92, 0.80, 0.24), 6, 7.0, 0.82, 12.0, 2)
+	_intro_cloud_band(cam_x, 232.0, t, Color(1.0, 0.88, 0.74, 0.17), 5, 10.0, 0.66, 10.0, 3)
+	_intro_birds(cam_x - 120.0, 188.0, t, Color(0.24, 0.22, 0.26, 0.55), 5, 1)
+	# 먼 산 3겹 (수묵 농담)
+	_intro_ridge(cam_x, gy - 26.0, 168.0, Color(0.44, 0.52, 0.58, 0.52), 0.10, 400.0, 1)
+	_intro_ridge(cam_x, gy - 18.0, 116.0, Color(0.34, 0.42, 0.44, 0.64), 0.20, 320.0, 2)
+	_intro_ridge(cam_x, gy - 10.0, 70.0, Color(0.25, 0.34, 0.31, 0.76), 0.34, 236.0, 3)
+	_intro_mist(view_l, view_w, gy - 86.0, Color(1.0, 0.94, 0.86, 0.13), t, 6, 1)
+	_intro_mist(view_l, view_w, gy - 58.0, Color(1.0, 0.92, 0.82, 0.10), t, 5, 2)
+	# 중경 소나무숲 + 큰 소나무
+	_intro_pines(view_l, view_w, gy - 18.0, Color(0.19, 0.29, 0.25, 0.88), 74.0, 1)
+	_intro_big_pine(cam_x - 352.0, gy, 168.0, Color(0.15, 0.26, 0.21, 0.95), sin(t * 1.2) * 4.0)
+	_intro_big_pine(cam_x + 470.0, gy, 196.0, Color(0.14, 0.24, 0.20, 0.95), sin(t * 1.1 + 1.0) * 4.0)
+	# 궁궐 전각 2동 (왼쪽 작은 전각 + 오른쪽 본전)
+	_intro_palace(cam_x - 250.0, gy, 0.46, false, t, true)
+	_intro_palace(cam_x + 250.0, gy, 0.96, false, t, true)
+	# 궁장 담장 (본전 앞)
+	draw_rect(Rect2(cam_x + 66.0, gy - 30.0, 120.0, 30.0), Color(0.30, 0.24, 0.22))
+	draw_rect(Rect2(cam_x + 62.0, gy - 36.0, 128.0, 7.0), Color(0.13, 0.14, 0.18))
 	# 마당 (근경 흙·풀)
-	draw_rect(Rect2(view_l, gy - 4.0, view_w, 8.0), Color(0.32, 0.40, 0.30))
-	draw_rect(Rect2(view_l, gy + 2.0, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.50, 0.44, 0.34))
-	for i in range(10):
-		var px := view_l + fmod(float(i) * 173.0, view_w)
-		draw_rect(Rect2(px, gy - 3.0, 3.0, 4.0), Color(0.26, 0.34, 0.26))
-	# 아버지 왕과 어린 세자 — 나란히 서서 궁궐을 바라본다
-	var king_x2 := cam_x - 10.0
-	var child_x2 := cam_x - 82.0
-	_intro_sprite_king(king_x2, gy, 1.0, 1.0)
-	_intro_sprite_child_prince(child_x2, gy, 0.82, 1.0)
-	_draw_nameplate(child_x2, gy - 72.0, "어린 세자", Color(1.0, 0.92, 0.64))
-	_draw_nameplate(king_x2, gy - 92.0, "아버지 왕", Color(1.0, 0.88, 0.60))
+	draw_rect(Rect2(view_l, gy - 4.0, view_w, 8.0), Color(0.32, 0.40, 0.30, 0.96))
+	draw_rect(Rect2(view_l, gy + 2.0, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.50, 0.44, 0.34, 0.96))
+	_intro_grass_tufts(view_l, view_w, gy - 2.0, Color(0.24, 0.34, 0.24, 0.9), 42, 1)
+	# 석등 2기
+	for li in range(2):
+		var lx := cam_x + (120.0 if li == 0 else 410.0)
+		draw_rect(Rect2(lx - 4.0, gy - 34.0, 8.0, 34.0), Color(0.46, 0.44, 0.42))
+		draw_rect(Rect2(lx - 11.0, gy - 46.0, 22.0, 14.0), Color(0.36, 0.34, 0.34))
+		draw_rect(Rect2(lx - 6.0, gy - 42.0, 12.0, 8.0), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.85 + 0.15 * sin(t * 3.0 + float(li))))
+		draw_circle(Vector2(lx, gy - 40.0), 20.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.12))
+	# 아버지 왕과 어린 세자 — 키움(왕 96px·세자 98px, 12~14%)
+	var king_x2 := cam_x + 26.0
+	var child_x2 := cam_x - 74.0
+	_intro_sprite_king(king_x2, gy, 1.50, 1.0)
+	# 왕의 손을 잡은 어린 세자
+	_intro_sprite_child_prince(child_x2, gy, 1.75, 1.0)
+	draw_line(Vector2(child_x2 + 12.0, gy - 58.0), Vector2(king_x2 - 16.0, gy - 56.0), Color(0.95, 0.84, 0.72), 3.0)
+	_draw_nameplate(child_x2, gy - 56.0 * 1.75 - 16.0, "어린 세자", Color(1.0, 0.92, 0.64))
+	_draw_nameplate(king_x2, gy - 64.0 * 1.50 - 16.0, "아버지 왕", Color(1.0, 0.88, 0.60))
 	# 흩날리는 꽃잎 (잔잔한 애니메이션)
-	for i in range(12):
+	for i in range(18):
 		var pet := fmod(float(i) * 0.19 + t * 0.06, 1.0)
 		var ppx := view_l + fmod(float(i * 211) + t * (14.0 + float(i % 3) * 6.0) + sin(t * 1.2 + float(i)) * 24.0, view_w)
-		var ppy := 120.0 + pet * 380.0
+		var ppy := 110.0 + pet * 400.0
 		draw_rect(Rect2(ppx, ppy, 4.0, 3.0), Color(1.0, 0.86, 0.90, 0.55 * (1.0 - pet * 0.5)))
-	# Sprint 36A: 전경 연못 — 궁궐 등불·황혼 해가 물결에 금빛으로 반사
-	_intro_water_front(view_l, view_w, gy, t, cam_x + 250.0, TOKEN_GOLD, cam_x - 46.0, TOKEN_HANJI_BOT, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.30))
+	# 전경 연못 — 궁궐 등불·황혼 해가 물결에 금빛으로 반사
+	_intro_water_front(view_l, view_w, gy, t, cam_x + 250.0, TOKEN_GOLD, cam_x - 40.0, TOKEN_HANJI_BOT, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.30))
 
 
 func _intro_scene_rebellion_exile(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, prog: float) -> void:
 	# 장면 2: 반란 — 아버지가 권좌에서 밀려나고, 어린 세자는 유배 섬으로
-	# Sprint 36A: 남색 밤하늘 + 불타는 궁궐·붉은 달이 바다에 반사되는 월페이퍼 톤
-	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_NIGHT_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_HANJI_BOT, 0.22), 30)
-	# 연기 구름
-	for i in range(5):
-		var smx := cam_x - 760.0 + fmod(float(i) * 340.0 + t * 8.0, 1500.0)
-		var smy := 70.0 + float((i * 53) % 70)
-		draw_rect(Rect2(smx, smy, 190.0, 18.0), Color(0.10, 0.08, 0.10, 0.30))
-		draw_rect(Rect2(smx + 40.0, smy - 12.0, 110.0, 14.0), Color(0.12, 0.09, 0.11, 0.24))
+	# Sprint 36A-fix: 별·붉은 달·구름·산 3겹·불타는 궁궐 화염/연기 기둥·반란군·바다 반사·유배 배(세자 확대)
+	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_NIGHT_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_HANJI_BOT, 0.24), 30)
+	_intro_stars(view_l, view_w, t, 46, Color(0.86, 0.90, 1.0, 0.72), 2)
+	# 연기 구름 + 달빛 구름
+	_intro_cloud_band(cam_x, 84.0, t, Color(0.09, 0.07, 0.11, 0.38), 6, 8.0, 1.0, 16.0, 2)
+	_intro_cloud_band(cam_x, 168.0, t, Color(0.22, 0.12, 0.14, 0.26), 5, 12.0, 0.8, 12.0, 3)
 	# 붉은 달
-	draw_circle(Vector2(cam_x + 230.0, 122.0), 50.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.22))
-	draw_circle(Vector2(cam_x + 230.0, 122.0), 28.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.66))
-	# 먼 산
-	var off_far := fmod(cam_x * 0.12, 300.0)
-	for i in range(-6, 7):
-		var sx0 := cam_x + float(i) * 300.0 - off_far
-		var idx0 := int(round((cam_x * 0.12 + float(i) * 300.0 - off_far) / 300.0))
-		var hh0 := 112.0 + float(abs(idx0 * 31) % 50)
-		draw_colored_polygon(PackedVector2Array([Vector2(sx0 - 230.0, gy - 50.0), Vector2(sx0 + 24.0, gy - 50.0 - hh0), Vector2(sx0 + 230.0, gy - 50.0)]), Color(0.26, 0.18, 0.22, 0.72))
-	# 왼쪽: 불타는 궁궐
-	_intro_palace(cam_x - 250.0, gy, 0.82, true, t, false)
-	for i in range(14):
-		var ep := fmod(t * 0.34 + float(i) * 0.171, 1.0)
-		var ex := cam_x - 380.0 + fmod(float(i) * 61.0, 260.0) + sin(t * 2.0 + float(i)) * 16.0
-		var ey := gy - 108.0 - ep * 150.0
-		draw_rect(Rect2(ex, ey, 3.0, 3.0), Color(1.0, 0.62 + 0.30 * ep, 0.24, (1.0 - ep) * 0.9))
-	# 반란군 창병 실루엣 (궁궐로 몰려가는 무리)
-	for i in range(5):
-		var rx := cam_x - 520.0 + float(i) * 38.0
-		var rh := 36.0 + float((i * 7) % 8)
-		draw_colored_polygon(PackedVector2Array([Vector2(rx - 9.0, gy), Vector2(rx - 5.0, gy - rh), Vector2(rx + 5.0, gy - rh), Vector2(rx + 9.0, gy)]), Color(0.09, 0.07, 0.10, 0.92))
-		draw_rect(Rect2(rx - 6.0, gy - rh - 9.0, 12.0, 9.0), Color(0.09, 0.07, 0.10, 0.92))
-		draw_line(Vector2(rx + 8.0, gy), Vector2(rx + 12.0, gy - rh - 30.0 + sin(t * 4.0 + float(i)) * 2.0), Color(0.14, 0.11, 0.12, 0.95), 2.0)
-		draw_colored_polygon(PackedVector2Array([Vector2(rx + 10.0, gy - rh - 30.0 + sin(t * 4.0 + float(i)) * 2.0), Vector2(rx + 16.0, gy - rh - 38.0), Vector2(rx + 15.0, gy - rh - 28.0)]), Color(0.72, 0.74, 0.78, 0.9))
-	# 밀려난 아버지 왕 (무릎 꿇은 실루엣) + 떨어진 금빛 왕관
-	var kfx := cam_x - 56.0
-	draw_rect(Rect2(kfx - 16.0, gy - 3.0, 34.0, 3.0), Color(0.04, 0.03, 0.04, 0.32))
-	draw_colored_polygon(PackedVector2Array([Vector2(kfx - 12.0, gy), Vector2(kfx - 9.0, gy - 28.0), Vector2(kfx + 8.0, gy - 28.0), Vector2(kfx + 16.0, gy), Vector2(kfx + 4.0, gy)]), Color(0.42, 0.12, 0.14, 0.95))
-	draw_rect(Rect2(kfx - 7.0, gy - 40.0, 13.0, 12.0), Color(0.90, 0.78, 0.66, 0.95))
-	draw_rect(Rect2(kfx - 8.0, gy - 45.0, 15.0, 6.0), Color(0.30, 0.28, 0.32, 0.95))
-	_draw_nameplate(kfx, gy - 62.0, "밀려난 아버지 왕", Color(1.0, 0.86, 0.70))
-	# 떨어진 왕관 — 금빛 포인트
-	var crown_x := kfx + 34.0
-	draw_circle(Vector2(crown_x, gy - 8.0), 18.0, Color(1.0, 0.84, 0.34, 0.18 + 0.05 * sin(t * 3.0)))
-	draw_colored_polygon(PackedVector2Array([Vector2(crown_x - 12.0, gy - 4.0), Vector2(crown_x - 12.0, gy - 13.0), Vector2(crown_x - 6.0, gy - 8.0), Vector2(crown_x, gy - 16.0), Vector2(crown_x + 6.0, gy - 8.0), Vector2(crown_x + 12.0, gy - 13.0), Vector2(crown_x + 12.0, gy - 4.0)]), Color(1.0, 0.84, 0.32))
-	# 왼쪽 기슭(궁궐·반란·밀려난 왕이 있는 땅) — 바다는 오른쪽 물가(shore_x)부터만 덮는다
-	var shore_x := cam_x + 50.0
-	draw_rect(Rect2(view_l, gy - 8.0, maxf(0.0, shore_x - view_l), 10.0), Color(0.30, 0.34, 0.26))
-	# 오른쪽: 바다와 유배 길 — 어린 세자를 태운 작은 배
-	var sea_w := maxf(0.0, view_l + view_w - shore_x)
-	draw_rect(Rect2(shore_x, gy - 70.0, sea_w, 70.0), Color(0.10, 0.20, 0.28, 0.96))
+	var moon_x := cam_x + 248.0
+	var moon_y := 122.0
+	draw_circle(Vector2(moon_x, moon_y), 82.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.12))
+	draw_circle(Vector2(moon_x, moon_y), 52.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.24))
+	draw_circle(Vector2(moon_x, moon_y), 30.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.74))
+	_intro_birds(cam_x + 60.0, 176.0, t, Color(0.08, 0.06, 0.10, 0.70), 4, 2)
+	# 먼 산 3겹
+	_intro_ridge(cam_x, gy - 34.0, 150.0, Color(0.24, 0.16, 0.22, 0.72), 0.10, 360.0, 4)
+	_intro_ridge(cam_x, gy - 24.0, 104.0, Color(0.18, 0.12, 0.18, 0.80), 0.22, 280.0, 5)
+	_intro_ridge(cam_x, gy - 12.0, 62.0, Color(0.13, 0.09, 0.14, 0.88), 0.36, 210.0, 6)
+	_intro_mist(view_l, view_w, gy - 72.0, Color(0.42, 0.26, 0.30, 0.14), t, 5, 2)
+	# 왼쪽: 불타는 궁궐 (확대) + 화염 기둥 + 연기 기둥
+	var pal_x := cam_x - 252.0
+	_intro_palace(pal_x, gy, 0.96, true, t, false)
+	for fi in range(5):
+		var fpx := pal_x - 150.0 + float(fi) * 74.0
+		_intro_fire_pillar(fpx, gy - 128.0, 42.0 + float((fi * 7) % 14), 86.0 + float((fi * 11) % 30), t, fi + 2, 0.95)
+	_intro_smoke_column(pal_x - 176.0, gy - 150.0, 74.0, 360.0, t, 1, Color(0.08, 0.06, 0.09), 0.80)
+	_intro_smoke_column(pal_x - 40.0, gy - 164.0, 86.0, 420.0, t, 2, Color(0.10, 0.07, 0.10), 0.76)
+	_intro_smoke_column(pal_x + 104.0, gy - 146.0, 62.0, 320.0, t, 3, Color(0.08, 0.06, 0.09), 0.72)
+	_intro_embers(pal_x - 260.0, pal_x + 260.0, gy - 120.0, t, 22, 2, 250.0, Color(1.0, 0.72, 0.28), Color(1.0, 0.48, 0.18))
+	# 반란군 창병 6인 (키움 ~66px)
 	for i in range(6):
-		var wx := shore_x + fmod(float(i * 300) + t * 12.0, maxf(1.0, sea_w))
-		if wx + 76.0 <= view_l + view_w:
-			draw_rect(Rect2(wx, gy - 54.0 + float(i % 3) * 14.0, 76.0, 3.0), Color(0.72, 0.84, 0.90, 0.16))
-	# Sprint 36A: 바다 위 붉은 달·불빛 수직 반사
-	_intro_water_streaks(cam_x + 230.0, gy - 66.0, gy - 4.0, t, TOKEN_HANJI_BOT, 6, 26.0)
-	_intro_water_streaks(cam_x + 130.0, gy - 60.0, gy - 6.0, t, TOKEN_GOLD, 4, 20.0)
-	# 유배 섬 실루엣 (오른쪽 먼 곳)
-	draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 470.0, gy - 70.0), Vector2(cam_x + 530.0, gy - 104.0), Vector2(cam_x + 610.0, gy - 84.0), Vector2(cam_x + 690.0, gy - 70.0)]), Color(0.18, 0.26, 0.30, 0.92))
-	# 배가 오른쪽으로 천천히 멀어진다
+		var rx := cam_x - 560.0 + float(i) * 50.0
+		var rh := 54.0 + float((i * 7) % 12)
+		draw_colored_polygon(PackedVector2Array([Vector2(rx - 13.0, gy), Vector2(rx - 8.0, gy - rh), Vector2(rx + 8.0, gy - rh), Vector2(rx + 13.0, gy)]), Color(0.08, 0.06, 0.09, 0.94))
+		draw_rect(Rect2(rx - 9.0, gy - rh - 15.0, 18.0, 15.0), Color(0.08, 0.06, 0.09, 0.94))
+		draw_line(Vector2(rx + 12.0, gy), Vector2(rx + 18.0, gy - rh - 44.0 + sin(t * 4.0 + float(i)) * 2.0), Color(0.14, 0.11, 0.12, 0.95), 3.0)
+		draw_colored_polygon(PackedVector2Array([Vector2(rx + 15.0, gy - rh - 44.0 + sin(t * 4.0 + float(i)) * 2.0), Vector2(rx + 24.0, gy - rh - 56.0), Vector2(rx + 22.0, gy - rh - 40.0)]), Color(0.72, 0.74, 0.78, 0.9))
+	# 밀려난 아버지 왕 (무릎 꿇은 실루엣 — 확대 ~86px) + 떨어진 금빛 왕관
+	var kfx := cam_x - 48.0
+	draw_rect(Rect2(kfx - 30.0, gy - 3.0, 62.0, 3.0), Color(0.04, 0.03, 0.04, 0.32))
+	draw_colored_polygon(PackedVector2Array([Vector2(kfx - 22.0, gy), Vector2(kfx - 17.0, gy - 52.0), Vector2(kfx + 15.0, gy - 52.0), Vector2(kfx + 30.0, gy), Vector2(kfx + 7.0, gy)]), Color(0.44, 0.12, 0.14, 0.96))
+	draw_rect(Rect2(kfx - 17.0, gy - 52.0, 30.0, 4.0), Color(0.94, 0.78, 0.34, 0.9))
+	draw_rect(Rect2(kfx - 13.0, gy - 74.0, 24.0, 22.0), Color(0.91, 0.79, 0.67, 0.96))
+	draw_rect(Rect2(kfx - 13.0, gy - 74.0, 8.0, 22.0), Color(0.78, 0.64, 0.52, 0.96))
+	draw_rect(Rect2(kfx - 15.0, gy - 83.0, 28.0, 10.0), Color(0.26, 0.24, 0.28, 0.96))
+	_draw_nameplate(kfx, gy - 100.0, "밀려난 아버지 왕", Color(1.0, 0.86, 0.70))
+	var crown_x := kfx + 62.0
+	draw_circle(Vector2(crown_x, gy - 14.0), 30.0, Color(1.0, 0.84, 0.34, 0.18 + 0.05 * sin(t * 3.0)))
+	draw_colored_polygon(PackedVector2Array([Vector2(crown_x - 20.0, gy - 6.0), Vector2(crown_x - 20.0, gy - 22.0), Vector2(crown_x - 10.0, gy - 13.0), Vector2(crown_x, gy - 27.0), Vector2(crown_x + 10.0, gy - 13.0), Vector2(crown_x + 20.0, gy - 22.0), Vector2(crown_x + 20.0, gy - 6.0)]), Color(1.0, 0.84, 0.32))
+	# 왼쪽 기슭(궁궐·반란·밀려난 왕이 있는 땅)
+	var shore_x := cam_x + 58.0
+	draw_rect(Rect2(view_l, gy - 10.0, maxf(0.0, shore_x - view_l), 12.0), Color(0.28, 0.30, 0.24))
+	_intro_grass_tufts(view_l, maxf(0.0, shore_x - view_l), gy - 8.0, Color(0.16, 0.22, 0.16, 0.9), 20, 2)
+	# 오른쪽: 바다와 유배 길 — 어린 세자를 태운 배
+	var sea_w := maxf(0.0, view_l + view_w - shore_x)
+	draw_rect(Rect2(shore_x, gy - 88.0, sea_w, 88.0), Color(0.09, 0.18, 0.27, 0.97))
+	draw_rect(Rect2(shore_x, gy - 88.0, sea_w, 3.0), Color(0.80, 0.84, 0.88, 0.24))
+	for i in range(8):
+		var wx := shore_x + fmod(float(i * 240) + t * 12.0, maxf(1.0, sea_w))
+		if wx + 84.0 <= view_l + view_w:
+			draw_rect(Rect2(wx, gy - 70.0 + float(i % 4) * 15.0, 84.0, 3.0), Color(0.72, 0.84, 0.90, 0.16))
+	# 바다 위 붉은 달·불빛 수직 반사
+	_intro_water_streaks(cam_x + 230.0, gy - 84.0, gy - 4.0, t, TOKEN_HANJI_BOT, 7, 30.0)
+	_intro_water_streaks(cam_x + 120.0, gy - 76.0, gy - 6.0, t, TOKEN_GOLD, 5, 24.0)
+	# 유배 섬 실루엣 (오른쪽 먼 곳) + 소나무
+	draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 400.0, gy - 88.0), Vector2(cam_x + 470.0, gy - 128.0), Vector2(cam_x + 560.0, gy - 110.0), Vector2(cam_x + 640.0, gy - 88.0)]), Color(0.15, 0.23, 0.28, 0.92))
+	draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 470.0, gy - 126.0), Vector2(cam_x + 480.0, gy - 152.0), Vector2(cam_x + 490.0, gy - 126.0)]), Color(0.13, 0.20, 0.24, 0.9))
+	draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 540.0, gy - 110.0), Vector2(cam_x + 552.0, gy - 140.0), Vector2(cam_x + 564.0, gy - 110.0)]), Color(0.13, 0.20, 0.24, 0.9))
+	# 배가 오른쪽으로 천천히 멀어진다 (확대: 돛·선체·세자 84px)
 	var boat_p := clampf(prog * 0.85 + 0.05, 0.0, 1.0)
-	var bx := lerpf(cam_x + 120.0, cam_x + 380.0, _intro_ease_in_out(boat_p))
-	var by := gy - 52.0 + sin(t * 2.2) * 2.5
-	draw_colored_polygon(PackedVector2Array([Vector2(bx - 34.0, by), Vector2(bx + 34.0, by), Vector2(bx + 24.0, by + 12.0), Vector2(bx - 24.0, by + 12.0)]), Color(0.34, 0.22, 0.14))
-	draw_rect(Rect2(bx - 2.0, by - 38.0, 3.0, 38.0), Color(0.42, 0.30, 0.18))
-	draw_colored_polygon(PackedVector2Array([Vector2(bx + 1.0, by - 38.0), Vector2(bx + 24.0, by - 26.0 + sin(t * 3.0) * 1.5), Vector2(bx + 1.0, by - 14.0)]), Color(0.70, 0.64, 0.50, 0.92))
-	_intro_sprite_child_prince(bx - 8.0, by - 2.0, 0.52, 1.0)
-	_draw_nameplate(bx, by - 62.0, "유배 길의 어린 세자", Color(0.80, 0.90, 1.0))
-	# Sprint 36A: 둑(기슭 흙)과 전경 물가 — 불빛·달빛 반사
+	var bx := lerpf(cam_x + 120.0, cam_x + 370.0, _intro_ease_in_out(boat_p))
+	var by := gy - 60.0 + sin(t * 2.2) * 2.5
+	draw_colored_polygon(PackedVector2Array([Vector2(bx - 56.0, by), Vector2(bx + 56.0, by), Vector2(bx + 38.0, by + 18.0), Vector2(bx - 38.0, by + 18.0)]), Color(0.34, 0.22, 0.14))
+	draw_rect(Rect2(bx - 52.0, by, 104.0, 4.0), Color(0.46, 0.32, 0.20))
+	draw_rect(Rect2(bx - 3.0, by - 92.0, 4.0, 92.0), Color(0.42, 0.30, 0.18))
+	draw_colored_polygon(PackedVector2Array([Vector2(bx + 1.0, by - 92.0), Vector2(bx + 58.0, by - 64.0 + sin(t * 3.0) * 2.0), Vector2(bx + 1.0, by - 36.0)]), Color(0.74, 0.68, 0.54, 0.94))
+	draw_rect(Rect2(bx - 58.0, by + 4.0, 116.0, 2.0), Color(0.80, 0.84, 0.88, 0.22))
+	_intro_sprite_child_prince(bx - 16.0, by + 4.0, 1.55, 1.0)
+	_draw_nameplate(bx, by - 56.0 * 1.55 - 22.0, "유배 길의 어린 세자", Color(0.80, 0.90, 1.0))
+	# 둑(기슭 흙)과 전경 물가 — 불빛·달빛 반사
 	draw_rect(Rect2(view_l, gy - 3.0, view_w, 7.0), Color(0.24, 0.18, 0.16))
 	_intro_water_front(view_l, view_w, gy, t, cam_x + 230.0, TOKEN_HANJI_BOT, cam_x - 250.0, TOKEN_GOLD, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.25))
 
 
 func _intro_scene_hanyang_ruins(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, prog: float) -> void:
 	# 장면 3: 찬탈자가 귀신에 씌어 도깨비를 불러들이고, 폐허가 된 본토에 보랏빛 귀문이 열린다
-	# Sprint 36A: 남색 밤하늘 + 불타는 궁궐·보랏빛 귀문이 물가에 반사되는 월페이퍼 톤
+	# Sprint 36A-fix: 별·붉은 달·연기 기둥·산 3겹·불타는 궁궐·보랏빛 귀문(문설주)·확대된 찬탈자/도깨비 실루엣
 	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_NIGHT_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_HANJI_BOT, 0.18), 30)
-	# 피어오르는 연기 기둥
-	for si in range(4):
-		var smoke_t := fmod(t * 0.15 + float(si) * 0.25, 1.0)
-		var smx := cam_x + 10.0 + float(si) * 74.0 + sin(t * 0.8 + float(si)) * 26.0
-		var smy := gy - 205.0 - smoke_t * 250.0
-		draw_rect(Rect2(smx, smy, 110.0 + float(si) * 28.0, 26.0), Color(0.12, 0.10, 0.12, 0.32 * (1.0 - smoke_t)))
+	_intro_stars(view_l, view_w, t, 40, Color(0.84, 0.86, 1.0, 0.62), 3)
+	_intro_cloud_band(cam_x, 78.0, t, Color(0.09, 0.07, 0.12, 0.36), 6, 7.0, 1.0, 16.0, 4)
+	_intro_cloud_band(cam_x, 166.0, t, Color(0.18, 0.10, 0.16, 0.24), 5, 11.0, 0.8, 12.0, 5)
 	# 붉은 달
-	draw_circle(Vector2(cam_x + 240.0, 130.0), 60.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.20))
-	draw_circle(Vector2(cam_x + 240.0, 130.0), 32.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.68))
-	# 먼 산
-	var off_far := fmod(cam_x * 0.12, 300.0)
-	for i in range(-6, 7):
-		var sx0 := cam_x + float(i) * 300.0 - off_far
-		var idx0 := int(round((cam_x * 0.12 + float(i) * 300.0 - off_far) / 300.0))
-		var hh0 := 110.0 + float(abs(idx0 * 31) % 52)
-		draw_colored_polygon(PackedVector2Array([Vector2(sx0 - 230.0, gy - 40.0), Vector2(sx0 + 20.0, gy - 40.0 - hh0), Vector2(sx0 + 230.0, gy - 40.0)]), Color(0.20, 0.12, 0.18, 0.70))
-	# 불타는 궁궐 문 실루엣
-	var px := cam_x + 160.0
-	_intro_palace(px, gy, 0.80, true, t, false)
+	draw_circle(Vector2(cam_x + 246.0, 130.0), 86.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.12))
+	draw_circle(Vector2(cam_x + 246.0, 130.0), 56.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.24))
+	draw_circle(Vector2(cam_x + 246.0, 130.0), 32.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.74))
+	# 먼 산 3겹
+	_intro_ridge(cam_x, gy - 30.0, 132.0, Color(0.20, 0.12, 0.18, 0.70), 0.10, 360.0, 7)
+	_intro_ridge(cam_x, gy - 20.0, 92.0, Color(0.15, 0.09, 0.15, 0.80), 0.22, 280.0, 8)
+	_intro_ridge(cam_x, gy - 10.0, 56.0, Color(0.11, 0.07, 0.12, 0.88), 0.36, 210.0, 9)
+	# 불타는 궁궐 (오른쪽)
+	var px := cam_x + 168.0
+	_intro_palace(px, gy, 0.92, true, t, false)
 	var fire_amp := 0.78 + 0.34 * sin(prog * PI)
-	for i in range(5):
-		var fx := px - 120.0 + float(i) * 60.0
-		var fh := (34.0 + 18.0 * sin(t * 6.0 + float(i) * 1.3) + float((i * 17) % 18)) * fire_amp
-		draw_colored_polygon(PackedVector2Array([Vector2(fx - 14.0, gy - 152.0), Vector2(fx + sin(t * 5.0 + float(i)) * 5.0, gy - 152.0 - fh), Vector2(fx + 14.0, gy - 152.0)]), Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.80))
-		draw_colored_polygon(PackedVector2Array([Vector2(fx - 6.0, gy - 152.0), Vector2(fx, gy - 152.0 - fh * 0.55), Vector2(fx + 6.0, gy - 152.0)]), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.90))
-	for ei in range(16):
-		var ep := fmod(t * 0.32 + float(ei) * 0.173, 1.0)
-		var ex_e := px - 130.0 + fmod(float(ei) * 71.0, 270.0) + sin(t * 2.0 + float(ei)) * 18.0
-		var ey_e := gy - 196.0 - ep * 160.0
-		draw_rect(Rect2(ex_e, ey_e, 3.0, 3.0), Color(1.0, 0.62 + 0.30 * ep, 0.24, (1.0 - ep) * 0.9))
+	for i in range(6):
+		var fx := px - 144.0 + float(i) * 58.0
+		_intro_fire_pillar(fx, gy - 136.0, 40.0, (72.0 + float((i * 17) % 26)) * fire_amp, t, i + 12, 0.94)
+	_intro_smoke_column(px - 120.0, gy - 150.0, 76.0, 400.0, t, 4, Color(0.09, 0.07, 0.10), 0.78)
+	_intro_smoke_column(px + 20.0, gy - 160.0, 88.0, 440.0, t, 5, Color(0.11, 0.08, 0.11), 0.74)
+	_intro_smoke_column(px + 150.0, gy - 140.0, 62.0, 340.0, t, 6, Color(0.08, 0.06, 0.09), 0.70)
+	_intro_embers(px - 220.0, px + 220.0, gy - 110.0, t, 22, 4, 260.0, Color(1.0, 0.72, 0.28), Color(1.0, 0.48, 0.18))
 	# 땅 (폐허)
 	draw_rect(Rect2(view_l, gy, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.12, 0.09, 0.11))
-	# 보랏빛 귀문 2곳 (맥동)
+	# 왼쪽 폐허 마을 — 무너진 지붕 능선과 잔불·연기로 화면 왼쪽을 채운다
+	for hi in range(8):
+		var hx3 := cam_x - 640.0 + float(hi) * 80.0
+		if hx3 < cam_x - 380.0:
+			draw_colored_polygon(PackedVector2Array([Vector2(hx3 - 34.0, gy - 4.0), Vector2(hx3, gy - 36.0 - float((hi * 7) % 12)), Vector2(hx3 + 34.0, gy - 4.0)]), Color(0.14, 0.10, 0.12))
+			draw_rect(Rect2(hx3 - 24.0, gy - 18.0, 48.0, 14.0), Color(0.11, 0.08, 0.10))
+			if hi % 2 == 0:
+				_intro_fire_pillar(hx3 + 8.0, gy - 26.0, 18.0, 30.0 + float((hi * 5) % 14), t, 100 + hi, 0.82)
+	_intro_smoke_column(cam_x - 520.0, gy - 36.0, 56.0, 260.0, t, 31, Color(0.09, 0.07, 0.10), 0.66)
+	_intro_mist(view_l, view_w, gy - 54.0, Color(0.46, 0.28, 0.52, 0.10), t, 5, 3)
+	# 보랏빛 귀문 2곳 (맥동) — 문설주·상인방·소용돌이
 	for gi in range(2):
-		var gxp := cam_x - 30.0 - float(gi) * 250.0
-		var pulse := 0.72 + 0.14 * sin(t * 2.6 + float(gi) * 1.7)
-		draw_circle(Vector2(gxp, gy - 70.0), 86.0, Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.16 * pulse))
-		draw_circle(Vector2(gxp, gy - 70.0), 50.0, Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.26 * pulse))
-		draw_rect(Rect2(gxp - 22.0, gy - 128.0, 8.0, 128.0), TOKEN_PURPLE.darkened(0.55))
-		draw_rect(Rect2(gxp + 14.0, gy - 128.0, 8.0, 128.0), TOKEN_PURPLE.darkened(0.55))
-		draw_rect(Rect2(gxp - 28.0, gy - 138.0, 56.0, 12.0), TOKEN_PURPLE.darkened(0.65))
-		draw_rect(Rect2(gxp - 13.0, gy - 122.0, 26.0, 122.0), Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, pulse))
-		draw_rect(Rect2(gxp - 6.0, gy - 92.0, 12.0, 14.0), Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.75))
-		_draw_nameplate(gxp, gy - 148.0, "보랏빛 귀문", Color(0.96, 0.72, 1.0))
-	# 귀신 들린 찬탈자 — 왕좌 위에 앉아 보랏빛 귀기가 감돈다
-	var ux := cam_x - 400.0
-	draw_rect(Rect2(ux - 34.0, gy - 12.0, 68.0, 12.0), Color(0.16, 0.14, 0.18))
-	draw_rect(Rect2(ux - 28.0, gy - 70.0, 56.0, 58.0), Color(0.14, 0.12, 0.18))
-	draw_rect(Rect2(ux - 32.0, gy - 86.0, 64.0, 16.0), Color(0.10, 0.08, 0.14))
-	draw_rect(Rect2(ux - 16.0, gy - 56.0, 32.0, 44.0), Color(0.22, 0.14, 0.28))
-	draw_rect(Rect2(ux - 9.0, gy - 70.0, 18.0, 14.0), Color(0.86, 0.78, 0.78))
-	draw_colored_polygon(PackedVector2Array([Vector2(ux - 11.0, gy - 70.0), Vector2(ux, gy - 84.0), Vector2(ux + 11.0, gy - 70.0)]), Color(0.20, 0.14, 0.24))
+		var gxp := cam_x - 20.0 - float(gi) * 260.0
+		var pulse := 0.74 + 0.14 * sin(t * 2.6 + float(gi) * 1.7)
+		draw_circle(Vector2(gxp, gy - 86.0), 118.0, Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.12 * pulse))
+		draw_circle(Vector2(gxp, gy - 86.0), 76.0, Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.20 * pulse))
+		draw_rect(Rect2(gxp - 36.0, gy - 178.0, 12.0, 178.0), TOKEN_PURPLE.darkened(0.52))
+		draw_rect(Rect2(gxp + 24.0, gy - 178.0, 12.0, 178.0), TOKEN_PURPLE.darkened(0.52))
+		draw_rect(Rect2(gxp - 46.0, gy - 194.0, 92.0, 18.0), TOKEN_PURPLE.darkened(0.64))
+		draw_rect(Rect2(gxp - 48.0, gy - 194.0, 96.0, 4.0), Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.9))
+		draw_rect(Rect2(gxp - 22.0, gy - 170.0, 44.0, 170.0), Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, pulse * 0.92))
+		draw_rect(Rect2(gxp - 10.0, gy - 130.0, 20.0, 26.0), Color(0.90, 0.78, 1.0, 0.55 + 0.25 * sin(t * 4.0 + float(gi))))
+		draw_rect(Rect2(gxp - 4.0, gy - 96.0, 8.0, 52.0), Color(0.10, 0.05, 0.14, 0.75))
+		_draw_nameplate(gxp, gy - 210.0, "보랏빛 귀문", Color(0.96, 0.72, 1.0))
+	# 귀신 들린 찬탈자 — 왕좌 위에 앉아 보랏빛 귀기가 감돈다 (확대)
+	var ux := cam_x - 440.0
+	draw_rect(Rect2(ux - 50.0, gy - 16.0, 100.0, 16.0), Color(0.16, 0.14, 0.18))
+	draw_rect(Rect2(ux - 42.0, gy - 98.0, 84.0, 84.0), Color(0.14, 0.12, 0.18))
+	draw_rect(Rect2(ux - 48.0, gy - 120.0, 96.0, 24.0), Color(0.10, 0.08, 0.14))
+	draw_rect(Rect2(ux - 24.0, gy - 80.0, 48.0, 66.0), Color(0.22, 0.14, 0.28))
+	draw_rect(Rect2(ux - 14.0, gy - 100.0, 28.0, 20.0), Color(0.86, 0.78, 0.78))
+	draw_colored_polygon(PackedVector2Array([Vector2(ux - 16.0, gy - 100.0), Vector2(ux, gy - 122.0), Vector2(ux + 16.0, gy - 100.0)]), Color(0.20, 0.14, 0.24))
+	draw_circle(Vector2(ux - 5.0, gy - 93.0), 3.0, Color(0.84, 0.54, 1.0))
+	draw_circle(Vector2(ux + 5.0, gy - 93.0), 3.0, Color(0.84, 0.54, 1.0))
 	# 보랏빛 귀기 (머리 위로 피어오름)
-	for gi in range(4):
-		var gp := fmod(t * 0.45 + float(gi) * 0.25, 1.0)
-		var gxx := ux + sin(t * 1.6 + float(gi) * 1.4) * 16.0
-		var gyy := gy - 88.0 - gp * 70.0
-		draw_circle(Vector2(gxx, gyy), 12.0 * (1.0 - gp * 0.5), Color(0.60, 0.30, 0.88, (1.0 - gp) * 0.42))
-	draw_circle(Vector2(ux, gy - 62.0), 52.0, Color(0.52, 0.24, 0.74, 0.12 + 0.05 * sin(t * 3.0)))
-	_draw_nameplate(ux, gy - 104.0, "찬탈자 — 귀신에 씌이다", Color(0.92, 0.70, 1.0))
-	# 도깨비 실루엣 (뿔·방망이·보랏빛 눈) — 본토를 휩쓴다
-	for di in range(3):
-		var dx := cam_x - 560.0 + float(di) * 52.0 + fmod(t * 10.0, 40.0) - 20.0
-		_intro_dokkaebi_sil(dx, gy, 0.86 + float(di % 2) * 0.12, 0.94, t, 1.0)
-	_draw_nameplate(cam_x - 490.0 + fmod(t * 10.0, 40.0), gy - 62.0, "도깨비", Color(0.86, 0.70, 1.0))
-	# 폐허 돌무더기
-	for i in range(6):
+	for gi in range(6):
+		var gp := fmod(t * 0.45 + float(gi) * 0.19, 1.0)
+		var gxx := ux + sin(t * 1.6 + float(gi) * 1.4) * 24.0
+		var gyy := gy - 122.0 - gp * 100.0
+		draw_circle(Vector2(gxx, gyy), 18.0 * (1.0 - gp * 0.5), Color(0.60, 0.30, 0.88, (1.0 - gp) * 0.42))
+	draw_circle(Vector2(ux, gy - 84.0), 78.0, Color(0.52, 0.24, 0.74, 0.12 + 0.05 * sin(t * 3.0)))
+	_draw_nameplate(ux, gy - 142.0, "찬탈자 — 귀신에 씌이다", Color(0.92, 0.70, 1.0))
+	# 도깨비 실루엣 4 (뿔·방망이·보랏빛 눈) — 키움(약 76px)
+	for di in range(4):
+		var dx := cam_x - 690.0 + float(di) * 62.0 + fmod(t * 10.0, 40.0) - 20.0
+		_intro_dokkaebi_sil(dx, gy, 1.48 + float(di % 2) * 0.10, 0.95, t, 1.0)
+	_draw_nameplate(cam_x - 576.0 + fmod(t * 10.0, 40.0), gy - 92.0, "도깨비", Color(0.86, 0.70, 1.0))
+	# 폐허 돌무더기·부러진 기둥
+	for i in range(7):
 		var rx := view_l + fmod(float(i * 211) + 40.0, view_w)
-		draw_rect(Rect2(rx, gy - 10.0, 26.0, 10.0), Color(0.20, 0.16, 0.18))
-		draw_rect(Rect2(rx + 8.0, gy - 18.0, 16.0, 8.0), Color(0.24, 0.20, 0.22))
-	# Sprint 36A: 전경 물가 — 보랏빛 귀문과 불빛이 물결에 길게 반사
-	_intro_water_front(view_l, view_w, gy, t, cam_x - 30.0, TOKEN_PURPLE, cam_x + 160.0, TOKEN_GOLD, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.20))
+		draw_rect(Rect2(rx, gy - 12.0, 32.0, 12.0), Color(0.19, 0.15, 0.17))
+		draw_rect(Rect2(rx + 10.0, gy - 22.0, 20.0, 10.0), Color(0.23, 0.19, 0.21))
+	draw_rect(Rect2(cam_x - 220.0, gy - 54.0, 10.0, 54.0), Color(0.15, 0.12, 0.15))
+	draw_rect(Rect2(cam_x + 380.0, gy - 40.0, 9.0, 40.0), Color(0.15, 0.12, 0.15))
+	# 전경 물가 — 보랏빛 귀문과 불빛이 물결에 길게 반사
+	_intro_water_front(view_l, view_w, gy, t, cam_x - 20.0, TOKEN_PURPLE, cam_x + 168.0, TOKEN_GOLD, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.20))
 
 
 func _intro_scene_general_seal(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, _prog: float) -> void:
 	# 장면 4: 불타는 도성 — 장군이 활잡이에게 어보를 맡긴다
-	#  Sprint 36A: 등장 인물은 장군·활잡이 둘뿐(세자·도깨비 실루엣 없음). 배경은 불타는 도성(성곽·불타는 궁궐·연기·불티),
-	#  전경은 도성 해자 물가 — 불빛·등불이 수직으로 반사되는 월페이퍼 구도.
-	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_NIGHT_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_HANJI_BOT, 0.26), 30)
-	# 연기 구름
-	for i in range(6):
-		var smx := cam_x - 760.0 + fmod(float(i) * 330.0 + t * 7.0, 1560.0)
-		var smy := 62.0 + float((i * 47) % 74)
-		draw_rect(Rect2(smx, smy, 200.0, 18.0), Color(0.07, 0.06, 0.10, 0.34))
-		draw_rect(Rect2(smx + 44.0, smy - 12.0, 118.0, 14.0), Color(0.10, 0.08, 0.10, 0.26))
-	# 붉은 달
-	draw_circle(Vector2(cam_x + 300.0, 122.0), 56.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.20))
-	draw_circle(Vector2(cam_x + 300.0, 122.0), 30.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.66))
-	# 먼 산 2겹
-	var off_far := fmod(cam_x * 0.12, 300.0)
-	for i in range(-6, 7):
-		var sx0 := cam_x + float(i) * 300.0 - off_far
-		var idx0 := int(round((cam_x * 0.12 + float(i) * 300.0 - off_far) / 300.0))
-		var hh0 := 104.0 + float(abs(idx0 * 37) % 48)
-		draw_colored_polygon(PackedVector2Array([Vector2(sx0 - 230.0, gy - 50.0), Vector2(sx0 + 24.0, gy - 50.0 - hh0), Vector2(sx0 + 230.0, gy - 50.0)]), Color(0.22, 0.15, 0.20, 0.72))
-	var off_mid := fmod(cam_x * 0.28, 250.0)
-	for i in range(-6, 7):
-		var sx1 := cam_x + float(i) * 250.0 - off_mid
-		var idx1 := int(round((cam_x * 0.28 + float(i) * 250.0 - off_mid) / 250.0))
-		var hh1 := 52.0 + float(abs(idx1 * 29) % 26)
-		draw_colored_polygon(PackedVector2Array([Vector2(sx1 - 190.0, gy - 44.0), Vector2(sx1, gy - 44.0 - hh1), Vector2(sx1 + 190.0, gy - 44.0)]), Color(0.16, 0.11, 0.16, 0.78))
-	# 도성 성곽 실루엣 (왼쪽~오른쪽: 성벽 + 여장)
-	var wall_l := cam_x - 520.0
-	var wall_r := cam_x + 440.0
-	draw_rect(Rect2(wall_l, gy - 62.0, wall_r - wall_l, 62.0), Color(0.13, 0.11, 0.14))
-	draw_rect(Rect2(wall_l, gy - 66.0, wall_r - wall_l, 6.0), Color(0.20, 0.17, 0.19))
-	for mi in range(19):
-		var mx2 := wall_l + float(mi) * 54.0
-		if mx2 + 28.0 < wall_r:
-			draw_rect(Rect2(mx2, gy - 74.0, 28.0, 9.0), Color(0.16, 0.13, 0.16))
-	# 성벽 뒤 도성 집들의 지붕 능선
-	for hi in range(10):
-		var hx := wall_l + 30.0 + float(hi) * 92.0
-		draw_colored_polygon(PackedVector2Array([Vector2(hx - 40.0, gy - 66.0), Vector2(hx, gy - 98.0 + float((hi * 7) % 12)), Vector2(hx + 40.0, gy - 66.0)]), Color(0.16, 0.13, 0.17))
-	# 불타는 궁궐 (도성 안 왼쪽) + 불타는 문루 (성벽 위 오른쪽)
-	_intro_palace(cam_x - 210.0, gy, 0.84, true, t, false)
-	_intro_palace(cam_x + 44.0, gy - 62.0, 0.48, true, t, false)
-	# 불길 + 불티
-	for i in range(6):
-		var fx2 := cam_x - 300.0 + float(i) * 56.0
-		var fh2 := 30.0 + 16.0 * sin(t * 6.0 + float(i) * 1.3)
-		draw_colored_polygon(PackedVector2Array([Vector2(fx2 - 14.0, gy - 150.0), Vector2(fx2 + sin(t * 5.0 + float(i)) * 5.0, gy - 150.0 - fh2), Vector2(fx2 + 14.0, gy - 150.0)]), Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.80))
-		draw_colored_polygon(PackedVector2Array([Vector2(fx2 - 6.0, gy - 150.0), Vector2(fx2, gy - 150.0 - fh2 * 0.55), Vector2(fx2 + 6.0, gy - 150.0)]), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.90))
-	for ei in range(18):
-		var ep := fmod(t * 0.30 + float(ei) * 0.173, 1.0)
-		var ex_e := cam_x - 330.0 + fmod(float(ei) * 71.0, 430.0) + sin(t * 2.0 + float(ei)) * 18.0
-		var ey_e := gy - 110.0 - ep * 180.0
-		draw_rect(Rect2(ex_e, ey_e, 3.0, 3.0), Color(1.0, 0.62 + 0.30 * ep, 0.24, (1.0 - ep) * 0.9))
+	#  Sprint 36A-fix: 화염·연기 기둥·붉은 화재 하늘빛·불티·무너지는 전각 실루엣으로 '불타는 도성'이 한눈에 읽히게 재구성.
+	#  등장 인물은 장군·활잡이 둘뿐(세자·도깨비 실루엣 없음). 전경은 도성 해자 물가 — 불빛이 수직으로 반사.
+	var sky_top4 := TOKEN_NIGHT_BOT.lerp(Color(0.26, 0.08, 0.08), 0.58)
+	var sky_bot4 := TOKEN_HANJI_BOT.lerp(Color(0.84, 0.24, 0.08), 0.68)
+	_intro_grad(view_l, view_top, view_w, view_h, gy, sky_top4, sky_bot4, 30)
+	# 화재 하늘빛 — 지평선에 붉은 노을/화광 띠 + 붉은 해
+	var fire_x := cam_x - 210.0
+	for i in range(7):
+		var band_y := gy - 26.0 - float(i) * 30.0
+		var ba := 0.16 - float(i) * 0.018
+		draw_rect(Rect2(view_l, band_y, view_w, 30.0), Color(1.0, 0.36, 0.12, ba))
+	draw_circle(Vector2(fire_x, gy - 120.0), 250.0, Color(1.0, 0.42, 0.16, 0.11))
+	draw_circle(Vector2(fire_x, gy - 120.0), 150.0, Color(1.0, 0.50, 0.18, 0.15))
+	draw_circle(Vector2(fire_x, gy - 126.0), 84.0, Color(1.0, 0.46, 0.16, 0.18))
+	draw_circle(Vector2(fire_x, gy - 134.0), 44.0, Color(1.0, 0.72, 0.36, 0.78))
+	draw_circle(Vector2(fire_x, gy - 134.0), 28.0, Color(1.0, 0.88, 0.60, 0.84))
+	# 화광에 물든 구름 3겹 (아래가 붉게 빛난다)
+	_intro_cloud_band(cam_x, 60.0, t, Color(0.16, 0.08, 0.10, 0.42), 6, 7.0, 1.0, 17.0, 4)
+	_intro_cloud_band(cam_x, 136.0, t, Color(0.24, 0.10, 0.10, 0.36), 6, 11.0, 0.86, 14.0, 5)
+	_intro_cloud_band(cam_x, 224.0, t, Color(0.40, 0.14, 0.10, 0.30), 5, 15.0, 0.74, 12.0, 6)
+	for i in range(5):
+		var cux := cam_x - 900.0 + fmod(float(i) * 380.0 + t * 7.0, 1800.0)
+		var cuy := 210.0 + float((i * 31) % 40)
+		draw_rect(Rect2(cux, cuy + 12.0, 200.0, 4.0), Color(1.0, 0.46, 0.16, 0.34))
+		draw_rect(Rect2(cux + 40.0, cuy + 6.0, 110.0, 3.0), Color(1.0, 0.60, 0.24, 0.30))
+	# 먼 산 3겹 (화광에 물든 자줏빛 먹)
+	_intro_ridge(cam_x, gy - 34.0, 150.0, Color(0.22, 0.12, 0.14, 0.78), 0.10, 360.0, 10)
+	_intro_ridge(cam_x, gy - 22.0, 104.0, Color(0.16, 0.09, 0.12, 0.86), 0.22, 280.0, 11)
+	_intro_ridge(cam_x, gy - 10.0, 62.0, Color(0.11, 0.07, 0.09, 0.92), 0.36, 210.0, 12)
+	# 도성 성곽 실루엣 (화면 전체: 성벽 + 여장 + 성문)
+	var wall_l := view_l - 20.0
+	var wall_w := view_w + 40.0
+	var wall_top := gy - 74.0
+	draw_rect(Rect2(wall_l, wall_top, wall_w, 74.0), Color(0.12, 0.09, 0.10))
+	draw_rect(Rect2(wall_l, wall_top, wall_w, 5.0), Color(0.24, 0.18, 0.17))
+	draw_rect(Rect2(wall_l, wall_top + 5.0, wall_w, 2.0), Color(1.0, 0.50, 0.20, 0.40))
+	for mi in range(int(wall_w / 54.0) + 2):
+		draw_rect(Rect2(wall_l + float(mi) * 54.0, wall_top - 10.0, 28.0, 11.0), Color(0.16, 0.12, 0.13))
+	# 성문 아치 (안에서 화광이 새어 나온다)
+	var gate_x := cam_x + 76.0
+	draw_rect(Rect2(gate_x - 34.0, gy - 56.0, 68.0, 56.0), Color(0.06, 0.04, 0.05))
+	draw_circle(Vector2(gate_x, gy - 54.0), 34.0, Color(0.06, 0.04, 0.05))
+	draw_rect(Rect2(gate_x - 22.0, gy - 46.0, 44.0, 46.0), Color(1.0, 0.50, 0.16, 0.62 + 0.12 * sin(t * 6.0)))
+	draw_circle(Vector2(gate_x, gy - 44.0), 22.0, Color(1.0, 0.50, 0.16, 0.62 + 0.12 * sin(t * 6.0)))
+	draw_rect(Rect2(gate_x - 6.0, gy - 30.0, 12.0, 30.0), Color(0.16, 0.08, 0.06))
+	# 성벽 뒤 도성 집들의 지붕 능선 + 작은 불길
+	for hi in range(16):
+		var hx := wall_l + 30.0 + float(hi) * 94.0
+		var hh := 30.0 + float((hi * 7) % 16)
+		draw_colored_polygon(PackedVector2Array([Vector2(hx - 42.0, gy - 70.0), Vector2(hx, gy - 70.0 - hh), Vector2(hx + 42.0, gy - 70.0)]), Color(0.13, 0.09, 0.11))
+		if hi % 3 == 1:
+			_intro_fire_pillar(hx + 8.0, gy - 72.0 - hh * 0.5, 18.0, 26.0, t, 30 + hi, 0.85)
+	# 불타는 궁궐 3동: 본전(왼쪽)·성벽 위 문루(가운데)·오른쪽 전각
+	_intro_palace(cam_x - 206.0, gy, 0.96, true, t, false)
+	_intro_palace(cam_x + 76.0, gy - 74.0, 0.56, true, t, false)
+	_intro_palace(cam_x + 312.0, gy, 0.78, true, t, false)
+	# 무너지는 전각 실루엣 (왼쪽 멀리 + 오른쪽)
+	_intro_burning_ruin(cam_x - 520.0, gy - 6.0, 170.0, 128.0, t, 1)
+	_intro_burning_ruin(cam_x + 530.0, gy - 6.0, 150.0, 112.0, t, 2)
+	# 큰 화염 기둥 — 궁궐 지붕·문루·성벽 위
+	for fi in range(6):
+		var fpx := cam_x - 320.0 + float(fi) * 46.0
+		_intro_fire_pillar(fpx, gy - 142.0, 40.0 + float((fi * 5) % 14), 96.0 + float((fi * 13) % 44), t, fi + 40, 0.96)
+	for fi in range(3):
+		_intro_fire_pillar(cam_x + 26.0 + float(fi) * 48.0, gy - 74.0 - 88.0, 36.0, 84.0 + float(fi * 16), t, fi + 50, 0.95)
+	for fi in range(4):
+		var fpx2 := cam_x + 236.0 + float(fi) * 44.0
+		_intro_fire_pillar(fpx2, gy - 122.0, 36.0 + float((fi * 7) % 12), 74.0 + float((fi * 11) % 30), t, fi + 60, 0.94)
+	# 성벽·집 지붕 위 잔불
+	for fi in range(8):
+		var fpx3 := wall_l + 120.0 + float(fi) * 190.0
+		_intro_fire_pillar(fpx3, gy - 76.0, 24.0, 34.0 + float((fi * 9) % 22), t, fi + 70, 0.86)
+	# 거대한 연기 기둥 (화염 위로 하늘 끝까지)
+	_intro_smoke_column(cam_x - 330.0, gy - 160.0, 82.0, 420.0, t, 11, Color(0.08, 0.05, 0.06), 0.86)
+	_intro_smoke_column(cam_x - 190.0, gy - 176.0, 110.0, 480.0, t, 12, Color(0.10, 0.06, 0.07), 0.84)
+	_intro_smoke_column(cam_x - 40.0, gy - 168.0, 86.0, 400.0, t, 13, Color(0.08, 0.05, 0.06), 0.80)
+	_intro_smoke_column(cam_x + 92.0, gy - 184.0, 96.0, 440.0, t, 14, Color(0.10, 0.06, 0.07), 0.82)
+	_intro_smoke_column(cam_x + 290.0, gy - 154.0, 78.0, 380.0, t, 15, Color(0.08, 0.05, 0.06), 0.80)
+	_intro_smoke_column(cam_x + 520.0, gy - 130.0, 66.0, 320.0, t, 16, Color(0.08, 0.05, 0.06), 0.76)
+	# 하늘 가득 흩날리는 불티
+	_intro_embers(cam_x - 620.0, cam_x + 620.0, gy - 80.0, t, 44, 6, 440.0, Color(1.0, 0.78, 0.32), Color(1.0, 0.46, 0.16))
 	# 둑길 (성벽 앞)
-	draw_rect(Rect2(view_l, gy - 5.0, view_w, 9.0), Color(0.24, 0.20, 0.16))
-	draw_rect(Rect2(view_l, gy + 2.0, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.30, 0.25, 0.19))
-	# 전경 해자 물가 — 불빛·등불 반사
-	_intro_water_front(view_l, view_w, gy, t, cam_x - 210.0, TOKEN_HANJI_BOT, cam_x + 70.0, TOKEN_GOLD, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.25))
+	draw_rect(Rect2(view_l, gy - 5.0, view_w, 9.0), Color(0.24, 0.16, 0.13))
+	draw_rect(Rect2(view_l, gy + 2.0, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.30, 0.20, 0.15))
+	draw_rect(Rect2(view_l, gy - 5.0, view_w, 1.5), Color(1.0, 0.50, 0.20, 0.35))
+	# 전경 해자 물가 — 화염·불빛 반사
+	_intro_water_front(view_l, view_w, gy, t, cam_x - 206.0, TOKEN_HANJI_BOT, cam_x + 76.0, TOKEN_GOLD, TOKEN_NIGHT_BOT.lerp(Color(0.34, 0.10, 0.08), 0.55))
 	# 장군(왼쪽, 오른쪽을 향해 서서 어보를 내민다) · 활잡이(오른쪽, 왼쪽을 향해 받는다) — 이 장면의 등장 인물은 둘뿐
-	var gen_x := cam_x - 70.0
-	var arc_x := cam_x + 70.0
-	_intro_sprite_general(gen_x, gy, 1.0, 1.0, t)
+	var gen_s := 1.30
+	var arc_s := 1.60
+	var gen_x := cam_x - 62.0
+	var arc_x := cam_x + 62.0
+	_intro_sprite_general(gen_x, gy, gen_s, 1.0, t)
 	# 내미는 팔
-	draw_rect(Rect2(gen_x + 10.0, gy - 30.0, 22.0, 6.0), Color(0.16, 0.54, 0.62))
-	draw_rect(Rect2(gen_x + 30.0, gy - 32.0, 6.0, 8.0), Color(0.95, 0.82, 0.68))
-	# 활잡이 (기존 스프라이트, 어보는 따로 그린다)
-	_intro_sprite_archer(arc_x, gy, -1.0, false)
+	draw_rect(Rect2(gen_x + 10.0 * gen_s, gy - 30.0 * gen_s, 22.0 * gen_s, 6.0 * gen_s), Color(0.16, 0.54, 0.62))
+	draw_rect(Rect2(gen_x + 30.0 * gen_s, gy - 32.0 * gen_s, 6.0 * gen_s, 8.0 * gen_s), Color(0.95, 0.82, 0.68))
+	_intro_sprite_archer(arc_x, gy, -1.0, false, arc_s)
 	# 어보 전달: 3.4~4.3초 사이 장군 손 → 활잡이 손으로 금빛 호를 그리며 이동
 	var hand_p := clampf((el - 3.4) / 0.9, 0.0, 1.0)
-	var hold_gx := gen_x + 36.0
-	var hold_gy := gy - 34.0
-	var hold_ax := arc_x - 16.0
-	var hold_ay := gy - 32.0
+	var hold_gx := gen_x + 36.0 * gen_s
+	var hold_gy := gy - 34.0 * gen_s
+	var hold_ax := arc_x - 14.0 * arc_s
+	var hold_ay := gy - 32.0 * arc_s
 	var seal_glow := 0.75 + 0.25 * sin(t * 5.0)
 	if hand_p <= 0.0:
-		_intro_seal_icon(hold_gx, hold_gy, 1.0, seal_glow)
-		draw_string(KOREAN_FONT, Vector2(hold_gx - 14.0, hold_gy - 22.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.92, 0.56))
+		_intro_seal_icon(hold_gx, hold_gy, 1.25, seal_glow)
+		draw_string(KOREAN_FONT, Vector2(hold_gx - 17.0, hold_gy - 28.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.92, 0.56))
 	elif hand_p < 1.0:
 		var sx2 := lerpf(hold_gx, hold_ax, hand_p)
-		var sy2 := lerpf(hold_gy, hold_ay, hand_p) - sin(hand_p * PI) * 26.0
-		_intro_seal_icon(sx2, sy2, 1.05, 1.0)
-		draw_string(KOREAN_FONT, Vector2(sx2 - 14.0, sy2 - 24.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.94, 0.62))
+		var sy2 := lerpf(hold_gy, hold_ay, hand_p) - sin(hand_p * PI) * 30.0
+		_intro_seal_icon(sx2, sy2, 1.32, 1.0)
+		draw_string(KOREAN_FONT, Vector2(sx2 - 17.0, sy2 - 30.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.94, 0.62))
 	else:
 		var settle := clampf((el - 4.3) / 0.4, 0.0, 1.0)
-		_intro_seal_icon(hold_ax, hold_ay, 1.0, 0.8 + 0.2 * sin(t * 5.0) + settle * 0.2)
-		draw_string(KOREAN_FONT, Vector2(hold_ax - 14.0, hold_ay - 22.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.92, 0.56))
-	_draw_nameplate(gen_x, gy - 102.0, "장군", Color(0.60, 0.96, 1.0))
-	_draw_nameplate(arc_x + 28.0, gy - 88.0, "활잡이", Color(1.0, 0.90, 0.62))
+		_intro_seal_icon(hold_ax, hold_ay, 1.25, 0.8 + 0.2 * sin(t * 5.0) + settle * 0.2)
+		draw_string(KOREAN_FONT, Vector2(hold_ax - 17.0, hold_ay - 28.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.92, 0.56))
+	_draw_nameplate(gen_x, gy - 76.0 * gen_s - 18.0, "장군", Color(0.60, 0.96, 1.0))
+	_draw_nameplate(arc_x + 26.0, gy - 50.0 * arc_s - 18.0, "활잡이", Color(1.0, 0.90, 0.62))
 	# 장군 대사 — 자막 패널 위가 아니라 화면 안 짧은 말풍선 (핵심 취지)
-	draw_rect(Rect2(gen_x - 150.0, gy - 168.0, 330.0, 30.0), Color(0.08, 0.06, 0.05, 0.72))
-	draw_rect(Rect2(gen_x - 150.0, gy - 168.0, 330.0, 1.5), Color(0.94, 0.78, 0.36, 0.85))
-	draw_string(KOREAN_FONT, Vector2(gen_x - 138.0, gy - 148.0), "\"이 어보를 세자에게 전해라.\"", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.94, 0.74))
+	var bubble_w := 392.0
+	var bubble_x := gen_x - 172.0
+	var bubble_y := gy - 76.0 * gen_s - 92.0
+	draw_rect(Rect2(bubble_x, bubble_y, bubble_w, 36.0), Color(0.08, 0.06, 0.05, 0.78))
+	draw_rect(Rect2(bubble_x, bubble_y, bubble_w, 2.0), Color(0.98, 0.78, 0.36, 0.90))
+	draw_string(KOREAN_FONT, Vector2(bubble_x + 16.0, bubble_y + 25.0), "\"이 어보를 세자에게 전해라.\"", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(1.0, 0.94, 0.74))
 
 
 func _intro_scene_exile_shore(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, prog: float) -> void:
 	# 장면 5: 장군은 목숨 걸고 나서고, 활잡이가 겨우 유배 섬의 세자에게 닿는다
-	# Sprint 36A: 남색 밤바다 + 달빛·어보 금빛이 물결에 반사되는 월페이퍼 톤
+	# Sprint 36A-fix: 별·큰 달·구름·먼 본토 화광·바다 물결·바위·표석·소나무·인물 확대(세자 12~14%, 활잡이 10.5~12%)
 	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_NIGHT_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.55).lerp(TOKEN_HANJI_BOT, 0.10 * clampf(prog * 1.2, 0.0, 1.0)), 30)
-	# 달
-	draw_circle(Vector2(cam_x + 250.0, 122.0 + prog * 24.0), 40.0, Color(TOKEN_HANJI_TOP.r, TOKEN_HANJI_TOP.g, TOKEN_HANJI_TOP.b, 0.22))
-	draw_circle(Vector2(cam_x + 250.0, 122.0 + prog * 24.0), 24.0, Color(TOKEN_HANJI_TOP.r, TOKEN_HANJI_TOP.g, TOKEN_HANJI_TOP.b, 0.90))
-	# 먼 본토(왼쪽 수평선) — 장군이 홀로 맞서는 불빛과 깃발
-	var land_x := view_l + 130.0
-	draw_colored_polygon(PackedVector2Array([Vector2(land_x, gy - 88.0), Vector2(land_x + 90.0, gy - 112.0), Vector2(land_x + 200.0, gy - 100.0), Vector2(land_x + 290.0, gy - 88.0)]), Color(0.16, 0.14, 0.22, 0.92))
-	draw_circle(Vector2(land_x + 140.0, gy - 102.0), 46.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.22))
-	draw_circle(Vector2(land_x + 176.0, gy - 100.0), 34.0, Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.26))
+	_intro_stars(view_l, view_w, t, 60, Color(0.86, 0.90, 1.0, 0.72), 5)
+	_intro_cloud_band(cam_x, 70.0, t, Color(0.08, 0.08, 0.14, 0.44), 5, 7.0, 1.0, 14.0, 6)
+	_intro_cloud_band(cam_x, 112.0, t, Color(0.10, 0.11, 0.18, 0.28), 4, 9.0, 0.9, 13.0, 9)
+	_intro_cloud_band(cam_x, 158.0, t, Color(0.12, 0.12, 0.20, 0.34), 5, 11.0, 0.8, 11.0, 7)
+	_intro_cloud_band(cam_x, 232.0, t, Color(0.16, 0.20, 0.30, 0.24), 5, 14.0, 0.72, 10.0, 8)
+	# 달 (큰 달 + 번짐)
+	var moon_x5 := cam_x + 250.0
+	var moon_y5 := 122.0 + prog * 24.0
+	draw_circle(Vector2(moon_x5, moon_y5), 76.0, Color(TOKEN_HANJI_TOP.r, TOKEN_HANJI_TOP.g, TOKEN_HANJI_TOP.b, 0.14))
+	draw_circle(Vector2(moon_x5, moon_y5), 48.0, Color(TOKEN_HANJI_TOP.r, TOKEN_HANJI_TOP.g, TOKEN_HANJI_TOP.b, 0.22))
+	draw_circle(Vector2(moon_x5, moon_y5), 28.0, Color(TOKEN_HANJI_TOP.r, TOKEN_HANJI_TOP.g, TOKEN_HANJI_TOP.b, 0.92))
+	_intro_birds(cam_x + 120.0, 206.0, t, Color(0.06, 0.07, 0.12, 0.70), 3, 5)
+	# 먼 산 2겹 (수평선 너머)
+	_intro_ridge(cam_x, gy - 88.0, 70.0, Color(0.12, 0.12, 0.20, 0.72), 0.10, 340.0, 13)
+	# 수평선 너머 먼 섬 실루엣 2
+	draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 330.0, gy - 90.0), Vector2(cam_x + 400.0, gy - 118.0), Vector2(cam_x + 470.0, gy - 104.0), Vector2(cam_x + 540.0, gy - 90.0)]), Color(0.10, 0.12, 0.20, 0.88))
+	draw_colored_polygon(PackedVector2Array([Vector2(cam_x - 340.0, gy - 90.0), Vector2(cam_x - 280.0, gy - 110.0), Vector2(cam_x - 220.0, gy - 90.0)]), Color(0.10, 0.12, 0.20, 0.80))
+	# 먼 본토(왼쪽 수평선) — 장군이 홀로 맞서는 불빛·연기·깃발
+	var land_x := view_l + 110.0
+	draw_colored_polygon(PackedVector2Array([Vector2(land_x, gy - 88.0), Vector2(land_x + 90.0, gy - 118.0), Vector2(land_x + 210.0, gy - 104.0), Vector2(land_x + 320.0, gy - 88.0)]), Color(0.15, 0.13, 0.21, 0.94))
+	draw_circle(Vector2(land_x + 140.0, gy - 102.0), 66.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.22))
+	draw_circle(Vector2(land_x + 180.0, gy - 100.0), 46.0, Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.26))
+	_intro_smoke_column(land_x + 140.0, gy - 110.0, 36.0, 120.0, t, 21, Color(0.10, 0.08, 0.12), 0.6)
 	# 작은 장군 실루엣 + 청록 깃발 (수평선 위)
 	var gsx := land_x + 118.0
-	draw_rect(Rect2(gsx - 4.0, gy - 120.0, 8.0, 18.0), Color(0.14, 0.48, 0.56))
-	draw_rect(Rect2(gsx - 3.0, gy - 126.0, 6.0, 6.0), Color(0.14, 0.24, 0.30))
-	draw_rect(Rect2(gsx + 5.0, gy - 138.0, 2.0, 30.0), Color(0.80, 0.72, 0.52))
-	draw_colored_polygon(PackedVector2Array([Vector2(gsx + 7.0, gy - 138.0), Vector2(gsx + 24.0 + sin(t * 5.0) * 3.0, gy - 133.0), Vector2(gsx + 7.0, gy - 126.0)]), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.96))
-	draw_string(KOREAN_FONT, Vector2(maxf(land_x + 70.0, cam_x - 610.0), gy - 142.0), "먼 본토의 장군", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.92))
+	draw_rect(Rect2(gsx - 5.0, gy - 126.0, 10.0, 24.0), Color(0.14, 0.48, 0.56))
+	draw_rect(Rect2(gsx - 4.0, gy - 134.0, 8.0, 8.0), Color(0.14, 0.24, 0.30))
+	draw_rect(Rect2(gsx + 6.0, gy - 152.0, 3.0, 44.0), Color(0.80, 0.72, 0.52))
+	draw_colored_polygon(PackedVector2Array([Vector2(gsx + 9.0, gy - 152.0), Vector2(gsx + 32.0 + sin(t * 5.0) * 3.0, gy - 144.0), Vector2(gsx + 9.0, gy - 134.0)]), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.96))
+	draw_string(KOREAN_FONT, Vector2(maxf(land_x + 124.0, cam_x - 560.0), gy - 160.0), "먼 본토의 장군", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.94))
 	# 수평선과 바다
 	draw_rect(Rect2(view_l, gy - 90.0, view_w, 3.0), Color(0.86, 0.90, 0.92, 0.26))
-	draw_rect(Rect2(view_l, gy - 90.0, view_w, 90.0), Color(0.24, 0.36, 0.44, 0.94))
-	for i in range(5):
-		var wx := view_l + fmod(float(i * 340) + t * 14.0, view_w)
-		draw_rect(Rect2(wx, gy - 70.0 + float(i % 3) * 16.0, 80.0, 3.0), Color(0.80, 0.90, 0.96, 0.20))
-	for i in range(3):
+	draw_rect(Rect2(view_l, gy - 90.0, view_w, 90.0), Color(0.20, 0.32, 0.42, 0.96))
+	for i in range(9):
+		var wx := view_l + fmod(float(i * 220) + t * 14.0, view_w)
+		draw_rect(Rect2(wx, gy - 78.0 + float(i % 4) * 15.0, 90.0, 3.0), Color(0.80, 0.90, 0.96, 0.18))
+	for i in range(4):
 		var mfx := view_l + fmod(float(i * 460) + t * 20.0, view_w)
-		draw_rect(Rect2(mfx, gy - 110.0 + float(i) * 26.0, 280.0, 10.0), Color(0.86, 0.92, 0.96, 0.12))
-	# Sprint 36A: 달빛·어보 금빛이 바다에 수직으로 반사
-	_intro_water_streaks(cam_x + 250.0, gy - 86.0, gy - 4.0, t, TOKEN_HANJI_TOP, 7, 30.0)
-	_intro_water_streaks(cam_x - 80.0, gy - 70.0, gy - 6.0, t, TOKEN_GOLD, 5, 22.0)
+		draw_rect(Rect2(mfx, gy - 110.0 + float(i) * 26.0, 280.0, 10.0), Color(0.86, 0.92, 0.96, 0.10))
+	# 달빛·어보 금빛이 바다에 수직으로 반사
+	_intro_water_streaks(cam_x + 250.0, gy - 86.0, gy - 4.0, t, TOKEN_HANJI_TOP, 8, 32.0)
+	_intro_water_streaks(cam_x - 80.0, gy - 70.0, gy - 6.0, t, TOKEN_GOLD, 6, 24.0)
 	# 땅
-	draw_rect(Rect2(view_l, gy, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.20, 0.22, 0.18))
-	# 바위와 표석
-	draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 220.0, gy), Vector2(cam_x + 270.0, gy - 60.0), Vector2(cam_x + 340.0, gy)]), Color(0.30, 0.32, 0.34, 0.95))
-	draw_rect(Rect2(cam_x + 92.0, gy - 96.0, 30.0, 96.0), Color(0.34, 0.36, 0.38, 0.95))
-	draw_rect(Rect2(cam_x + 88.0, gy - 104.0, 38.0, 10.0), Color(0.28, 0.30, 0.32, 0.95))
-	# 세자는 처음부터 서 있고, 활잡이가 어보를 안고 달려와(0.4~4.0초) 멈춘다
+	draw_rect(Rect2(view_l, gy, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.18, 0.20, 0.16))
+	draw_rect(Rect2(view_l, gy - 5.0, view_w, 6.0), Color(0.24, 0.28, 0.22))
+	_intro_grass_tufts(view_l, view_w, gy - 4.0, Color(0.14, 0.22, 0.16, 0.9), 36, 5)
+	# 바위와 표석, 소나무
+	draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 200.0, gy), Vector2(cam_x + 258.0, gy - 76.0), Vector2(cam_x + 340.0, gy)]), Color(0.28, 0.30, 0.32, 0.96))
+	draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 238.0, gy - 42.0), Vector2(cam_x + 258.0, gy - 76.0), Vector2(cam_x + 284.0, gy - 40.0)]), Color(0.36, 0.38, 0.40, 0.96))
+	draw_rect(Rect2(cam_x + 86.0, gy - 112.0, 36.0, 112.0), Color(0.32, 0.34, 0.36, 0.96))
+	draw_rect(Rect2(cam_x + 80.0, gy - 122.0, 48.0, 12.0), Color(0.26, 0.28, 0.30, 0.96))
+	draw_rect(Rect2(cam_x + 92.0, gy - 96.0, 24.0, 4.0), Color(0.20, 0.22, 0.24, 0.9))
+	draw_rect(Rect2(cam_x + 92.0, gy - 82.0, 24.0, 4.0), Color(0.20, 0.22, 0.24, 0.9))
+	_intro_big_pine(cam_x + 400.0, gy, 190.0, Color(0.12, 0.20, 0.18, 0.96), sin(t * 1.2) * 4.0)
+	_intro_big_pine(cam_x - 420.0, gy, 165.0, Color(0.12, 0.20, 0.18, 0.96), sin(t * 1.1 + 0.7) * 4.0)
+	# 세자는 처음부터 서 있고, 활잡이가 어보를 안고 달려와(0.4~4.0초) 멈춘다 — 키움(세자 92px·활잡이 80px)
 	var run2 := clampf((el - 0.4) / 3.6, 0.0, 1.0)
-	var ax2 := lerpf(cam_x - 640.0, cam_x - 190.0, _intro_ease_out(run2))
+	var ax2 := lerpf(cam_x - 640.0, cam_x - 196.0, _intro_ease_out(run2))
 	var run_bob2 := absf(sin(t * 13.0)) * 2.6 * (1.0 if run2 < 0.999 else 0.0)
-	_intro_sprite_prince(cam_x - 80.0, gy)
+	var pr_s := 1.40
+	var ar_s := 1.60
+	_intro_sprite_prince(cam_x - 78.0, gy, pr_s)
 	var hand_p := clampf((el - 4.8) / 1.0, 0.0, 1.0)
-	_intro_sprite_archer(ax2, gy - run_bob2, 1.0, false)
+	_intro_sprite_archer(ax2, gy - run_bob2, 1.0, false, ar_s)
 	if hand_p <= 0.0:
-		_intro_seal_icon(ax2 - 12.0, gy - 32.0 - run_bob2, 0.9, 0.85 + 0.15 * sin(t * 5.0))
-		draw_string(KOREAN_FONT, Vector2(ax2 - 26.0, gy - 56.0 - run_bob2), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.94, 0.62))
+		_intro_seal_icon(ax2 - 20.0, gy - 50.0 - run_bob2, 1.15, 0.85 + 0.15 * sin(t * 5.0))
+		draw_string(KOREAN_FONT, Vector2(ax2 - 32.0, gy - 80.0 - run_bob2), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.94, 0.62))
 	elif hand_p < 1.0:
-		var hx := lerpf(ax2 - 12.0, cam_x - 80.0, hand_p)
-		var hy := gy - 32.0 - sin(hand_p * PI) * 30.0
-		_intro_seal_icon(hx, hy, 1.0, 1.0)
-		draw_string(KOREAN_FONT, Vector2(hx - 14.0, hy - 24.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.94, 0.62))
+		var hx := lerpf(ax2 - 20.0, cam_x - 78.0, hand_p)
+		var hy := gy - 50.0 - sin(hand_p * PI) * 34.0
+		_intro_seal_icon(hx, hy, 1.2, 1.0)
+		draw_string(KOREAN_FONT, Vector2(hx - 17.0, hy - 28.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.94, 0.62))
 	else:
-		_intro_seal_icon(cam_x - 80.0, gy - 32.0, 1.0, 0.85 + 0.25 * sin(t * 4.0))
-	_draw_nameplate(cam_x - 80.0, gy - 84.0, "어보를 받은 세자" if hand_p >= 1.0 else "유배된 세자", Color(0.78, 0.90, 1.0))
-	_draw_nameplate(ax2, gy - 84.0, "활잡이 — 어보를 안고 닿다" if hand_p <= 0.0 else "활잡이", Color(1.0, 0.90, 0.62))
-	# Sprint 36A: 전경 물가 — 달빛과 어보의 금빛 반사
-	_intro_water_front(view_l, view_w, gy, t, cam_x - 80.0, TOKEN_GOLD, cam_x + 250.0, TOKEN_HANJI_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.30))
+		_intro_seal_icon(cam_x - 78.0, gy - 46.0, 1.2, 0.85 + 0.25 * sin(t * 4.0))
+		draw_string(KOREAN_FONT, Vector2(cam_x - 95.0, gy - 76.0), "어보", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.94, 0.62))
+	_draw_nameplate(cam_x - 78.0, gy - 66.0 * pr_s - 20.0, "어보를 받은 세자" if hand_p >= 1.0 else "유배된 세자", Color(0.78, 0.90, 1.0))
+	_draw_nameplate(ax2, gy - 50.0 * ar_s - 18.0, "활잡이 — 어보를 안고 닿다" if hand_p <= 0.0 else "활잡이", Color(1.0, 0.90, 0.62))
+	# 전경 물가 — 달빛과 어보의 금빛 반사
+	_intro_water_front(view_l, view_w, gy, t, cam_x - 78.0, TOKEN_GOLD, cam_x + 250.0, TOKEN_HANJI_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.30))
 
 
 func _intro_scene_base_enter(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, _prog: float) -> void:
 	# 장면 6: 픽셀아트 인게임 화면으로 전환 — 세자·활잡이·목수, 모닥불 점화, 보부상이 남긴 엽전 2닢
-	# Sprint 36A: 남색 밤하늘 + 모닥불·등불 금빛 + 전경 물가 반사의 월페이퍼 톤
+	# Sprint 36A-fix: 구름·산 3겹·큰 소나무 배경·목책·모닥불 연기·인물 확대(세자 92px·활잡이 80px·목수/보부상 ~80px)
 	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_HANJI_TOP.darkened(0.06), TOKEN_HANJI_BOT, 24)
-	# 해
-	draw_circle(Vector2(cam_x + 260.0, 150.0), 78.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.22))
-	draw_circle(Vector2(cam_x + 260.0, 150.0), 40.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.90))
-	# 먼 능선 (픽셀 계단 실루엣)
+	# 해 + 광선
+	var sun_x6 := cam_x + 268.0
+	var sun_y6 := 146.0
+	for i in range(6):
+		var ang6 := -PI * 0.90 + float(i) * 0.26 + sin(t * 0.4 + float(i)) * 0.012
+		var p1_6 := Vector2(sun_x6 + cos(ang6 - 0.04) * 290.0, sun_y6 + sin(ang6 - 0.04) * 290.0)
+		var p2_6 := Vector2(sun_x6 + cos(ang6 + 0.04) * 290.0, sun_y6 + sin(ang6 + 0.04) * 290.0)
+		draw_colored_polygon(PackedVector2Array([Vector2(sun_x6 + cos(ang6) * 56.0, sun_y6 + sin(ang6) * 56.0), p1_6, p2_6]), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.06))
+	draw_circle(Vector2(sun_x6, sun_y6), 86.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.18))
+	draw_circle(Vector2(sun_x6, sun_y6), 40.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.92))
+	draw_circle(Vector2(sun_x6, sun_y6), 26.0, TOKEN_GOLD.lerp(Color(1.0, 0.98, 0.92), 0.55))
+	# 구름 3겹
+	_intro_cloud_band(cam_x, 58.0, t, Color(1.0, 0.96, 0.88, 0.30), 5, 4.0, 1.0, 14.0, 8)
+	_intro_cloud_band(cam_x, 132.0, t, Color(1.0, 0.92, 0.80, 0.22), 5, 7.0, 0.8, 11.0, 9)
+	_intro_cloud_band(cam_x, 224.0, t, Color(1.0, 0.88, 0.74, 0.15), 4, 10.0, 0.66, 9.0, 10)
+	_intro_birds(cam_x - 160.0, 180.0, t, Color(0.24, 0.22, 0.24, 0.55), 4, 6)
+	# 먼 능선 3겹 (픽셀 계단 실루엣 + 부드러운 능선)
+	_intro_ridge(cam_x, gy - 36.0, 150.0, Color(0.36, 0.36, 0.40, 0.62), 0.10, 380.0, 14)
+	_intro_ridge(cam_x, gy - 24.0, 100.0, Color(0.28, 0.28, 0.32, 0.76), 0.22, 300.0, 15)
 	for i in range(-6, 7):
 		var sx0 := cam_x + float(i) * 220.0 - fmod(cam_x * 0.2, 220.0)
-		var hh0 := 60.0 + float(abs(i * 7) % 34)
-		draw_rect(Rect2(sx0 - 110.0, gy - 34.0 - hh0, 220.0, hh0), Color(0.22, 0.24, 0.30, 0.72))
-	# 중경 소나무 (픽셀)
-	for i in range(8):
-		var px_t := cam_x - 700.0 + float(i) * 210.0 - fmod(cam_x * 0.5, 210.0)
-		draw_rect(Rect2(px_t, gy - 44.0, 8.0, 44.0), Color(0.14, 0.20, 0.16))
-		draw_rect(Rect2(px_t - 16.0, gy - 72.0, 40.0, 20.0), Color(0.16, 0.28, 0.20))
-		draw_rect(Rect2(px_t - 8.0, gy - 88.0, 24.0, 18.0), Color(0.18, 0.32, 0.22))
+		var hh0 := 54.0 + float(abs(i * 7) % 30)
+		draw_rect(Rect2(sx0 - 110.0, gy - 34.0 - hh0, 220.0, hh0), Color(0.24, 0.26, 0.32, 0.66))
+	_intro_mist(view_l, view_w, gy - 78.0, Color(1.0, 0.94, 0.86, 0.12), t, 5, 4)
+	# 중경 소나무 (큰 소나무 + 픽셀 소나무)
+	for i in range(9):
+		var px_t := cam_x - 780.0 + float(i) * 196.0 - fmod(cam_x * 0.5, 196.0)
+		draw_rect(Rect2(px_t, gy - 58.0, 10.0, 58.0), Color(0.14, 0.20, 0.16))
+		draw_rect(Rect2(px_t - 22.0, gy - 94.0, 54.0, 26.0), Color(0.16, 0.28, 0.20))
+		draw_rect(Rect2(px_t - 12.0, gy - 116.0, 34.0, 24.0), Color(0.18, 0.32, 0.22))
+	_intro_big_pine(cam_x - 420.0, gy, 190.0, Color(0.14, 0.25, 0.20, 0.95), sin(t * 1.2) * 4.0)
+	_intro_big_pine(cam_x + 470.0, gy, 210.0, Color(0.13, 0.24, 0.19, 0.95), sin(t * 1.1 + 0.8) * 4.0)
 	# 지면 (픽셀 타일)
 	draw_rect(Rect2(view_l, gy - 6.0, view_w, 6.0), Color(0.34, 0.48, 0.28))
 	draw_rect(Rect2(view_l, gy, view_w, 18.0), Color(0.30, 0.24, 0.16))
 	draw_rect(Rect2(view_l, gy + 18.0, view_w, maxf(2.0, view_top + view_h - gy - 18.0)), Color(0.20, 0.16, 0.12))
+	_intro_grass_tufts(view_l, view_w, gy - 4.0, Color(0.24, 0.38, 0.22, 0.9), 44, 6)
+	# 목책 (픽셀)
+	for px2 in [-268.0, 286.0]:
+		for k in range(5):
+			draw_rect(Rect2(cam_x + px2 + float(k) * 14.0, gy - 46.0, 8.0, 46.0), Color(0.30, 0.22, 0.14, 0.92))
+		draw_rect(Rect2(cam_x + px2 - 6.0, gy - 32.0, 80.0, 5.0), Color(0.38, 0.28, 0.18, 0.92))
+	# 천막/초소 실루엣 (오른쪽 멀리)
+	draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 400.0, gy - 6.0), Vector2(cam_x + 448.0, gy - 66.0), Vector2(cam_x + 496.0, gy - 6.0)]), Color(0.34, 0.26, 0.20, 0.92))
+	draw_rect(Rect2(cam_x + 444.0, gy - 70.0, 4.0, 30.0), Color(0.24, 0.18, 0.14))
 	# 본진 모닥불: 1.5초부터 불이 붙는다
-	var cxp := cam_x + 30.0
+	var cxp := cam_x + 26.0
 	var ign := clampf((el - 1.5) / 0.9, 0.0, 1.0)
-	draw_rect(Rect2(cxp - 16.0, gy - 20.0, 32.0, 20.0), Color(0.36, 0.24, 0.14))
+	draw_rect(Rect2(cxp - 20.0, gy - 24.0, 40.0, 24.0), Color(0.36, 0.24, 0.14))
+	draw_rect(Rect2(cxp - 30.0, gy - 8.0, 60.0, 8.0), Color(0.24, 0.16, 0.10))
 	if ign > 0.0:
-		var flame_h4 := 40.0 * ign
-		draw_rect(Rect2(cxp - 10.0, gy - 24.0 - flame_h4, 20.0, flame_h4), Color(1.0, 0.56, 0.20, 0.86 * ign))
-		draw_rect(Rect2(cxp - 6.0, gy - 22.0 - flame_h4 * 0.6, 12.0, flame_h4 * 0.6), Color(1.0, 0.86, 0.44, 0.94 * ign))
-		draw_circle(Vector2(cxp, gy - 30.0), 60.0 + 30.0 * ign + 3.0 * sin(t * 8.0), Color(1.0, 0.62, 0.24, 0.16 * ign))
+		var flame_h4 := 52.0 * ign
+		_intro_fire_pillar(cxp, gy - 18.0, 34.0, flame_h4, t, 80, 0.96)
+		draw_circle(Vector2(cxp, gy - 34.0), 78.0 + 34.0 * ign + 3.0 * sin(t * 8.0), Color(1.0, 0.62, 0.24, 0.16 * ign))
 		for si in range(8):
 			var sp := fmod(t * 0.6 + float(si) * 0.13, 1.0)
-			draw_rect(Rect2(cxp + sin(t * 3.0 + float(si)) * 14.0, gy - 30.0 - sp * 74.0 * ign, 3.0, 3.0), Color(1.0, 0.78, 0.34, (1.0 - sp) * 0.85 * ign))
-	# 목책 (픽셀)
-	for px2 in [-260.0, 280.0]:
-		for k in range(5):
-			draw_rect(Rect2(cam_x + px2 + float(k) * 14.0, gy - 40.0, 8.0, 40.0), Color(0.30, 0.22, 0.14, 0.9))
-		draw_rect(Rect2(cam_x + px2 - 6.0, gy - 28.0, 80.0, 5.0), Color(0.38, 0.28, 0.18, 0.9))
-	# 세자·활잡이가 걸어 들어와(0.4~3.4초) 모닥불 곁에 선다
+			draw_rect(Rect2(cxp + sin(t * 3.0 + float(si)) * 16.0, gy - 40.0 - sp * 84.0 * ign, 3.0, 3.0), Color(1.0, 0.78, 0.34, (1.0 - sp) * 0.85 * ign))
+		_intro_smoke_column(cxp, gy - 78.0, 26.0, 130.0, t, 22, Color(0.32, 0.28, 0.26), 0.36 * ign)
+	# 세자·활잡이가 걸어 들어와(0.4~3.4초) 모닥불 곁에 선다 — 확대
 	var walk4 := _intro_ease_out(clampf((el - 0.4) / 3.0, 0.0, 1.0))
 	var prx4 := lerpf(cam_x - 490.0, cam_x - 40.0, walk4)
-	var arx4 := lerpf(cam_x - 590.0, cam_x - 130.0, walk4)
+	var arx4 := lerpf(cam_x - 590.0, cam_x - 128.0, walk4)
 	var walk_bob4 := absf(sin(t * 12.0)) * 1.8 * (1.0 if walk4 < 0.999 else 0.0)
-	_intro_sprite_prince(prx4, gy - walk_bob4)
-	_intro_sprite_archer(arx4, gy - walk_bob4, 1.0, false)
-	# 목수 (도끼질 리듬)
+	var pr_s6 := 1.40
+	var ar_s6 := 1.60
+	_intro_sprite_prince(prx4, gy - walk_bob4, pr_s6)
+	_intro_sprite_archer(arx4, gy - walk_bob4, 1.0, false, ar_s6)
+	# 목수 (도끼질 리듬) — 확대 82px
 	var bx4 := cam_x + 112.0
 	var ham := sin(t * 7.0) * 0.5 + 0.5
-	draw_rect(Rect2(bx4, gy - 34.0, 16.0, 34.0), Color(0.46, 0.34, 0.20))
-	draw_rect(Rect2(bx4 + 2.0, gy - 46.0, 12.0, 12.0), Color(0.95, 0.82, 0.68))
-	draw_line(Vector2(bx4 + 22.0, gy - 40.0), Vector2(bx4 + 30.0 + ham * 8.0, gy - 6.0 - ham * 12.0), Color(0.50, 0.36, 0.20), 3.0)
-	draw_rect(Rect2(bx4 + 26.0 + ham * 8.0, gy - 14.0 - ham * 14.0, 12.0, 8.0), Color(0.68, 0.70, 0.74))
-	# 보부상이 남기고 간 봇짐과 엽전 2닢 (금빛 포인트)
-	var pdx4 := cam_x + 214.0
-	draw_rect(Rect2(pdx4 - 10.0, gy - 34.0, 20.0, 26.0), Color(0.54, 0.30, 0.60))
-	draw_rect(Rect2(pdx4 - 6.0, gy - 44.0, 12.0, 10.0), Color(0.96, 0.82, 0.68))
-	draw_rect(Rect2(pdx4 - 12.0, gy - 50.0, 24.0, 6.0), Color(0.18, 0.18, 0.22))
-	draw_rect(Rect2(pdx4 + 9.0, gy - 32.0, 16.0, 18.0), Color(0.96, 0.78, 0.24))
-	draw_rect(Rect2(pdx4 + 9.0, gy - 32.0, 5.0, 18.0), Color(0.78, 0.60, 0.16))
+	var bs := 1.78
+	draw_rect(Rect2(bx4 - 15.0 * bs, gy - 3.0, 30.0 * bs, 3.0), Color(0.05, 0.05, 0.05, 0.30))
+	draw_rect(Rect2(bx4, gy - 38.0 * bs, 16.0 * bs, 38.0 * bs), Color(0.46, 0.34, 0.20))
+	draw_rect(Rect2(bx4, gy - 38.0 * bs, 5.0 * bs, 38.0 * bs), Color(0.34, 0.24, 0.14))
+	draw_rect(Rect2(bx4 + 2.0 * bs, gy - 50.0 * bs, 12.0 * bs, 12.0 * bs), Color(0.95, 0.82, 0.68))
+	draw_rect(Rect2(bx4 + 8.0 * bs, gy - 52.0 * bs, 22.0 * bs, 4.0 * bs), Color(0.18, 0.16, 0.14))
+	draw_line(Vector2(bx4 + 22.0 * bs, gy - 40.0 * bs), Vector2(bx4 + 30.0 * bs + ham * 8.0 * bs, gy - 6.0 * bs - ham * 12.0 * bs), Color(0.50, 0.36, 0.20), 3.0)
+	draw_rect(Rect2(bx4 + 26.0 * bs + ham * 8.0 * bs, gy - 14.0 * bs - ham * 14.0 * bs, 12.0 * bs, 8.0 * bs), Color(0.68, 0.70, 0.74))
+	# 보부상이 남기고 간 봇짐과 엽전 2닢 (금빛 포인트) — 확대
+	var pdx4 := cam_x + 220.0
+	var ps := 1.55
+	draw_rect(Rect2(pdx4 - 10.0 * ps, gy - 34.0 * ps, 20.0 * ps, 26.0 * ps), Color(0.54, 0.30, 0.60))
+	draw_rect(Rect2(pdx4 - 10.0 * ps, gy - 34.0 * ps, 6.0 * ps, 26.0 * ps), Color(0.40, 0.22, 0.46))
+	draw_rect(Rect2(pdx4 - 6.0 * ps, gy - 44.0 * ps, 12.0 * ps, 10.0 * ps), Color(0.96, 0.82, 0.68))
+	draw_rect(Rect2(pdx4 - 12.0 * ps, gy - 50.0 * ps, 24.0 * ps, 6.0 * ps), Color(0.18, 0.18, 0.22))
+	draw_rect(Rect2(pdx4 + 9.0 * ps, gy - 32.0 * ps, 16.0 * ps, 18.0 * ps), Color(0.96, 0.78, 0.24))
+	draw_rect(Rect2(pdx4 + 9.0 * ps, gy - 32.0 * ps, 5.0 * ps, 18.0 * ps), Color(0.78, 0.60, 0.16))
 	for ci in range(2):
 		var cxp2 := pdx4 - 22.0 - float(ci) * 14.0
-		draw_circle(Vector2(cxp2, gy - 8.0), 9.0, Color(0.98, 0.80, 0.24))
-		draw_circle(Vector2(cxp2, gy - 8.0), 8.0, Color(1.0, 0.88, 0.40, 0.9 * clampf((el - 3.4 - float(ci) * 0.3) / 0.5, 0.0, 1.0)))
-		draw_rect(Rect2(cxp2 - 2.2, gy - 10.2, 4.4, 4.4), Color(0.22, 0.16, 0.10, 0.95))
-	_draw_nameplate(pdx4 + 10.0, gy - 62.0, "보부상의 봇짐 · 엽전 2닢", Color(1.0, 0.86, 1.0))
-	_draw_nameplate(arx4, gy - 78.0, "활잡이 1", Color(1.0, 0.90, 0.62))
-	_draw_nameplate(bx4 + 6.0, gy - 78.0, "목수 1", Color(0.92, 0.86, 0.66))
-	_draw_nameplate(prx4, gy - 84.0, "세자 — 어보를 받아 들다", Color(0.78, 0.90, 1.0))
-	# Sprint 36A: 전경 물가 — 모닥불·보부상 등불 금빛 반사
+		draw_circle(Vector2(cxp2, gy - 8.0), 11.0, Color(0.98, 0.80, 0.24))
+		draw_circle(Vector2(cxp2, gy - 8.0), 9.5, Color(1.0, 0.88, 0.40, 0.9 * clampf((el - 3.4 - float(ci) * 0.3) / 0.5, 0.0, 1.0)))
+		draw_rect(Rect2(cxp2 - 2.6, gy - 10.6, 5.2, 5.2), Color(0.22, 0.16, 0.10, 0.95))
+	_draw_nameplate(pdx4 + 10.0, gy - 50.0 * ps - 16.0, "보부상의 봇짐 · 엽전 2닢", Color(1.0, 0.86, 1.0))
+	_draw_nameplate(arx4, gy - 50.0 * ar_s6 - 16.0, "활잡이 1", Color(1.0, 0.90, 0.62))
+	_draw_nameplate(bx4 + 6.0, gy - 52.0 * bs - 16.0, "목수 1", Color(0.92, 0.86, 0.66))
+	_draw_nameplate(prx4, gy - 66.0 * pr_s6 - 20.0, "세자 — 어보를 받아 들다", Color(0.78, 0.90, 1.0))
+	# 전경 물가 — 모닥불·보부상 등불 금빛 반사
 	_intro_water_front(view_l, view_w, gy, t, cxp, TOKEN_GOLD, cam_x - 40.0, TOKEN_HANJI_BOT, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.30))
 
 
