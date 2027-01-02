@@ -311,6 +311,39 @@ class WorldMapCanvas extends Control:
 			draw_string(font, p + Vector2(-ss.x * 0.5, 101.0), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, badge_col)
 
 ## Sprint 24: 엽전 주머니 UI 캔버스 (킹덤 투 크라운스 참고 — 오른쪽 그래픽 주머니 + 동전 입출 애니메이션)
+## Sprint 36A: 스토리·이벤트 텍스트 패널 양끝 등불 장식 (디자인 가이드 v4 — 패널 #14101F 72% + 양끝 등불 #FFC46B)
+class PanelLanternDecor extends Control:
+	const GOLD := Color("#FFC46B")
+	const GOLD_DIM := Color(0.36, 0.26, 0.16)
+	var boxes: Array = []   # 비어 있으면 이 컨트롤의 size 기준 양끝, 있으면 각 Rect2의 양끝
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func set_boxes(b: Array) -> void:
+		boxes = b
+		queue_redraw()
+
+	func _draw() -> void:
+		if boxes.is_empty():
+			_draw_at(Vector2(20.0, size.y * 0.5))
+			_draw_at(Vector2(size.x - 20.0, size.y * 0.5))
+		else:
+			for r in boxes:
+				var rr: Rect2 = r
+				_draw_at(Vector2(rr.position.x + 19.0, rr.position.y + rr.size.y * 0.5))
+				_draw_at(Vector2(rr.position.x + rr.size.x - 19.0, rr.position.y + rr.size.y * 0.5))
+
+	func _draw_at(p: Vector2) -> void:
+		# 금빛 등불: 후광 · 꼭지 줄 · 붉은 갓 · 금빛 각 · 아래 술
+		draw_circle(p, 12.0, Color(GOLD.r, GOLD.g, GOLD.b, 0.18))
+		draw_line(p + Vector2(0.0, -14.0), p + Vector2(0.0, -8.0), GOLD_DIM, 1.5)
+		draw_rect(Rect2(p.x - 5.0, p.y - 8.0, 10.0, 14.0), GOLD.darkened(0.32))
+		draw_rect(Rect2(p.x - 3.0, p.y - 6.0, 6.0, 10.0), GOLD)
+		draw_rect(Rect2(p.x - 6.0, p.y - 10.0, 12.0, 2.5), GOLD_DIM)
+		draw_line(p + Vector2(0.0, 6.0), p + Vector2(0.0, 12.0), GOLD, 1.5)
+
+
 class CoinPouchCanvas extends Control:
 	var main_node: Variant = null
 	var font: Font
@@ -692,7 +725,8 @@ const READ_GENERAL_SCALE := 1.15       # 장군
 # Sprint 34 Fix: 캐릭터 뒤 순검정 사각형 외곽선 박스(_draw_char_outline_box/span)는 제거 — READ_OUTLINE_COL은 활·창·깃발의 얇은 밑선에만 남는다
 const READ_OUTLINE_COL := Color(0.045, 0.04, 0.065, 0.94)
 const READ_DETAIL_OUTLINE_PX := 1.1
-const READ_RIM_DAY := Color(1.0, 0.93, 0.74, 0.90)
+# ---- Sprint 36A: 1px 금빛 림라이트 (v4 — 낮/등불 광원 쪽 금빛 #FFC46B) ----
+const READ_RIM_DAY := Color(1.0, 0.7686, 0.4196, 0.92)   # = #FFC46B (디자인 토큰 금빛)
 const READ_RIM_NIGHT := Color(0.70, 0.84, 1.0, 0.95)
 const READ_RIM_DUSK := Color(1.0, 0.80, 0.62, 0.90)
 const READ_RIM_DAWN := Color(1.0, 0.86, 0.80, 0.88)
@@ -993,6 +1027,56 @@ var btn_intro_skip: Button
 var btn_intro_next: Button
 var intro_advance_timer := 0.0
 var intro_advance_sec := 0.45
+# ---- Sprint 36A: 인트로·스토리 하단 텍스트 1.5배 · 월페이퍼 구도(패널 확대에 맞춰 지면선 상향) ----
+const INTRO_TEXT_SCALE := 1.5
+const INTRO_TITLE_FONT_BASE := 22
+const INTRO_BODY_FONT_BASE := 17
+const INTRO_HINT_FONT_BASE := 14
+const INTRO_NEXT_BTN_FONT_BASE := 22
+const INTRO_SKIP_BTN_FONT_BASE := 15
+const INTRO_TITLE_FONT := 33      # 22 × 1.5 (정확)
+const INTRO_BODY_FONT := 26       # 17 × 1.5 = 25.5 → 정수 폰트 크기 반올림(올림) 26 (×1.529)
+const INTRO_HINT_FONT := 21       # 14 × 1.5 (정확)
+const INTRO_NEXT_BTN_FONT := 33   # 22 × 1.5 (정확)
+const INTRO_SKIP_BTN_FONT := 23   # 15 × 1.5 = 22.5 → 정수 폰트 크기 반올림(올림) 23 (×1.533)
+const INTRO_PANEL_X := 36.0
+const INTRO_PANEL_W := 970.0
+const INTRO_PANEL_H := 124.0    # 화면 720의 17.2% (디자인 가이드 v4: 패널 높이 ≤ 18% = 129px)
+const INTRO_PANEL_BOTTOM_MARGIN := 10.0
+const INTRO_GROUND_Y := 540.0   # 월페이퍼 지면선 유지 — 패널(상단 586)이 지면 아래만 덮는다
+const INTRO_TEXT_COLOR := Color(0.98, 0.94, 0.86)
+const INTRO_PANEL_ALPHA := 0.72
+# ---- 디자인 가이드 v4 팔레트 토큰 (한 장면 한 색온도) ----
+const TOKEN_HANJI_TOP := Color("#F2D8A7")
+const TOKEN_HANJI_BOT := Color("#E8A56B")
+const TOKEN_NIGHT_TOP := Color("#16213E")
+const TOKEN_NIGHT_BOT := Color("#0B1026")
+const TOKEN_GOLD := Color("#FFC46B")
+const TOKEN_PURPLE := Color("#8B5CF6")
+const TOKEN_PANEL_BG := Color("#14101F")
+# ---- Sprint 36A: 게임 중 이벤트 메시지 1.5배 + 반투명 어두운 패널( v4: #14101F 72% + 양끝 등불) ----
+const EVENT_BANNER_FONT_BASE := 22
+const EVENT_NOTIFY_FONT_BASE := 19
+const EVENT_BANNER_FONT := 33     # 22 × 1.5 (정확)
+const EVENT_NOTIFY_FONT := 29     # 19 × 1.5 = 28.5 → 정수 폰트 크기 반올림(올림) 29 (×1.526)
+const EVENT_PANEL_MAX_W := 940.0
+const EVENT_PANEL_CENTER_X := 592.0
+const EVENT_BANNER_PAD_X := 34.0
+const EVENT_BANNER_PAD_Y := 12.0
+const EVENT_NOTIFY_PAD_X := 32.0
+const EVENT_NOTIFY_PAD_Y := 10.0
+const EVENT_BANNER_LINE_SPACING := 8
+const EVENT_NOTIFY_LINE_SPACING := 6
+const EVENT_STACK_TOP := 180.0
+const EVENT_PANEL_BG := Color(0.0784, 0.0627, 0.1216, 0.72)   # #14101F · alpha 0.72
+const EVENT_PANEL_BORDER := Color(0.95, 0.78, 0.38, 0.95)
+const EVENT_NOTIFY_BORDER := Color(0.78, 0.86, 0.96, 0.88)
+const EVENT_PANEL_MAX_H := 129.0  # 화면 720의 18%
+var banner_panel: Panel
+var notify_panel: Panel
+var event_decor: PanelLanternDecor
+var intro_decor: PanelLanternDecor
+var _event_stack_bottom := 180.0
 var pouch_canvas: CoinPouchCanvas
 var jade_panel: Panel
 var hud_top_bg: ColorRect
@@ -1006,6 +1090,7 @@ var pouch_coin_fx: Array[Dictionary] = []
 var pouch_full_notice_cd := 0.0
 # ---- Sprint 29 (29): 플레이 모드 텍스트 최소화 + 적시 알림 ----
 var notify_label: Label
+# (Sprint 36A) 배너·알림 패널: banner_panel · notify_panel — 위 const/var 블록에 선언
 var play_notify_current: Dictionary = {}
 var play_notify_clock := 0.0
 var play_notify_last: Dictionary = {}
@@ -3237,15 +3322,27 @@ func _setup_camera_and_hud() -> void:
 	guide_label.add_theme_constant_override("outline_size", 4)
 	hud_layer.add_child(guide_label)
 
+	banner_panel = Panel.new()
+	banner_panel.name = "EventBannerPanel"
+	banner_panel.position = Vector2(240, EVENT_STACK_TOP)
+	banner_panel.size = Vector2(800, 58)
+	banner_panel.add_theme_stylebox_override("panel", _make_event_panel_style(EVENT_PANEL_BORDER, EVENT_BANNER_PAD_X, EVENT_BANNER_PAD_Y))
+	banner_panel.visible = false
+	banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(banner_panel)
+
 	banner_label = Label.new()
 	banner_label.position = Vector2(360, 184)
 	banner_label.size = Vector2(760, 38)
 	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_label.add_theme_font_override("font", KOREAN_FONT)
-	banner_label.add_theme_font_size_override("font_size", 22)
+	banner_label.add_theme_font_size_override("font_size", EVENT_BANNER_FONT)
 	banner_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
 	banner_label.add_theme_color_override("font_outline_color", Color(0.08, 0.06, 0.04, 0.9))
 	banner_label.add_theme_constant_override("outline_size", 4)
+	banner_label.add_theme_constant_override("line_spacing", EVENT_BANNER_LINE_SPACING)
+	banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	banner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(banner_label)
 
 	# Sprint 22: 어보 낙하/탈취 경고·추격 거리·귀문까지 남은 시간 (조건 충족 시 표시)
@@ -3275,18 +3372,35 @@ func _setup_camera_and_hud() -> void:
 	hud_layer.add_child(pool_label)
 
 	# Sprint 29 (29): 적시 알림 — 한 번에 한 줄만, 우선순위 높은 알림이 낮은 알림을 선점한다
+	notify_panel = Panel.new()
+	notify_panel.name = "EventNotifyPanel"
+	notify_panel.position = Vector2(240, EVENT_STACK_TOP)
+	notify_panel.size = Vector2(800, 50)
+	notify_panel.add_theme_stylebox_override("panel", _make_event_panel_style(EVENT_NOTIFY_BORDER, EVENT_NOTIFY_PAD_X, EVENT_NOTIFY_PAD_Y))
+	notify_panel.visible = false
+	notify_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_layer.add_child(notify_panel)
 	notify_label = Label.new()
 	notify_label.position = Vector2(190, 228)
 	notify_label.size = Vector2(900, 34)
 	notify_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	notify_label.add_theme_font_override("font", KOREAN_FONT)
-	notify_label.add_theme_font_size_override("font_size", 19)
+	notify_label.add_theme_font_size_override("font_size", EVENT_NOTIFY_FONT)
 	notify_label.add_theme_color_override("font_color", Color(1.0, 0.95, 0.74))
 	notify_label.add_theme_color_override("font_outline_color", Color(0.07, 0.05, 0.04, 0.94))
 	notify_label.add_theme_constant_override("outline_size", 5)
+	notify_label.add_theme_constant_override("line_spacing", EVENT_NOTIFY_LINE_SPACING)
+	notify_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notify_label.visible = false
 	notify_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(notify_label)
+	# Sprint 36A + v4: 이벤트 메시지 패널 양끝 등불 장식 (활성 패널의 좌우 끝에 금빛 등불)
+	event_decor = PanelLanternDecor.new()
+	event_decor.name = "EventPanelLanterns"
+	event_decor.position = Vector2.ZERO
+	event_decor.size = Vector2(1280, 720)
+	event_decor.visible = false
+	hud_layer.add_child(event_decor)
 
 	# Sprint 23: 히든피스 발견/효과/힌트 표시
 	hidden_hud_label = Label.new()
@@ -4676,6 +4790,81 @@ func _apply_daily_upkeep() -> int:
 func add_banner(text: String, duration: float = 3.0) -> void:
 	banner_override_text = text
 	banner_override_timer = duration
+
+
+func _make_event_panel_style(border_col: Color, pad_x: float, pad_y: float) -> StyleBoxFlat:
+	# Sprint 36A: 이벤트 메시지용 반투명 어두운 패널(둥근 모서리·금/은테·안쪽 여백)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = EVENT_PANEL_BG
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.border_color = border_col
+	sb.corner_radius_top_left = 10
+	sb.corner_radius_top_right = 10
+	sb.corner_radius_bottom_left = 10
+	sb.corner_radius_bottom_right = 10
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y
+	return sb
+
+
+func _layout_event_message(label: Label, panel: Panel, text: String, font_size: int, pad_x: float, pad_y: float, max_w: float, top_y: float, line_spacing: int) -> float:
+	# Sprint 36A: 이벤트 메시지 하나를 반투명 패널 중앙에 배치. 긴 문장은 자동 줄바꿈하고 패널이 함께 커진다.
+	#  반환값 = 패널 하단 y (다음 메시지를 그 아래로 쌓기 위함)
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_constant_override("line_spacing", line_spacing)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var inner_max: float = maxf(80.0, max_w - pad_x * 2.0)
+	var ms: Vector2 = KOREAN_FONT.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, inner_max, font_size)
+	var lh: float = float(KOREAN_FONT.get_height(font_size))
+	var lines: int = maxi(1, int(round(ms.y / maxf(1.0, lh))))
+	var wrapped: bool = lines > 1 or ms.x > inner_max - 0.5
+	var inner_w: float = inner_max if wrapped else clampf(ceilf(ms.x) + 2.0, 40.0, inner_max)
+	var text_h: float = ms.y + float(maxi(0, lines - 1)) * float(line_spacing)
+	var box_w: float = minf(max_w, inner_w + pad_x * 2.0)
+	var box_h: float = text_h + pad_y * 2.0
+	var box_x: float = EVENT_PANEL_CENTER_X - box_w * 0.5
+	panel.position = Vector2(box_x, top_y)
+	panel.size = Vector2(box_w, box_h)
+	label.position = Vector2(box_x + pad_x, top_y + pad_y)
+	label.size = Vector2(box_w - pad_x * 2.0, text_h)
+	label.visible = true
+	panel.visible = true
+	return top_y + box_h
+
+
+func _update_event_message_layout() -> void:
+	# Sprint 36A: 배너 → 알림 순서로 상단 중앙에 쌓는다. 인트로·섬 진입 안내 중에는 숨김. (v4: 패널 #14101F 72% + 양끝 등불)
+	var allow: bool = (not intro_active) and island_entry_timer <= 0.0
+	var stack_y := EVENT_STACK_TOP
+	var boxes: Array = []
+	if banner_label != null and banner_panel != null:
+		var btxt: String = banner_label.text if allow else ""
+		if btxt == "":
+			banner_panel.visible = false
+		else:
+			stack_y = _layout_event_message(banner_label, banner_panel, btxt, EVENT_BANNER_FONT, EVENT_BANNER_PAD_X, EVENT_BANNER_PAD_Y, EVENT_PANEL_MAX_W, stack_y, EVENT_BANNER_LINE_SPACING) + 4.0
+			boxes.append(Rect2(banner_panel.position, banner_panel.size))
+	if notify_label != null and notify_panel != null:
+		var ntxt: String = ""
+		if allow and notify_label.visible:
+			ntxt = notify_label.text
+		if ntxt == "":
+			notify_panel.visible = false
+		else:
+			stack_y = _layout_event_message(notify_label, notify_panel, ntxt, EVENT_NOTIFY_FONT, EVENT_NOTIFY_PAD_X, EVENT_NOTIFY_PAD_Y, EVENT_PANEL_MAX_W - 40.0, stack_y, EVENT_NOTIFY_LINE_SPACING) + 4.0
+			boxes.append(Rect2(notify_panel.position, notify_panel.size))
+	_event_stack_bottom = stack_y
+	if event_decor != null:
+		event_decor.visible = not boxes.is_empty()
+		if not boxes.is_empty():
+			event_decor.set_boxes(boxes)
+	if seal_alert_label != null and seal_alert_label.visible:
+		seal_alert_label.position.y = maxf(232.0, _event_stack_bottom + 2.0)
 
 
 func get_tutorial_hint() -> String:
@@ -13853,6 +14042,7 @@ func _update_hud() -> void:
 			banner_label.text = ""
 		if banner_label.text != "" and not debug_mode:
 			banner_label.text = user_mode_text(banner_label.text)
+	_update_event_message_layout()
 	if btn_action != null:
 		var act := _get_context_action()
 		btn_action.visible = str(act.get("id", "")) != ""
@@ -14285,6 +14475,7 @@ func _show_result_overlay(victory: bool) -> void:
 func _setup_intro_ui() -> void:
 	# Sprint 24: 인트로 연출용 HUD (본진 시작 전 4단계 스토리 · 건너뛰기 버튼)
 	# Sprint 31 (38번): 자동 넘김 대신 [넘어가기 ▶] 주 버튼(마지막 4장면은 [시작하기 ▶]) + 전체 건너뛰기 보조 버튼 · Enter/Space로도 넘어가기
+	# Sprint 36A + v4: 하단 텍스트 1.5배(제목 33 · 본문 26 · 안내 21) · 스토리 패널 970×124(화면 높이 17.2% ≤ 18%) · 배경 #14101F 72% + 양끝 등불 장식
 	intro_dim = ColorRect.new()
 	intro_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	intro_dim.color = Color(0.0, 0.0, 0.0, 0.0)
@@ -14293,78 +14484,178 @@ func _setup_intro_ui() -> void:
 	hud_layer.add_child(intro_dim)
 	var panel := Panel.new()
 	panel.name = "IntroPanel"
-	panel.anchor_left = 0.5
-	panel.anchor_right = 0.5
-	panel.anchor_top = 1.0
-	panel.anchor_bottom = 1.0
-	# Sprint 31 (38번): 패널은 지면(ground_y 540) 위 인물 연출을 가리지 않도록 높이 166 · 상단 y=544(720-176) 유지
-	panel.offset_left = -500.0
-	panel.offset_right = 500.0
-	panel.offset_top = -176.0
-	panel.offset_bottom = -10.0
+	panel.position = Vector2(INTRO_PANEL_X, 720.0 - INTRO_PANEL_BOTTOM_MARGIN - INTRO_PANEL_H)
+	panel.size = Vector2(INTRO_PANEL_W, INTRO_PANEL_H)
 	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0.05, 0.06, 0.09, 0.90)
+	psb.bg_color = Color(TOKEN_PANEL_BG.r, TOKEN_PANEL_BG.g, TOKEN_PANEL_BG.b, INTRO_PANEL_ALPHA)
 	psb.border_width_left = 2
 	psb.border_width_right = 2
 	psb.border_width_top = 2
 	psb.border_width_bottom = 2
-	psb.border_color = Color(0.92, 0.76, 0.40)
+	psb.border_color = Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.90)
 	psb.corner_radius_top_left = 12
 	psb.corner_radius_top_right = 12
 	psb.corner_radius_bottom_left = 12
 	psb.corner_radius_bottom_right = 12
+	psb.content_margin_left = 44.0
+	psb.content_margin_right = 44.0
+	psb.content_margin_top = 14.0
+	psb.content_margin_bottom = 14.0
 	panel.add_theme_stylebox_override("panel", psb)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.visible = false
 	panel.name = "IntroPanel"
 	intro_dim.add_child(panel)
-	# panel uses anchors relative to intro_dim; keep reference via metadata for show/hide
 	intro_dim.set_meta("panel", panel)
-	intro_title_label = _make_label("", 22, Color(1.0, 0.92, 0.68), true)
-	intro_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	intro_title_label.position = Vector2(20, 8)
-	intro_title_label.size = Vector2(720, 30)
-	panel.add_child(intro_title_label)
-	intro_text_label = _make_label("", 17, Color(0.96, 0.94, 0.86))
+	# 패널 양끝 등불 장식
+	intro_decor = PanelLanternDecor.new()
+	intro_decor.name = "IntroPanelLanterns"
+	intro_decor.position = Vector2.ZERO
+	intro_decor.size = Vector2(INTRO_PANEL_W, INTRO_PANEL_H)
+	panel.add_child(intro_decor)
+	# 제목(장면 제목 · 장면 n/6) — 화면 상단 중앙 월페이퍼 캡션(패널 밖)
+	intro_title_label = _make_label("", INTRO_TITLE_FONT, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b), true)
+	intro_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	intro_title_label.position = Vector2(285, 14)
+	intro_title_label.size = Vector2(710, 42)
+	intro_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro_dim.add_child(intro_title_label)
+	# 본문(스토리 텍스트) — 패널 안, 26px · 자동 줄바꿈 · 줄간격 3 · 세로 중앙
+	intro_text_label = _make_label("", INTRO_BODY_FONT, INTRO_TEXT_COLOR)
 	intro_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	intro_text_label.position = Vector2(20, 40)
-	intro_text_label.size = Vector2(700, 58)
+	intro_text_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	intro_text_label.position = Vector2(44, 14)
+	intro_text_label.size = Vector2(882, 96)
 	intro_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro_text_label.add_theme_constant_override("line_spacing", 3)
 	panel.add_child(intro_text_label)
-	intro_hint_label = _make_label("", 14, Color(0.80, 0.86, 0.94))
-	intro_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	intro_hint_label.position = Vector2(20, 132)
-	intro_hint_label.size = Vector2(620, 22)
-	panel.add_child(intro_hint_label)
-	# 주 버튼: 다음 장면으로 넘어가기 (마지막 장면은 '시작하기') — 크고 밝은 금빛 버튼으로 터치하기 쉽게
+	# 조작 안내 — 상단 중앙(점 아래), 21px
+	intro_hint_label = _make_label("", INTRO_HINT_FONT, Color(0.86, 0.90, 0.96))
+	intro_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	intro_hint_label.position = Vector2(290, 78)
+	intro_hint_label.size = Vector2(700, 26)
+	intro_hint_label.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.10, 0.85))
+	intro_hint_label.add_theme_constant_override("outline_size", 4)
+	intro_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro_dim.add_child(intro_hint_label)
+	# 주 버튼: 다음 장면으로 넘어가기 (마지막 장면은 '시작하기') — 패널 오른쪽 옆 큰 금빛 버튼
 	btn_intro_next = Button.new()
 	btn_intro_next.name = "IntroNextButton"
 	btn_intro_next.text = "넘어가기 ▶"
-	btn_intro_next.position = Vector2(736, 96)
-	btn_intro_next.size = Vector2(244, 58)
+	btn_intro_next.position = Vector2(1020, 720.0 - INTRO_PANEL_BOTTOM_MARGIN - INTRO_PANEL_H + 31.0)
+	btn_intro_next.size = Vector2(236, 62)
 	_style_button(btn_intro_next, Color(0.38, 0.27, 0.08, 0.98), Color(1.0, 0.86, 0.40))
-	btn_intro_next.add_theme_font_size_override("font_size", 22)
+	btn_intro_next.add_theme_font_size_override("font_size", INTRO_NEXT_BTN_FONT)
 	btn_intro_next.add_theme_color_override("font_color", Color(1.0, 0.94, 0.72))
 	btn_intro_next.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.86))
 	btn_intro_next.add_theme_color_override("font_pressed_color", Color(1.0, 0.90, 0.60))
 	btn_intro_next.pressed.connect(func() -> void:
 		advance_intro()
 	)
-	panel.add_child(btn_intro_next)
-	# 보조 버튼: 전체 건너뛰기 (Esc) — 언제든 인트로 즉시 종료 + 보부상 엽전 2닢 1회 지급
+	intro_dim.add_child(btn_intro_next)
+	# 보조 버튼: 전체 건너뛰기 (Esc) — 화면 우상단, 언제든 인트로 즉시 종료 + 보부상 엽전 2닢 1회 지급
 	btn_intro_skip = Button.new()
 	btn_intro_skip.text = "전체 건너뛰기 (Esc)"
-	btn_intro_skip.position = Vector2(760, 8)
-	btn_intro_skip.size = Vector2(220, 38)
+	btn_intro_skip.position = Vector2(1034, 14)
+	btn_intro_skip.size = Vector2(232, 42)
 	_style_button(btn_intro_skip, Color(0.16, 0.20, 0.28, 0.95), Color(0.72, 0.82, 0.94))
-	btn_intro_skip.add_theme_font_size_override("font_size", 15)
+	btn_intro_skip.add_theme_font_size_override("font_size", INTRO_SKIP_BTN_FONT)
 	btn_intro_skip.pressed.connect(func() -> void:
 		skip_intro()
 	)
-	panel.add_child(btn_intro_skip)
+	intro_dim.add_child(btn_intro_skip)
+
 
 func _intro_hud_nodes() -> Array:
-	return [hud_top_bg, hud_label, status_label, job_hud_label, stage_hud_label, guide_label, banner_label, seal_alert_label, pool_label, notify_label, hidden_hud_label, drop_gesture_label, jade_panel, res_panel, pouch_canvas, speed_label, stamina_bar, debug_label, explore_label, nearby_panel, btn_drop, btn_mute, btn_volume, btn_worldmap, btn_dev, btn_action, btn_promote, btn_squad, btn_special]
+	return [hud_top_bg, hud_label, status_label, job_hud_label, stage_hud_label, guide_label, banner_panel, banner_label, seal_alert_label, pool_label, notify_panel, notify_label, hidden_hud_label, drop_gesture_label, jade_panel, res_panel, pouch_canvas, speed_label, stamina_bar, debug_label, explore_label, nearby_panel, btn_drop, btn_mute, btn_volume, btn_worldmap, btn_codex, btn_dev, btn_action, btn_promote, btn_squad, btn_special]
+
+
+func get_intro_panel_rect() -> Rect2:
+	# Sprint 36A + v4: 스토리 패널의 화면 좌표(논리 1280×720 기준) — 좌하단 970×124(화면 높이의 17.2% ≤ 18%)
+	return Rect2(INTRO_PANEL_X, 720.0 - INTRO_PANEL_BOTTOM_MARGIN - INTRO_PANEL_H, INTRO_PANEL_W, INTRO_PANEL_H)
+
+
+func get_design_tokens() -> Dictionary:
+	# Sprint 36A + v4: 디자인 가이드 v4 팔레트 토큰 (한 장면 한 색온도)
+	return {
+		"hanji_top": TOKEN_HANJI_TOP, "hanji_bot": TOKEN_HANJI_BOT,
+		"night_top": TOKEN_NIGHT_TOP, "night_bot": TOKEN_NIGHT_BOT,
+		"lantern_gold": TOKEN_GOLD, "gate_purple": TOKEN_PURPLE,
+		"panel_bg": TOKEN_PANEL_BG, "panel_alpha": INTRO_PANEL_ALPHA,
+	}
+
+
+func get_intro_text_metrics() -> Dictionary:
+	# Sprint 36A: 인트로·스토리 하단 텍스트 1.5배 근거(현재 px → 1.5배 px, 정수 반올림 포함)
+	return {
+		"scale": INTRO_TEXT_SCALE,
+		"title_base": INTRO_TITLE_FONT_BASE, "title": INTRO_TITLE_FONT,
+		"body_base": INTRO_BODY_FONT_BASE, "body": INTRO_BODY_FONT,
+		"hint_base": INTRO_HINT_FONT_BASE, "hint": INTRO_HINT_FONT,
+		"next_btn_base": INTRO_NEXT_BTN_FONT_BASE, "next_btn": INTRO_NEXT_BTN_FONT,
+		"skip_btn_base": INTRO_SKIP_BTN_FONT_BASE, "skip_btn": INTRO_SKIP_BTN_FONT,
+		"body_round_note": "17x1.5=25.5 → 26 (0.5px 올림)",
+		"skip_round_note": "15x1.5=22.5 → 23 (0.5px 올림)",
+		"panel_rect": get_intro_panel_rect(),
+		"ground_y": INTRO_GROUND_Y,
+	}
+
+
+func get_intro_scene_cast(scene: String) -> Array:
+	# Sprint 36A: 장면별 등장 캐릭터(그리기 함수가 실제로 호출하는 스프라이트/실루엣 목록)
+	match scene:
+		"peaceful_palace":
+			return ["king", "child_prince"]
+		"rebellion_exile":
+			return ["king_rebel", "child_prince", "rebels"]
+		"hanyang_ruins":
+			return ["usurper", "dokkaebi"]
+		"general_seal":
+			return ["general", "archer"]
+		"exile_shore":
+			return ["general_silhouette", "prince", "archer"]
+		_:
+			return ["prince", "archer", "builder", "peddler_bundle"]
+
+
+func get_event_message_style() -> Dictionary:
+	# Sprint 36A: 게임 중 이벤트 메시지(배너·알림) 1.5배 + 반투명 어두운 패널 스타일·대조 계산용
+	return {
+		"scale": 1.5,
+		"banner_font_base": EVENT_BANNER_FONT_BASE, "banner_font": EVENT_BANNER_FONT,
+		"notify_font_base": EVENT_NOTIFY_FONT_BASE, "notify_font": EVENT_NOTIFY_FONT,
+		"panel_bg": EVENT_PANEL_BG, "panel_border": EVENT_PANEL_BORDER, "notify_border": EVENT_NOTIFY_BORDER,
+		"banner_text": Color(1.0, 0.85, 0.45), "notify_text": Color(1.0, 0.95, 0.74),
+		"banner_pad_x": EVENT_BANNER_PAD_X, "banner_pad_y": EVENT_BANNER_PAD_Y,
+		"notify_pad_x": EVENT_NOTIFY_PAD_X, "notify_pad_y": EVENT_NOTIFY_PAD_Y,
+		"banner_line_spacing": EVENT_BANNER_LINE_SPACING, "notify_line_spacing": EVENT_NOTIFY_LINE_SPACING,
+		"max_width": EVENT_PANEL_MAX_W, "stack_top": EVENT_STACK_TOP,
+		"day_bg": Color(0.55, 0.70, 0.86), "night_bg": Color(0.05, 0.07, 0.16),
+	}
+
+
+func _wcag_luminance(c: Color) -> float:
+	var r := c.r / 12.92 if c.r <= 0.03928 else pow((c.r + 0.055) / 1.055, 2.4)
+	var g := c.g / 12.92 if c.g <= 0.03928 else pow((c.g + 0.055) / 1.055, 2.4)
+	var b := c.b / 12.92 if c.b <= 0.03928 else pow((c.b + 0.055) / 1.055, 2.4)
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+func get_wcag_contrast(c1: Color, c2: Color) -> float:
+	var l1 := _wcag_luminance(c1)
+	var l2 := _wcag_luminance(c2)
+	return (maxf(l1, l2) + 0.05) / (minf(l1, l2) + 0.05)
+
+
+func get_event_message_contrast(bg_under: Color, text_col: Color) -> float:
+	# 패널(반투명)을 대표 배경색 위에 합성한 실제 표시 배경으로 대비 계산
+	var bg := EVENT_PANEL_BG
+	var shown := Color(
+		bg_under.r * (1.0 - bg.a) + bg.r * bg.a,
+		bg_under.g * (1.0 - bg.a) + bg.g * bg.a,
+		bg_under.b * (1.0 - bg.a) + bg.b * bg.a,
+		1.0)
+	return get_wcag_contrast(text_col, shown)
 
 
 func _show_intro_ui() -> void:
@@ -14379,6 +14670,8 @@ func _show_intro_ui() -> void:
 			n.visible = false
 		if n is Button:
 			(n as Button).disabled = true
+	if event_decor != null:
+		event_decor.visible = false
 
 
 func _hide_intro_ui() -> void:
@@ -14393,6 +14686,17 @@ func _hide_intro_ui() -> void:
 			n.visible = true
 		if n is Button:
 			(n as Button).disabled = false
+	# Sprint 36A: 이벤트 메시지 패널은 숨김 상태로 시작하고, 메시지가 있을 때만 _update_event_message_layout()가 띄운다
+	if banner_panel != null:
+		banner_panel.visible = false
+	if notify_panel != null:
+		notify_panel.visible = false
+	if notify_label != null:
+		notify_label.visible = false
+	if banner_label != null:
+		banner_label.text = ""
+	if event_decor != null:
+		event_decor.visible = false
 
 
 func get_intro_steps() -> Array:
@@ -14960,7 +15264,7 @@ func _draw_char_sheet(name: String, cx: float, base_y: float, h_local: float, fl
 	return true
 
 
-func _draw_sheet_rim(cx: float, top_y: float, half_w: float, thick: float = 1.5, alpha_mul: float = 1.0) -> void:
+func _draw_sheet_rim(cx: float, top_y: float, half_w: float, thick: float = 1.0, alpha_mul: float = 1.0) -> void:
 	# 스프라이트용 림라이트 — 머리/관 꼭대기 곡선을 따라 짧은 윗호(弧)로 얹어 막대처럼 뜨지 않게 한다
 	_read_stats_inc("rim")
 	var col := _read_rim_col()
@@ -15142,8 +15446,8 @@ func _draw_unit(u: Dictionary, ui: int) -> void:
 	var ok_sheet := _draw_char_sheet(spr, ux, gy, dh, flip, mod, rot, off_x, off_y)
 	if ok_sheet:
 		# 머리 위 림라이트·어깨 림 (기존 유지 — 스프라이트 머리 꼭대기에 맞춘 위치)
-		_draw_sheet_rim(ux + off_x, gy + off_y - dh * rim_frac, rim_hw, 1.5, 0.95)
-		_draw_sheet_rim(ux + off_x, gy + off_y - dh * sh_frac, sh_hw, 1.3, 0.70)
+		_draw_sheet_rim(ux + off_x, gy + off_y - dh * rim_frac, rim_hw, 1.0, 0.95)
+		_draw_sheet_rim(ux + off_x, gy + off_y - dh * sh_frac, sh_hw, 1.0, 0.70)
 		if job == Job.VAGRANT:
 			_draw_vagrant_hat(ux + off_x, gy + off_y - dh, dh)
 		if job == Job.OFFICER and th_env > 0.05:
@@ -15282,8 +15586,8 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 		var f_dh := _sheet_dh("dokkaebi", 46.0) * 0.92
 		var f_ok := _draw_char_sheet("dokkaebi", ex, hover + 20.0, f_dh, flip, f_mod, sin(t * 5.5) * 0.06, 0.0, 0.0)
 		if f_ok:
-			_draw_sheet_rim(ex, hover - 23.4, 2.8, 1.5, 0.95)
-			_draw_sheet_rim(ex, hover - 6.0, 3.0, 1.3, 0.70)
+			_draw_sheet_rim(ex, hover - 23.4, 2.8, 1.0, 0.95)
+			_draw_sheet_rim(ex, hover - 6.0, 3.0, 1.0, 0.70)
 		# Sprint 34D: 약한 보라 눈 발광 (날도깨비도 같은 원화 얼굴)
 		_draw_dokkaebi_eye_glow(ex, hover + 20.0, f_dh, flip, sin(t * 5.5) * 0.06, 0.0, 0.0, 1.0, 1.0, t)
 		var lbl_f := "날도깨비"
@@ -15357,8 +15661,8 @@ func _draw_dokkaebi(e: Dictionary) -> void:
 	var d_ok := _draw_char_sheet("dokkaebi", ex, gy, dh, flip, mod, lean, 0.0, oy, sxm, sym)
 	if d_ok:
 		# Sprint 33 가독성: 이마 위 림라이트 (낮 따뜻한 빛 / 밤 달빛 청백)
-		_draw_sheet_rim(ex, gy + oy - dh * 0.985, maxf(2.6, dh * 0.06), 1.5, 0.95)
-		_draw_sheet_rim(ex, gy + oy - dh * 0.72, maxf(3.0, dh * 0.065), 1.3, 0.70)
+		_draw_sheet_rim(ex, gy + oy - dh * 0.985, maxf(2.6, dh * 0.06), 1.0, 0.95)
+		_draw_sheet_rim(ex, gy + oy - dh * 0.72, maxf(3.0, dh * 0.065), 1.0, 0.70)
 		# Sprint 34D: 약한 보라 눈 발광 + 위협 구분용 무기 실루엣(몽둥이·쌍단도)
 		_draw_dokkaebi_eye_glow(ex, gy, dh, flip, lean, 0.0, oy, sxm, sym, t)
 		_draw_dokkaebi_weapon_overlay(variant, ex, gy, dh, flip, lean, oy, sxm, sym)
@@ -15456,8 +15760,8 @@ func _draw_crown_prince_and_mount() -> void:
 	var p_rot := facing * (sin(ride_cycle * 0.5) * 0.02 if moving else sin(anim_time * 2.2) * 0.006)
 	var p_ok := _draw_char_sheet("prince", kx, rider_gy, rider_h, facing < 0.0, p_mod, p_rot, rider_dx, 0.0)
 	if p_ok:
-		_draw_sheet_rim(kx + rider_dx, rider_gy - rider_h * 0.99, 3.4, 1.5, 0.95)
-		_draw_sheet_rim(kx + rider_dx, rider_gy - rider_h * 0.66, 3.2, 1.3, 0.70)
+		_draw_sheet_rim(kx + rider_dx, rider_gy - rider_h * 0.99, 3.4, 1.0, 0.95)
+		_draw_sheet_rim(kx + rider_dx, rider_gy - rider_h * 0.66, 3.2, 1.0, 0.70)
 	# Sprint 24 유지: 손에 든 횃불 (밤이면 불꽃·빛, 낮에는 꺼진 자루) — Sprint 34D: 올라간 세자 손 높이 보정
 	_draw_prince_torch(Vector2(0.0, PRINCE_TORCH_RIDER_OFFSET_Y))
 	# 보호 부적 오라
@@ -15549,8 +15853,8 @@ func _draw_general_sheet() -> void:
 	_char_tf_begin(gx, gy, READ_GENERAL_SCALE)
 	var g_ok := _draw_char_sheet("general", gx, gy, dh, flip, mod, step * 0.014 * g_facing, 0.0, -bob)
 	if g_ok:
-		_draw_sheet_rim(gx, gy - bob - dh * 0.748, 4.4, 1.5, 0.95)
-		_draw_sheet_rim(gx, gy - bob - dh * 0.585, 4.0, 1.3, 0.70)
+		_draw_sheet_rim(gx, gy - bob - dh * 0.748, 4.4, 1.0, 0.95)
+		_draw_sheet_rim(gx, gy - bob - dh * 0.585, 4.0, 1.0, 0.70)
 	_draw_scaled_nameplate(gx, gy, gy - dh - 8.0, str(general["name"]), Color(0.60, 0.96, 1.0))
 	_char_tf_end()
 
@@ -16544,6 +16848,46 @@ func _intro_grad(view_l: float, view_top: float, view_w: float, view_h: float, g
 	draw_rect(Rect2(view_l, gy, view_w, maxf(2.0, view_top + view_h - gy)), c_bot.darkened(0.30))
 
 
+func _intro_water_front(view_l: float, view_w: float, gy: float, t: float, glow_x: float, glow_col: Color, glow_x2: float = -99999.0, glow2: Color = Color(1.0, 0.82, 0.42), base_col: Color = TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.35)) -> void:
+	# Sprint 36A: 월페이퍼 전경 수면 — 지면선 아래(패널 위·좌우 여백에 보이는 물가)에 등불·불빛·달빛이 수직으로 흔들리며 반사된다
+	var wy := gy + 4.0
+	var bottom := 760.0
+	var wh := maxf(8.0, bottom - wy)
+	draw_rect(Rect2(view_l, wy, view_w, wh), base_col)
+	draw_rect(Rect2(view_l, wy, view_w, 1.5), Color(0.58, 0.70, 0.86, 0.28))
+	for i in range(12):
+		var ry := wy + 7.0 + float(i) * 15.0
+		if ry > bottom - 4.0:
+			break
+		var rw := 46.0 + float((i * 29) % 44)
+		var rx := view_l + fmod(float(i * 233) + t * (10.0 + float(i % 3) * 5.0), maxf(1.0, view_w))
+		draw_rect(Rect2(rx, ry, rw, 2.0), Color(0.70, 0.82, 0.96, 0.13))
+	for k in range(2):
+		var gx := glow_x if k == 0 else glow_x2
+		if gx < view_l - 40.0 or gx > view_l + view_w + 40.0:
+			continue
+		var gc: Color = glow_col if k == 0 else glow2
+		for si in range(9):
+			var sy := wy + 6.0 + float(si) * 13.0
+			if sy > bottom - 3.0:
+				break
+			var sw := (30.0 - float(si) * 2.8) * (0.82 + 0.18 * sin(t * 2.6 + float(si) * 0.9))
+			if sw <= 3.0:
+				continue
+			var sx := gx + sin(t * 1.7 + float(si) * 1.1) * 4.0
+			draw_rect(Rect2(sx - sw * 0.5, sy, sw, 3.0), Color(gc.r, gc.g, gc.b, 0.46 - float(si) * 0.042))
+
+
+func _intro_water_streaks(cx: float, y_top: float, y_bot: float, t: float, col: Color, rows: int = 6, start_w: float = 26.0) -> void:
+	# Sprint 36A: 이미 그려진 물(바다) 위에 불빛·달빛 수직 반사 줄기
+	for i in range(rows):
+		var ry := y_top + float(i) * maxf(4.0, (y_bot - y_top) / float(maxi(1, rows)))
+		var sw := start_w - float(i) * (start_w * 0.11)
+		if sw <= 3.0:
+			continue
+		draw_rect(Rect2(cx - sw * 0.5 + sin(t * 1.8 + float(i)) * 3.0, ry, sw, 2.5), Color(col.r, col.g, col.b, maxf(0.06, 0.36 - float(i) * 0.045)))
+
+
 func _intro_seal_icon(cx: float, cy: float, s: float = 1.0, glow_a: float = 1.0) -> void:
 	# Sprint 32 (40번): 어보(御寶) 아이콘 — 금빛 보새(보물) + 붉은 인주 + 금빛 발광. 인트로 전체에서 '어보'로 통일
 	draw_circle(Vector2(cx, cy), 24.0 * s, Color(1.0, 0.88, 0.32, 0.20 * glow_a))
@@ -16660,7 +17004,7 @@ func _intro_palace(bx: float, gy: float, s: float = 1.0, burning: bool = false, 
 		draw_rect(Rect2(px - 4.0 * s, floor_y - 96.0 * s, 8.0 * s, 84.0 * s), Color(0.62, 0.20, 0.18))
 	# 창호 (불 켜진 창)
 	if lit:
-		var wc := Color(1.0, 0.82, 0.46, 0.95) if not burning else Color(0.90, 0.48, 0.22, 0.85)
+		var wc := Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.95) if not burning else Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.88)
 		draw_rect(Rect2(bx - 98.0 * s, floor_y - 78.0 * s, 34.0 * s, 34.0 * s), wc)
 		draw_rect(Rect2(bx + 64.0 * s, floor_y - 78.0 * s, 34.0 * s, 34.0 * s), wc)
 		draw_rect(Rect2(bx - 6.0 * s, floor_y - 66.0 * s, 30.0 * s, 44.0 * s), Color(0.34, 0.18, 0.14))
@@ -16669,21 +17013,27 @@ func _intro_palace(bx: float, gy: float, s: float = 1.0, burning: bool = false, 
 	draw_colored_polygon(PackedVector2Array([Vector2(bx - 132.0 * s, floor_y - 124.0 * s), Vector2(bx - 96.0 * s, floor_y - 148.0 * s), Vector2(bx + 96.0 * s, floor_y - 148.0 * s), Vector2(bx + 132.0 * s, floor_y - 124.0 * s)]), Color(0.17, 0.19, 0.26))
 	draw_rect(Rect2(bx - 100.0 * s, floor_y - 154.0 * s, 200.0 * s, 7.0 * s), Color(0.12, 0.14, 0.20))
 	# 금빛 용마루 끝 장식
-	draw_rect(Rect2(bx - 106.0 * s, floor_y - 156.0 * s, 8.0 * s, 7.0 * s), Color(0.94, 0.78, 0.34))
-	draw_rect(Rect2(bx + 98.0 * s, floor_y - 156.0 * s, 8.0 * s, 7.0 * s), Color(0.94, 0.78, 0.34))
-	# 단청 띠 (청록·쪽빛·주홍·금)
-	var dcols := [Color(0.14, 0.46, 0.36), Color(0.18, 0.34, 0.56), Color(0.66, 0.22, 0.16), Color(0.90, 0.74, 0.32)]
-	for i in range(14):
-		var c: Color = dcols[i % 4]
-		var seg := 232.0 * s / 14.0
-		draw_rect(Rect2(bx - 116.0 * s + float(i) * seg, floor_y - 100.0 * s, seg + 0.5, 5.0 * s), Color(c.r, c.g, c.b, 0.92))
-	draw_rect(Rect2(bx - 176.0 * s, floor_y - 100.0 * s, 352.0 * s, 2.0 * s), Color(0.94, 0.80, 0.38, 0.92))
+	draw_rect(Rect2(bx - 106.0 * s, floor_y - 156.0 * s, 8.0 * s, 7.0 * s), TOKEN_GOLD)
+	draw_rect(Rect2(bx + 98.0 * s, floor_y - 156.0 * s, 8.0 * s, 7.0 * s), TOKEN_GOLD)
+	# Sprint 36A (v4): 단청 오방색은 본진 누각·장군 깃발·세자 의복에만 — 인트로 궁궐은 먹빛 처마 띠 + 금빛 선으로 절제
+	draw_rect(Rect2(bx - 116.0 * s, floor_y - 100.0 * s, 232.0 * s, 5.0 * s), Color(0.13, 0.11, 0.14, 0.95))
+	draw_rect(Rect2(bx - 176.0 * s, floor_y - 100.0 * s, 352.0 * s, 2.0 * s), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.92))
+	# Sprint 36A: 등불 금빛 — 처마 아래 매다는 등불 3개(점등 시 잔잔히 흔들림)
+	if lit or burning:
+		var lantern_col := TOKEN_GOLD if lit else TOKEN_HANJI_BOT
+		for li in range(3):
+			var lx2 := bx + (float(li) - 1.0) * 84.0 * s
+			var ly2 := floor_y - 86.0 * s
+			var lg := 0.75 + 0.25 * sin(t * 3.0 + float(li) * 1.7)
+			draw_circle(Vector2(lx2, ly2), 12.0 * s, Color(lantern_col.r, lantern_col.g, lantern_col.b, 0.16 * lg))
+			draw_rect(Rect2(lx2 - 3.0 * s, ly2 - 5.0 * s, 6.0 * s, 9.0 * s), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.95 * lg))
+			draw_rect(Rect2(lx2 - 1.5 * s, ly2 - 3.5 * s, 3.0 * s, 4.0 * s), TOKEN_GOLD.lerp(Color(1.0, 0.98, 0.92), 0.55))
 	if burning:
 		for i in range(5):
 			var fx := bx - 110.0 * s + float(i) * 54.0 * s
 			var fh := (26.0 + 16.0 * sin(t * 6.0 + float(i) * 1.3)) * s
-			draw_colored_polygon(PackedVector2Array([Vector2(fx - 12.0 * s, floor_y - 120.0 * s), Vector2(fx + sin(t * 5.0 + float(i)) * 5.0, floor_y - 120.0 * s - fh), Vector2(fx + 12.0 * s, floor_y - 120.0 * s)]), Color(1.0, 0.50, 0.18, 0.88))
-			draw_colored_polygon(PackedVector2Array([Vector2(fx - 5.0 * s, floor_y - 120.0 * s), Vector2(fx, floor_y - 120.0 * s - fh * 0.55), Vector2(fx + 5.0 * s, floor_y - 120.0 * s)]), Color(1.0, 0.84, 0.40, 0.9))
+			draw_colored_polygon(PackedVector2Array([Vector2(fx - 12.0 * s, floor_y - 120.0 * s), Vector2(fx + sin(t * 5.0 + float(i)) * 5.0, floor_y - 120.0 * s - fh), Vector2(fx + 12.0 * s, floor_y - 120.0 * s)]), Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.88))
+			draw_colored_polygon(PackedVector2Array([Vector2(fx - 5.0 * s, floor_y - 120.0 * s), Vector2(fx, floor_y - 120.0 * s - fh * 0.55), Vector2(fx + 5.0 * s, floor_y - 120.0 * s)]), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.92))
 
 
 func _intro_pines(view_l: float, view_w: float, base_y: float, col: Color, step: float = 86.0, seed_i: int = 0) -> void:
@@ -16698,11 +17048,12 @@ func _intro_pines(view_l: float, view_w: float, base_y: float, col: Color, step:
 
 func _intro_scene_peaceful_palace(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, _prog: float) -> void:
 	# 장면 1: 어린 세자와 아버지 왕, 평화로운 궁궐
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.34, 0.42, 0.50), Color(0.86, 0.79, 0.64), 30)
+	# Sprint 36A: 월페이퍼 톤 — 남색이 도는 황혼 하늘 + 궁궐 등불 금빛 + 전경 물가 반사
+	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_HANJI_TOP, TOKEN_HANJI_BOT, 30)
 	var sun_p := 0.9 + 0.1 * sin(t * 0.9)
-	draw_circle(Vector2(cam_x + 250.0, 124.0), 92.0, Color(1.0, 0.86, 0.50, 0.10 * sun_p))
-	draw_circle(Vector2(cam_x + 250.0, 124.0), 46.0, Color(1.0, 0.92, 0.66, 0.92))
-	draw_circle(Vector2(cam_x + 250.0, 124.0), 30.0, Color(1.0, 0.96, 0.82, 0.96))
+	draw_circle(Vector2(cam_x + 250.0, 166.0), 84.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.18 * sun_p))
+	draw_circle(Vector2(cam_x + 250.0, 166.0), 42.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.94))
+	draw_circle(Vector2(cam_x + 250.0, 166.0), 27.0, TOKEN_GOLD.lerp(Color(1.0, 0.98, 0.92), 0.55))
 	# 구름
 	for i in range(4):
 		var clx := cam_x - 800.0 + fmod(float(i) * 430.0 + t * (3.0 + float(i)), 1700.0)
@@ -16745,11 +17096,14 @@ func _intro_scene_peaceful_palace(view_l: float, view_top: float, view_w: float,
 		var ppx := view_l + fmod(float(i * 211) + t * (14.0 + float(i % 3) * 6.0) + sin(t * 1.2 + float(i)) * 24.0, view_w)
 		var ppy := 120.0 + pet * 380.0
 		draw_rect(Rect2(ppx, ppy, 4.0, 3.0), Color(1.0, 0.86, 0.90, 0.55 * (1.0 - pet * 0.5)))
+	# Sprint 36A: 전경 연못 — 궁궐 등불·황혼 해가 물결에 금빛으로 반사
+	_intro_water_front(view_l, view_w, gy, t, cam_x + 250.0, TOKEN_GOLD, cam_x - 46.0, TOKEN_HANJI_BOT, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.30))
 
 
 func _intro_scene_rebellion_exile(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, prog: float) -> void:
 	# 장면 2: 반란 — 아버지가 권좌에서 밀려나고, 어린 세자는 유배 섬으로
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.16, 0.11, 0.18), Color(0.62, 0.30, 0.22), 30)
+	# Sprint 36A: 남색 밤하늘 + 불타는 궁궐·붉은 달이 바다에 반사되는 월페이퍼 톤
+	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_NIGHT_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_HANJI_BOT, 0.22), 30)
 	# 연기 구름
 	for i in range(5):
 		var smx := cam_x - 760.0 + fmod(float(i) * 340.0 + t * 8.0, 1500.0)
@@ -16757,8 +17111,8 @@ func _intro_scene_rebellion_exile(view_l: float, view_top: float, view_w: float,
 		draw_rect(Rect2(smx, smy, 190.0, 18.0), Color(0.10, 0.08, 0.10, 0.30))
 		draw_rect(Rect2(smx + 40.0, smy - 12.0, 110.0, 14.0), Color(0.12, 0.09, 0.11, 0.24))
 	# 붉은 달
-	draw_circle(Vector2(cam_x + 230.0, 122.0), 50.0, Color(0.96, 0.36, 0.20, 0.22))
-	draw_circle(Vector2(cam_x + 230.0, 122.0), 28.0, Color(0.96, 0.44, 0.26, 0.62))
+	draw_circle(Vector2(cam_x + 230.0, 122.0), 50.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.22))
+	draw_circle(Vector2(cam_x + 230.0, 122.0), 28.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.66))
 	# 먼 산
 	var off_far := fmod(cam_x * 0.12, 300.0)
 	for i in range(-6, 7):
@@ -16802,6 +17156,9 @@ func _intro_scene_rebellion_exile(view_l: float, view_top: float, view_w: float,
 		var wx := shore_x + fmod(float(i * 300) + t * 12.0, maxf(1.0, sea_w))
 		if wx + 76.0 <= view_l + view_w:
 			draw_rect(Rect2(wx, gy - 54.0 + float(i % 3) * 14.0, 76.0, 3.0), Color(0.72, 0.84, 0.90, 0.16))
+	# Sprint 36A: 바다 위 붉은 달·불빛 수직 반사
+	_intro_water_streaks(cam_x + 230.0, gy - 66.0, gy - 4.0, t, TOKEN_HANJI_BOT, 6, 26.0)
+	_intro_water_streaks(cam_x + 130.0, gy - 60.0, gy - 6.0, t, TOKEN_GOLD, 4, 20.0)
 	# 유배 섬 실루엣 (오른쪽 먼 곳)
 	draw_colored_polygon(PackedVector2Array([Vector2(cam_x + 470.0, gy - 70.0), Vector2(cam_x + 530.0, gy - 104.0), Vector2(cam_x + 610.0, gy - 84.0), Vector2(cam_x + 690.0, gy - 70.0)]), Color(0.18, 0.26, 0.30, 0.92))
 	# 배가 오른쪽으로 천천히 멀어진다
@@ -16813,13 +17170,15 @@ func _intro_scene_rebellion_exile(view_l: float, view_top: float, view_w: float,
 	draw_colored_polygon(PackedVector2Array([Vector2(bx + 1.0, by - 38.0), Vector2(bx + 24.0, by - 26.0 + sin(t * 3.0) * 1.5), Vector2(bx + 1.0, by - 14.0)]), Color(0.70, 0.64, 0.50, 0.92))
 	_intro_sprite_child_prince(bx - 8.0, by - 2.0, 0.52, 1.0)
 	_draw_nameplate(bx, by - 62.0, "유배 길의 어린 세자", Color(0.80, 0.90, 1.0))
-	# 바닥 (전체 폭 = 기슭 흙)
-	draw_rect(Rect2(view_l, gy, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.24, 0.18, 0.16))
+	# Sprint 36A: 둑(기슭 흙)과 전경 물가 — 불빛·달빛 반사
+	draw_rect(Rect2(view_l, gy - 3.0, view_w, 7.0), Color(0.24, 0.18, 0.16))
+	_intro_water_front(view_l, view_w, gy, t, cam_x + 230.0, TOKEN_HANJI_BOT, cam_x - 250.0, TOKEN_GOLD, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.25))
 
 
 func _intro_scene_hanyang_ruins(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, prog: float) -> void:
 	# 장면 3: 찬탈자가 귀신에 씌어 도깨비를 불러들이고, 폐허가 된 본토에 보랏빛 귀문이 열린다
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.10, 0.07, 0.12), Color(0.56, 0.22, 0.16), 30)
+	# Sprint 36A: 남색 밤하늘 + 불타는 궁궐·보랏빛 귀문이 물가에 반사되는 월페이퍼 톤
+	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_NIGHT_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_HANJI_BOT, 0.18), 30)
 	# 피어오르는 연기 기둥
 	for si in range(4):
 		var smoke_t := fmod(t * 0.15 + float(si) * 0.25, 1.0)
@@ -16827,8 +17186,8 @@ func _intro_scene_hanyang_ruins(view_l: float, view_top: float, view_w: float, v
 		var smy := gy - 205.0 - smoke_t * 250.0
 		draw_rect(Rect2(smx, smy, 110.0 + float(si) * 28.0, 26.0), Color(0.12, 0.10, 0.12, 0.32 * (1.0 - smoke_t)))
 	# 붉은 달
-	draw_circle(Vector2(cam_x + 240.0, 130.0), 60.0, Color(0.96, 0.32, 0.20, 0.20))
-	draw_circle(Vector2(cam_x + 240.0, 130.0), 32.0, Color(0.96, 0.38, 0.24, 0.68))
+	draw_circle(Vector2(cam_x + 240.0, 130.0), 60.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.20))
+	draw_circle(Vector2(cam_x + 240.0, 130.0), 32.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.68))
 	# 먼 산
 	var off_far := fmod(cam_x * 0.12, 300.0)
 	for i in range(-6, 7):
@@ -16843,8 +17202,8 @@ func _intro_scene_hanyang_ruins(view_l: float, view_top: float, view_w: float, v
 	for i in range(5):
 		var fx := px - 120.0 + float(i) * 60.0
 		var fh := (34.0 + 18.0 * sin(t * 6.0 + float(i) * 1.3) + float((i * 17) % 18)) * fire_amp
-		draw_colored_polygon(PackedVector2Array([Vector2(fx - 14.0, gy - 152.0), Vector2(fx + sin(t * 5.0 + float(i)) * 5.0, gy - 152.0 - fh), Vector2(fx + 14.0, gy - 152.0)]), Color(1.0, 0.52, 0.18, 0.80))
-		draw_colored_polygon(PackedVector2Array([Vector2(fx - 6.0, gy - 152.0), Vector2(fx, gy - 152.0 - fh * 0.55), Vector2(fx + 6.0, gy - 152.0)]), Color(1.0, 0.84, 0.40, 0.88))
+		draw_colored_polygon(PackedVector2Array([Vector2(fx - 14.0, gy - 152.0), Vector2(fx + sin(t * 5.0 + float(i)) * 5.0, gy - 152.0 - fh), Vector2(fx + 14.0, gy - 152.0)]), Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.80))
+		draw_colored_polygon(PackedVector2Array([Vector2(fx - 6.0, gy - 152.0), Vector2(fx, gy - 152.0 - fh * 0.55), Vector2(fx + 6.0, gy - 152.0)]), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.90))
 	for ei in range(16):
 		var ep := fmod(t * 0.32 + float(ei) * 0.173, 1.0)
 		var ex_e := px - 130.0 + fmod(float(ei) * 71.0, 270.0) + sin(t * 2.0 + float(ei)) * 18.0
@@ -16856,13 +17215,13 @@ func _intro_scene_hanyang_ruins(view_l: float, view_top: float, view_w: float, v
 	for gi in range(2):
 		var gxp := cam_x - 30.0 - float(gi) * 250.0
 		var pulse := 0.72 + 0.14 * sin(t * 2.6 + float(gi) * 1.7)
-		draw_circle(Vector2(gxp, gy - 70.0), 86.0, Color(0.52, 0.24, 0.74, 0.14 * pulse))
-		draw_circle(Vector2(gxp, gy - 70.0), 50.0, Color(0.60, 0.30, 0.84, 0.22 * pulse))
-		draw_rect(Rect2(gxp - 22.0, gy - 128.0, 8.0, 128.0), Color(0.26, 0.12, 0.32))
-		draw_rect(Rect2(gxp + 14.0, gy - 128.0, 8.0, 128.0), Color(0.26, 0.12, 0.32))
-		draw_rect(Rect2(gxp - 28.0, gy - 138.0, 56.0, 12.0), Color(0.18, 0.08, 0.24))
-		draw_rect(Rect2(gxp - 13.0, gy - 122.0, 26.0, 122.0), Color(0.62, 0.26, 0.84, pulse))
-		draw_rect(Rect2(gxp - 6.0, gy - 92.0, 12.0, 14.0), Color(0.86, 0.58, 1.0, 0.55))
+		draw_circle(Vector2(gxp, gy - 70.0), 86.0, Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.16 * pulse))
+		draw_circle(Vector2(gxp, gy - 70.0), 50.0, Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.26 * pulse))
+		draw_rect(Rect2(gxp - 22.0, gy - 128.0, 8.0, 128.0), TOKEN_PURPLE.darkened(0.55))
+		draw_rect(Rect2(gxp + 14.0, gy - 128.0, 8.0, 128.0), TOKEN_PURPLE.darkened(0.55))
+		draw_rect(Rect2(gxp - 28.0, gy - 138.0, 56.0, 12.0), TOKEN_PURPLE.darkened(0.65))
+		draw_rect(Rect2(gxp - 13.0, gy - 122.0, 26.0, 122.0), Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, pulse))
+		draw_rect(Rect2(gxp - 6.0, gy - 92.0, 12.0, 14.0), Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.75))
 		_draw_nameplate(gxp, gy - 148.0, "보랏빛 귀문", Color(0.96, 0.72, 1.0))
 	# 귀신 들린 찬탈자 — 왕좌 위에 앉아 보랏빛 귀기가 감돈다
 	var ux := cam_x - 400.0
@@ -16890,50 +17249,70 @@ func _intro_scene_hanyang_ruins(view_l: float, view_top: float, view_w: float, v
 		var rx := view_l + fmod(float(i * 211) + 40.0, view_w)
 		draw_rect(Rect2(rx, gy - 10.0, 26.0, 10.0), Color(0.20, 0.16, 0.18))
 		draw_rect(Rect2(rx + 8.0, gy - 18.0, 16.0, 8.0), Color(0.24, 0.20, 0.22))
+	# Sprint 36A: 전경 물가 — 보랏빛 귀문과 불빛이 물결에 길게 반사
+	_intro_water_front(view_l, view_w, gy, t, cam_x - 30.0, TOKEN_PURPLE, cam_x + 160.0, TOKEN_GOLD, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.20))
 
 
 func _intro_scene_general_seal(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, _prog: float) -> void:
-	# 장면 4: 장군이 활잡이에게 어보를 맡긴다 — "이 어보를 세자에게 전해라..."
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.20, 0.17, 0.30), Color(0.84, 0.50, 0.30), 30)
-	# 해질녘 해
-	draw_circle(Vector2(cam_x + 270.0, 176.0), 96.0, Color(1.0, 0.66, 0.34, 0.16))
-	draw_circle(Vector2(cam_x + 270.0, 176.0), 48.0, Color(1.0, 0.76, 0.44, 0.78))
+	# 장면 4: 불타는 도성 — 장군이 활잡이에게 어보를 맡긴다
+	#  Sprint 36A: 등장 인물은 장군·활잡이 둘뿐(세자·도깨비 실루엣 없음). 배경은 불타는 도성(성곽·불타는 궁궐·연기·불티),
+	#  전경은 도성 해자 물가 — 불빛·등불이 수직으로 반사되는 월페이퍼 구도.
+	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_NIGHT_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_HANJI_BOT, 0.26), 30)
+	# 연기 구름
+	for i in range(6):
+		var smx := cam_x - 760.0 + fmod(float(i) * 330.0 + t * 7.0, 1560.0)
+		var smy := 62.0 + float((i * 47) % 74)
+		draw_rect(Rect2(smx, smy, 200.0, 18.0), Color(0.07, 0.06, 0.10, 0.34))
+		draw_rect(Rect2(smx + 44.0, smy - 12.0, 118.0, 14.0), Color(0.10, 0.08, 0.10, 0.26))
+	# 붉은 달
+	draw_circle(Vector2(cam_x + 300.0, 122.0), 56.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.20))
+	draw_circle(Vector2(cam_x + 300.0, 122.0), 30.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.66))
 	# 먼 산 2겹
 	var off_far := fmod(cam_x * 0.12, 300.0)
 	for i in range(-6, 7):
 		var sx0 := cam_x + float(i) * 300.0 - off_far
 		var idx0 := int(round((cam_x * 0.12 + float(i) * 300.0 - off_far) / 300.0))
-		var hh0 := 108.0 + float(abs(idx0 * 37) % 50)
-		draw_colored_polygon(PackedVector2Array([Vector2(sx0 - 230.0, gy - 50.0), Vector2(sx0 + 24.0, gy - 50.0 - hh0), Vector2(sx0 + 230.0, gy - 50.0)]), Color(0.34, 0.26, 0.32, 0.66))
+		var hh0 := 104.0 + float(abs(idx0 * 37) % 48)
+		draw_colored_polygon(PackedVector2Array([Vector2(sx0 - 230.0, gy - 50.0), Vector2(sx0 + 24.0, gy - 50.0 - hh0), Vector2(sx0 + 230.0, gy - 50.0)]), Color(0.22, 0.15, 0.20, 0.72))
 	var off_mid := fmod(cam_x * 0.28, 250.0)
 	for i in range(-6, 7):
 		var sx1 := cam_x + float(i) * 250.0 - off_mid
 		var idx1 := int(round((cam_x * 0.28 + float(i) * 250.0 - off_mid) / 250.0))
-		var hh1 := 58.0 + float(abs(idx1 * 29) % 28)
-		draw_colored_polygon(PackedVector2Array([Vector2(sx1 - 190.0, gy - 40.0), Vector2(sx1, gy - 40.0 - hh1), Vector2(sx1 + 190.0, gy - 40.0)]), Color(0.26, 0.20, 0.24, 0.72))
-	# 중경: 진영 천막과 창, 멀리 불타는 본토
-	_intro_pines(view_l, view_w, gy - 20.0, Color(0.20, 0.18, 0.20, 0.80), 96.0, 3)
-	# 멀리 본토 불빛 + 보랏빛 귀문 (오른쪽 먼 곳)
-	draw_circle(Vector2(cam_x + 360.0, gy - 60.0), 70.0, Color(0.96, 0.40, 0.22, 0.16))
-	draw_circle(Vector2(cam_x + 360.0, gy - 60.0), 40.0, Color(0.56, 0.26, 0.80, 0.22))
-	for di in range(2):
-		_intro_dokkaebi_sil(cam_x + 330.0 + float(di) * 54.0, gy - 22.0, 0.46, 0.70, t, -1.0)
-	# 진영 천막 (왼쪽 뒤)
-	var tx := cam_x - 250.0
-	draw_colored_polygon(PackedVector2Array([Vector2(tx - 66.0, gy), Vector2(tx, gy - 76.0), Vector2(tx + 66.0, gy)]), Color(0.44, 0.34, 0.26))
-	draw_colored_polygon(PackedVector2Array([Vector2(tx - 6.0, gy), Vector2(tx, gy - 40.0), Vector2(tx + 8.0, gy)]), Color(0.18, 0.14, 0.12))
-	draw_line(Vector2(tx, gy - 76.0), Vector2(tx, gy - 104.0), Color(0.50, 0.38, 0.24), 3.0)
-	draw_colored_polygon(PackedVector2Array([Vector2(tx, gy - 104.0), Vector2(tx + 26.0 + sin(t * 5.0) * 3.0, gy - 98.0), Vector2(tx, gy - 88.0)]), Color(0.86, 0.30, 0.24, 0.95))
-	# 모닥불 (작게)
-	var cfx := cam_x - 150.0
-	var cfh := 18.0 + 5.0 * sin(t * 8.0)
-	draw_rect(Rect2(cfx - 12.0, gy - 5.0, 24.0, 5.0), Color(0.30, 0.20, 0.12))
-	draw_colored_polygon(PackedVector2Array([Vector2(cfx - 8.0, gy - 5.0), Vector2(cfx + sin(t * 9.0) * 3.0, gy - 5.0 - cfh), Vector2(cfx + 8.0, gy - 5.0)]), Color(1.0, 0.58, 0.22, 0.9))
-	draw_circle(Vector2(cfx, gy - 16.0), 36.0, Color(1.0, 0.62, 0.24, 0.14))
-	# 땅
-	draw_rect(Rect2(view_l, gy - 4.0, view_w, 8.0), Color(0.26, 0.22, 0.16))
-	draw_rect(Rect2(view_l, gy + 2.0, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.34, 0.28, 0.20))
-	# 장군(왼쪽, 오른쪽을 향해 서서 어보를 내민다) · 활잡이(오른쪽, 왼쪽을 향해 받는다)
+		var hh1 := 52.0 + float(abs(idx1 * 29) % 26)
+		draw_colored_polygon(PackedVector2Array([Vector2(sx1 - 190.0, gy - 44.0), Vector2(sx1, gy - 44.0 - hh1), Vector2(sx1 + 190.0, gy - 44.0)]), Color(0.16, 0.11, 0.16, 0.78))
+	# 도성 성곽 실루엣 (왼쪽~오른쪽: 성벽 + 여장)
+	var wall_l := cam_x - 520.0
+	var wall_r := cam_x + 440.0
+	draw_rect(Rect2(wall_l, gy - 62.0, wall_r - wall_l, 62.0), Color(0.13, 0.11, 0.14))
+	draw_rect(Rect2(wall_l, gy - 66.0, wall_r - wall_l, 6.0), Color(0.20, 0.17, 0.19))
+	for mi in range(19):
+		var mx2 := wall_l + float(mi) * 54.0
+		if mx2 + 28.0 < wall_r:
+			draw_rect(Rect2(mx2, gy - 74.0, 28.0, 9.0), Color(0.16, 0.13, 0.16))
+	# 성벽 뒤 도성 집들의 지붕 능선
+	for hi in range(10):
+		var hx := wall_l + 30.0 + float(hi) * 92.0
+		draw_colored_polygon(PackedVector2Array([Vector2(hx - 40.0, gy - 66.0), Vector2(hx, gy - 98.0 + float((hi * 7) % 12)), Vector2(hx + 40.0, gy - 66.0)]), Color(0.16, 0.13, 0.17))
+	# 불타는 궁궐 (도성 안 왼쪽) + 불타는 문루 (성벽 위 오른쪽)
+	_intro_palace(cam_x - 210.0, gy, 0.84, true, t, false)
+	_intro_palace(cam_x + 44.0, gy - 62.0, 0.48, true, t, false)
+	# 불길 + 불티
+	for i in range(6):
+		var fx2 := cam_x - 300.0 + float(i) * 56.0
+		var fh2 := 30.0 + 16.0 * sin(t * 6.0 + float(i) * 1.3)
+		draw_colored_polygon(PackedVector2Array([Vector2(fx2 - 14.0, gy - 150.0), Vector2(fx2 + sin(t * 5.0 + float(i)) * 5.0, gy - 150.0 - fh2), Vector2(fx2 + 14.0, gy - 150.0)]), Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.80))
+		draw_colored_polygon(PackedVector2Array([Vector2(fx2 - 6.0, gy - 150.0), Vector2(fx2, gy - 150.0 - fh2 * 0.55), Vector2(fx2 + 6.0, gy - 150.0)]), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.90))
+	for ei in range(18):
+		var ep := fmod(t * 0.30 + float(ei) * 0.173, 1.0)
+		var ex_e := cam_x - 330.0 + fmod(float(ei) * 71.0, 430.0) + sin(t * 2.0 + float(ei)) * 18.0
+		var ey_e := gy - 110.0 - ep * 180.0
+		draw_rect(Rect2(ex_e, ey_e, 3.0, 3.0), Color(1.0, 0.62 + 0.30 * ep, 0.24, (1.0 - ep) * 0.9))
+	# 둑길 (성벽 앞)
+	draw_rect(Rect2(view_l, gy - 5.0, view_w, 9.0), Color(0.24, 0.20, 0.16))
+	draw_rect(Rect2(view_l, gy + 2.0, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.30, 0.25, 0.19))
+	# 전경 해자 물가 — 불빛·등불 반사
+	_intro_water_front(view_l, view_w, gy, t, cam_x - 210.0, TOKEN_HANJI_BOT, cam_x + 70.0, TOKEN_GOLD, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.25))
+	# 장군(왼쪽, 오른쪽을 향해 서서 어보를 내민다) · 활잡이(오른쪽, 왼쪽을 향해 받는다) — 이 장면의 등장 인물은 둘뿐
 	var gen_x := cam_x - 70.0
 	var arc_x := cam_x + 70.0
 	_intro_sprite_general(gen_x, gy, 1.0, 1.0, t)
@@ -16941,7 +17320,6 @@ func _intro_scene_general_seal(view_l: float, view_top: float, view_w: float, vi
 	draw_rect(Rect2(gen_x + 10.0, gy - 30.0, 22.0, 6.0), Color(0.16, 0.54, 0.62))
 	draw_rect(Rect2(gen_x + 30.0, gy - 32.0, 6.0, 8.0), Color(0.95, 0.82, 0.68))
 	# 활잡이 (기존 스프라이트, 어보는 따로 그린다)
-	# _intro_sprite_archer는 facing=1 기준 활이 오른쪽 → 왼쪽을 보게 하려면 ix를 중심으로 거울 배치가 없어 facing=-1로 호출
 	_intro_sprite_archer(arc_x, gy, -1.0, false)
 	# 어보 전달: 3.4~4.3초 사이 장군 손 → 활잡이 손으로 금빛 호를 그리며 이동
 	var hand_p := clampf((el - 3.4) / 0.9, 0.0, 1.0)
@@ -16972,22 +17350,23 @@ func _intro_scene_general_seal(view_l: float, view_top: float, view_w: float, vi
 
 func _intro_scene_exile_shore(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, prog: float) -> void:
 	# 장면 5: 장군은 목숨 걸고 나서고, 활잡이가 겨우 유배 섬의 세자에게 닿는다
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.07, 0.10, 0.18), Color(0.62, 0.52, 0.54).lerp(Color(0.56, 0.64, 0.70), clampf(prog * 1.2, 0.0, 1.0)), 30)
+	# Sprint 36A: 남색 밤바다 + 달빛·어보 금빛이 물결에 반사되는 월페이퍼 톤
+	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_NIGHT_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.55).lerp(TOKEN_HANJI_BOT, 0.10 * clampf(prog * 1.2, 0.0, 1.0)), 30)
 	# 달
-	draw_circle(Vector2(cam_x + 250.0, 122.0 + prog * 24.0), 40.0, Color(0.96, 0.94, 0.80, 0.22))
-	draw_circle(Vector2(cam_x + 250.0, 122.0 + prog * 24.0), 24.0, Color(0.96, 0.94, 0.80, 0.88))
+	draw_circle(Vector2(cam_x + 250.0, 122.0 + prog * 24.0), 40.0, Color(TOKEN_HANJI_TOP.r, TOKEN_HANJI_TOP.g, TOKEN_HANJI_TOP.b, 0.22))
+	draw_circle(Vector2(cam_x + 250.0, 122.0 + prog * 24.0), 24.0, Color(TOKEN_HANJI_TOP.r, TOKEN_HANJI_TOP.g, TOKEN_HANJI_TOP.b, 0.90))
 	# 먼 본토(왼쪽 수평선) — 장군이 홀로 맞서는 불빛과 깃발
 	var land_x := view_l + 130.0
 	draw_colored_polygon(PackedVector2Array([Vector2(land_x, gy - 88.0), Vector2(land_x + 90.0, gy - 112.0), Vector2(land_x + 200.0, gy - 100.0), Vector2(land_x + 290.0, gy - 88.0)]), Color(0.16, 0.14, 0.22, 0.92))
-	draw_circle(Vector2(land_x + 140.0, gy - 102.0), 46.0, Color(0.96, 0.40, 0.22, 0.22))
-	draw_circle(Vector2(land_x + 176.0, gy - 100.0), 34.0, Color(0.56, 0.26, 0.80, 0.26))
+	draw_circle(Vector2(land_x + 140.0, gy - 102.0), 46.0, Color(TOKEN_HANJI_BOT.r, TOKEN_HANJI_BOT.g, TOKEN_HANJI_BOT.b, 0.22))
+	draw_circle(Vector2(land_x + 176.0, gy - 100.0), 34.0, Color(TOKEN_PURPLE.r, TOKEN_PURPLE.g, TOKEN_PURPLE.b, 0.26))
 	# 작은 장군 실루엣 + 청록 깃발 (수평선 위)
 	var gsx := land_x + 118.0
 	draw_rect(Rect2(gsx - 4.0, gy - 120.0, 8.0, 18.0), Color(0.14, 0.48, 0.56))
 	draw_rect(Rect2(gsx - 3.0, gy - 126.0, 6.0, 6.0), Color(0.14, 0.24, 0.30))
 	draw_rect(Rect2(gsx + 5.0, gy - 138.0, 2.0, 30.0), Color(0.80, 0.72, 0.52))
-	draw_colored_polygon(PackedVector2Array([Vector2(gsx + 7.0, gy - 138.0), Vector2(gsx + 24.0 + sin(t * 5.0) * 3.0, gy - 133.0), Vector2(gsx + 7.0, gy - 126.0)]), Color(0.16, 0.62, 0.66, 0.96))
-	draw_string(KOREAN_FONT, Vector2(land_x + 70.0, gy - 142.0), "먼 본토의 장군", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.60, 0.96, 1.0, 0.9))
+	draw_colored_polygon(PackedVector2Array([Vector2(gsx + 7.0, gy - 138.0), Vector2(gsx + 24.0 + sin(t * 5.0) * 3.0, gy - 133.0), Vector2(gsx + 7.0, gy - 126.0)]), Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.96))
+	draw_string(KOREAN_FONT, Vector2(maxf(land_x + 70.0, cam_x - 610.0), gy - 142.0), "먼 본토의 장군", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.92))
 	# 수평선과 바다
 	draw_rect(Rect2(view_l, gy - 90.0, view_w, 3.0), Color(0.86, 0.90, 0.92, 0.26))
 	draw_rect(Rect2(view_l, gy - 90.0, view_w, 90.0), Color(0.24, 0.36, 0.44, 0.94))
@@ -16997,6 +17376,9 @@ func _intro_scene_exile_shore(view_l: float, view_top: float, view_w: float, vie
 	for i in range(3):
 		var mfx := view_l + fmod(float(i * 460) + t * 20.0, view_w)
 		draw_rect(Rect2(mfx, gy - 110.0 + float(i) * 26.0, 280.0, 10.0), Color(0.86, 0.92, 0.96, 0.12))
+	# Sprint 36A: 달빛·어보 금빛이 바다에 수직으로 반사
+	_intro_water_streaks(cam_x + 250.0, gy - 86.0, gy - 4.0, t, TOKEN_HANJI_TOP, 7, 30.0)
+	_intro_water_streaks(cam_x - 80.0, gy - 70.0, gy - 6.0, t, TOKEN_GOLD, 5, 22.0)
 	# 땅
 	draw_rect(Rect2(view_l, gy, view_w, maxf(2.0, view_top + view_h - gy)), Color(0.20, 0.22, 0.18))
 	# 바위와 표석
@@ -17022,14 +17404,17 @@ func _intro_scene_exile_shore(view_l: float, view_top: float, view_w: float, vie
 		_intro_seal_icon(cam_x - 80.0, gy - 32.0, 1.0, 0.85 + 0.25 * sin(t * 4.0))
 	_draw_nameplate(cam_x - 80.0, gy - 84.0, "어보를 받은 세자" if hand_p >= 1.0 else "유배된 세자", Color(0.78, 0.90, 1.0))
 	_draw_nameplate(ax2, gy - 84.0, "활잡이 — 어보를 안고 닿다" if hand_p <= 0.0 else "활잡이", Color(1.0, 0.90, 0.62))
+	# Sprint 36A: 전경 물가 — 달빛과 어보의 금빛 반사
+	_intro_water_front(view_l, view_w, gy, t, cam_x - 80.0, TOKEN_GOLD, cam_x + 250.0, TOKEN_HANJI_TOP, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.30))
 
 
 func _intro_scene_base_enter(view_l: float, view_top: float, view_w: float, view_h: float, gy: float, cam_x: float, t: float, el: float, _prog: float) -> void:
 	# 장면 6: 픽셀아트 인게임 화면으로 전환 — 세자·활잡이·목수, 모닥불 점화, 보부상이 남긴 엽전 2닢
-	_intro_grad(view_l, view_top, view_w, view_h, gy, Color(0.07, 0.09, 0.18), Color(0.80, 0.60, 0.42), 24)
+	# Sprint 36A: 남색 밤하늘 + 모닥불·등불 금빛 + 전경 물가 반사의 월페이퍼 톤
+	_intro_grad(view_l, view_top, view_w, view_h, gy, TOKEN_HANJI_TOP.darkened(0.06), TOKEN_HANJI_BOT, 24)
 	# 해
-	draw_circle(Vector2(cam_x + 260.0, 150.0), 78.0, Color(1.0, 0.78, 0.46, 0.20))
-	draw_circle(Vector2(cam_x + 260.0, 150.0), 40.0, Color(1.0, 0.88, 0.62, 0.85))
+	draw_circle(Vector2(cam_x + 260.0, 150.0), 78.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.22))
+	draw_circle(Vector2(cam_x + 260.0, 150.0), 40.0, Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.90))
 	# 먼 능선 (픽셀 계단 실루엣)
 	for i in range(-6, 7):
 		var sx0 := cam_x + float(i) * 220.0 - fmod(cam_x * 0.2, 220.0)
@@ -17092,15 +17477,34 @@ func _intro_scene_base_enter(view_l: float, view_top: float, view_w: float, view
 	_draw_nameplate(arx4, gy - 78.0, "활잡이 1", Color(1.0, 0.90, 0.62))
 	_draw_nameplate(bx4 + 6.0, gy - 78.0, "목수 1", Color(0.92, 0.86, 0.66))
 	_draw_nameplate(prx4, gy - 84.0, "세자 — 어보를 받아 들다", Color(0.78, 0.90, 1.0))
+	# Sprint 36A: 전경 물가 — 모닥불·보부상 등불 금빛 반사
+	_intro_water_front(view_l, view_w, gy, t, cxp, TOKEN_GOLD, cam_x - 40.0, TOKEN_HANJI_BOT, TOKEN_NIGHT_BOT.lerp(TOKEN_NIGHT_TOP, 0.30))
+
+
+func _intro_dark_frame(cam_x: float) -> void:
+	# Sprint 36A (v4 ⑤ 전경 어두운 프레임) — 화면 가장자리 어두운 남색 비네트. 토큰 밖 색 없이 남색 토큰 파생.
+	var c := TOKEN_NIGHT_BOT
+	var sl := cam_x - 700.0
+	var sr := cam_x + 700.0
+	for i in range(4):
+		var w := 18.0 + float(i) * 15.0
+		var a := 0.16 - float(i) * 0.03
+		draw_rect(Rect2(sl, -40.0, w, 860.0), Color(c.r, c.g, c.b, a))
+		draw_rect(Rect2(sr - w, -40.0, w, 860.0), Color(c.r, c.g, c.b, a))
+	for i in range(3):
+		var h := 10.0 + float(i) * 9.0
+		draw_rect(Rect2(sl, -40.0, 1400.0, h), Color(c.r, c.g, c.b, 0.18 - float(i) * 0.05))
+	draw_rect(Rect2(sl, 704.0, 1400.0, 80.0), Color(c.r, c.g, c.b, 0.35))
 
 
 func _draw_intro_scene() -> void:
 	# Sprint 32 (40번): 스토리 인트로 6장면 — 세자가 왜 유배됐는지부터
 	#  1 평화 궁궐 → 2 반란·유배 → 3 찬탈자·도깨비·귀문 → 4 장군이 어보를 맡김 → 5 장군 출정·활잡이 도착 → 6 픽셀아트 인게임
 	#  앞 5장면은 월페이퍼식 정지 일러스트 톤, 6장면은 인게임 픽셀아트 화면으로 전환.
+	#  Sprint 36A: 하단 패널 확대(상단 y=496)에 맞춰 지면선을 INTRO_GROUND_Y(444)로 올려 인물·등불·수면 반사가 패널에 가리지 않는다.
 	var step := get_intro_current_step()
 	var scene := str(step.get("scene", "peaceful_palace"))
-	var gy := ground_y
+	var gy := INTRO_GROUND_Y
 	var t := intro_time
 	var el := intro_step_elapsed
 	var st := get_intro_stage_state()
@@ -17126,12 +17530,14 @@ func _draw_intro_scene() -> void:
 			_intro_scene_exile_shore(view_l, view_top, view_w, view_h, gy, cam_x, t, el, prog)
 		_:
 			_intro_scene_base_enter(view_l, view_top, view_w, view_h, gy, cam_x, t, el, prog)
+	# Sprint 36A: ⑤ 전경 어두운 프레임(가장자리 비네트)
+	_intro_dark_frame(cam_x)
 	# ------ 장면 진행 점 (6개) ------
 	var steps := get_intro_steps()
 	for i in range(steps.size()):
 		var dx := cam_x - float(steps.size() - 1) * 14.0 + float(i) * 28.0
-		var dc := Color(1.0, 0.88, 0.46, 0.95) if i == intro_step_index else Color(0.70, 0.74, 0.80, 0.45)
-		draw_circle(Vector2(dx, 54.0), 6.0 if i == intro_step_index else 4.5, dc)
+		var dc := Color(TOKEN_GOLD.r, TOKEN_GOLD.g, TOKEN_GOLD.b, 0.95) if i == intro_step_index else Color(0.70, 0.74, 0.80, 0.45)
+		draw_circle(Vector2(dx, 64.0), 6.0 if i == intro_step_index else 4.5, dc)
 	# ------ 페이드 인/아웃 (장면 전환을 부드럽게) ------
 	var fade_a := float(st.get("fade", 0.0))
 	if fade_a > 0.005:

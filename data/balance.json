@@ -3957,6 +3957,8 @@
     "item_name": "어보",
     "item_hanja": "御寶",
     "total_sec": 39.5,
+    "text_scale": 1.5,
+    "text_metrics": {"title_base": 22, "title": 33, "body_base": 17, "body": 26, "hint_base": 14, "hint": 21, "next_btn_base": 22, "next_btn": 33, "skip_btn_base": 15, "skip_btn": 23, "note": "Sprint 36A: 인트로 하단 패널 텍스트 1.5배 — 본문 17x1.5=25.5→26 · 전체 건너뛰기 15x1.5=22.5→23 (정수 폰트 크기 0.5px 올림)"},
     "steps": [
       {
         "id": "palace_peace",
@@ -4020,7 +4022,7 @@
         "fade_out": 0.6,
         "caption_delay": 1.0,
         "caption_type_sec": 3.0,
-        "note": "해질녘 진영 — 장군(투구·청록 깃발)이 금빛으로 빛나는 어보를 활잡이에게 건넨다(3.4~4.3초 어보가 호를 그리며 이동). 물건 명칭은 어보(御寶)로 통일."
+        "note": "불타는 도성(성곽·불타는 궁궐·연기·불티) 배경 — 등장 인물은 장군과 활잡이 둘뿐(세자·도깨비 없음). 장군(투구·청록 깃발)이 금빛으로 빛나는 어보를 활잡이에게 건넨다(3.4~4.3초 어보가 호를 그리며 이동). 전경 해자 물가에 불빛이 반사된다. 물건 명칭은 어보(御寶)로 통일."
       },
       {
         "id": "archer_voyage",
@@ -4070,6 +4072,8 @@
     "nameplate_radius": 480.0,
     "nameplate_max": 12,
     "nearby_chars_play": 58,
+    "event_scale": 1.5,
+    "event_font_metrics": {"banner_base": 22, "banner": 33, "notify_base": 19, "notify": 29, "note": "Sprint 36A: 배너 22x1.5=33 · 적시 알림 19x1.5=28.5→29 (0.5px 올림) · 반투명 어두운 패널(alpha 0.86)·안쪽 여백·줄간격·자동 줄바꿈"},
     "note": "플레이 모드(개발자 모드 아님) 적시 알림: 한 번에 1줄(최대 동시 1), 우선순위 높은 알림만 선점, 같은 key는 쿨다운 뒤 재표시. nameplate_radius 안의 이름표만 최대 nameplate_max 개 표시"
   },
   "dusk_homing": {

@@ -9358,6 +9358,127 @@ func _init() -> void:
 	var ent_start_ok: bool = main.island_entry_notice_region == 2 and main.island_entry_timer > 0.0 and main.island_entry_detail_label.text.contains(str(descs35[2]))
 	_assert(ent_ok and ent_landing_ok and panel_geom_ok and ent_autohide_ok and ent_start_ok, "S35-3: 섬 진입 안내 — 4섬 desc+해금 전부 누락 0 · 상륙 시 패널 표시(제목·desc·해금) · 상단 120~226px(배너·알림 228px 미침범) · %.1f초 뒤 자동 해제 %s · 시작 안내(강화도) %s" % [t35, str(ent_autohide_ok), str(ent_start_ok)])
 
+	# ======================================================================
+	# Sprint 36A(+v4): ① 어보 장면 세자 미등장 · ② 인트로/이벤트 1.5배·패널 규격 · ③ 토큰·5층·림라이트
+	# ======================================================================
+	# --- S36A-1. 어보 전달 장면(general_seal) — 불타는 도성 배경, 등장은 장군·활잡이만 (세자·도깨비 없음) ---
+	var cast36_g: Array = main.get_intro_scene_cast("general_seal")
+	var cast36_p: Array = main.get_intro_scene_cast("peaceful_palace")
+	var cast36_e: Array = main.get_intro_scene_cast("exile_shore")
+	var gs_src36: String = FileAccess.get_file_as_string("res://scripts/main.gd")
+	var gs_i36: int = gs_src36.find("func _intro_scene_general_seal(")
+	var gs_j36: int = gs_src36.find("func _intro_scene_exile_shore(")
+	var gs_body36: String = gs_src36.substr(gs_i36, gs_j36 - gs_i36) if gs_i36 >= 0 and gs_j36 > gs_i36 else ""
+	var gs_ok36: bool = cast36_g == ["general", "archer"] and not cast36_g.has("prince") and not cast36_g.has("child_prince") and not cast36_g.has("dokkaebi")
+	var gs_src_ok36: bool = gs_body36 != "" and gs_body36.contains("_intro_sprite_general(") and gs_body36.contains("_intro_sprite_archer(") and gs_body36.contains("_intro_palace(") and not gs_body36.contains("_intro_sprite_prince(") and not gs_body36.contains("_intro_sprite_child_prince(") and not gs_body36.contains("_intro_dokkaebi_sil(")
+	var gs_other_ok36: bool = cast36_p.has("child_prince") and cast36_e.has("prince") and cast36_e.has("archer")
+	var gs_note36: String = str(main.balance.data["intro_flow"]["steps"][3].get("note", ""))
+	var gs_burn36: bool = gs_note36.contains("불타는 도성") and gs_note36.contains("장군") and gs_note36.contains("활잡이") and gs_note36.contains("세자·도깨비 없음")
+	_assert(gs_ok36 and gs_src_ok36 and gs_other_ok36 and gs_burn36, "S36A-1: 어보 전달 장면 — 등장 %s(세자·도깨비 없음) · 불타는 도성 배경(성곽·불타는 궁궐) · 그리기 본문에 prince/child_prince/dokkaebi 호출 0 · 다른 장면의 세자(평화 궁궐·유배 섬)는 유지" % str(cast36_g))
+
+	# --- S36A-2. 인트로·스토리 하단 텍스트 정확히 1.5배 + v4 패널(≤18% 높이 · #14101F 72% · 양끝 등불) ---
+	if main.hud_layer == null:
+		var cl36 := CanvasLayer.new()
+		main.add_child(cl36)
+		main.hud_layer = cl36
+	if main.banner_label == null or main.btn_codex == null:
+		main._setup_camera_and_hud()
+	if main.intro_text_label == null:
+		main._setup_intro_ui()
+	var met36: Dictionary = main.get_intro_text_metrics()
+	var f_title36: int = main.intro_title_label.get_theme_font_size("font_size")
+	var f_body36: int = main.intro_text_label.get_theme_font_size("font_size")
+	var f_hint36: int = main.intro_hint_label.get_theme_font_size("font_size")
+	var f_next36: int = main.btn_intro_next.get_theme_font_size("font_size")
+	var f_skip36: int = main.btn_intro_skip.get_theme_font_size("font_size")
+	var scale_ok36: bool = f_title36 == int(round(22 * 1.5)) and f_body36 == int(ceil(17 * 1.5)) and f_hint36 == int(round(14 * 1.5)) and f_next36 == int(round(22 * 1.5)) and f_skip36 == int(ceil(15 * 1.5)) and is_equal_approx(float(main.balance.data["intro_flow"].get("text_scale", 0.0)), 1.5)
+	var ratio_ok36: bool = float(f_title36) / 22.0 >= 1.5 and float(f_body36) / 17.0 >= 1.5 and float(f_hint36) / 14.0 >= 1.5 and float(f_body36) / 17.0 <= 1.53 and float(f_skip36) / 15.0 <= 1.535
+	var panel_rect36: Rect2 = main.get_intro_panel_rect()
+	var intro_panel_h_ok36: bool = panel_rect36.size.y <= 720.0 * 0.18 + 0.01 and panel_rect36.end.y <= 710.5 and panel_rect36.position.y >= main.INTRO_GROUND_Y + 20.0
+	var sb_intro36 := main.intro_dim.get_meta("panel").get_theme_stylebox("panel") as StyleBoxFlat
+	var intro_bg_ok36: bool = sb_intro36 != null and absf(sb_intro36.bg_color.r - 0.0784) < 0.002 and absf(sb_intro36.bg_color.g - 0.0627) < 0.002 and absf(sb_intro36.bg_color.b - 0.1216) < 0.002 and absf(sb_intro36.bg_color.a - 0.72) < 0.001
+	var intro_decor_ok36: bool = main.intro_decor != null and main.intro_decor.get_parent() == main.intro_dim.get_meta("panel")
+	var body_fit36 := true
+	var worst_lines36 := 0
+	for s36 in main.get_intro_steps():
+		var bt36: String = str(s36.get("text", ""))
+		var ms36: Vector2 = main.KOREAN_FONT.get_multiline_string_size(bt36, HORIZONTAL_ALIGNMENT_LEFT, main.intro_text_label.size.x, f_body36)
+		var lines36: int = int(round(ms36.y / float(main.KOREAN_FONT.get_height(f_body36))))
+		worst_lines36 = maxi(worst_lines36, lines36)
+		var need_h36: float = ms36.y + float(maxi(0, lines36 - 1)) * 3.0
+		if ms36.x > main.intro_text_label.size.x + 0.5 or need_h36 > main.intro_text_label.size.y + 0.5:
+			body_fit36 = false
+		var tt36: String = "%s  ·  장면 %d/%d" % [str(s36.get("title", "")), 1, 6]
+		if main.KOREAN_FONT.get_string_size(tt36, HORIZONTAL_ALIGNMENT_LEFT, -1, f_title36).x > main.intro_title_label.size.x + 0.5:
+			body_fit36 = false
+	var hint_txt36: String = str(main.balance.data["intro_flow"].get("advance_hint", ""))
+	var hint_need36: float = main.KOREAN_FONT.get_string_size(hint_txt36, HORIZONTAL_ALIGNMENT_LEFT, -1, f_hint36).x
+	var layout_ok36: bool = main.intro_hint_label.position.y >= main.intro_title_label.position.y + main.intro_title_label.size.y and main.intro_hint_label.position.y + main.intro_hint_label.size.y <= panel_rect36.position.y and main.btn_intro_next.position.x >= panel_rect36.end.x and main.btn_intro_next.position.y + main.btn_intro_next.size.y <= 710.0 and main.btn_intro_skip.position.x >= main.intro_title_label.position.x + main.intro_title_label.size.x and main.intro_text_label.position.x + main.intro_text_label.size.x <= main.INTRO_PANEL_W and main.intro_text_label.position.y + main.intro_text_label.size.y <= main.INTRO_PANEL_H
+	var hint_fit36: bool = hint_need36 <= main.intro_hint_label.size.x + 0.5
+	_assert(scale_ok36 and ratio_ok36 and body_fit36 and layout_ok36 and hint_fit36 and intro_panel_h_ok36, "S36A-2: 인트로 텍스트 1.5배 + 패널 — 제목 22→%d · 본문 17→%d(25.5 올림) · 안내 14→%d · 넘어가기 22→%d · 건너뛰기 15→%d · 최악 본문 %d줄 수용 · 패널 %.0f×%.0f(화면 17.2%% ≤ 18%%) y%.0f~%.0f · 제목·안내·버튼 겹침 0" % [f_title36, f_body36, f_hint36, f_next36, f_skip36, worst_lines36, panel_rect36.size.x, panel_rect36.size.y, panel_rect36.position.y, panel_rect36.end.y])
+	_assert(intro_bg_ok36 and intro_decor_ok36, "S36A-2(v4): 스토리 패널 — 배경 #14101F · alpha %.2f(72%%) · 양끝 등불 장식 부착(PanelLanternDecor)" % [sb_intro36.bg_color.a])
+	_assert(main.has_method("_intro_water_front") and main.has_method("_intro_water_streaks") and main.has_method("_intro_dark_frame") and gs_src36.contains("var gy := INTRO_GROUND_Y") and gs_body36.contains("_intro_water_front(") and gs_src36.contains("_intro_dark_frame(cam_x)"), "S36A-2: 월페이퍼 구도 — 지면선 %.0f 유지(패널 상단 %.0f이 지면 아래만 덮음) · 장면별 전경 수면 반사 · 전경 어두운 프레임(⑤) · 어보 장면 해자 반사" % [main.INTRO_GROUND_Y, panel_rect36.position.y])
+
+	# --- S36A-3. 게임 중 이벤트 메시지 1.5배 + v4 패널(#14101F 72% · 양끝 등불 · ≤18% 높이) + 줄바꿈 + 대비 ---
+	var ev_st36: Dictionary = main.get_event_message_style()
+	var eb36: int = main.banner_label.get_theme_font_size("font_size")
+	var en36: int = main.notify_label.get_theme_font_size("font_size")
+	var ev_font_ok36: bool = eb36 == 33 and en36 == 29 and is_equal_approx(float(main.balance.data["play_notify"].get("event_scale", 0.0)), 1.5)
+	var ev_ratio_ok36: bool = float(eb36) / 22.0 >= 1.5 and float(en36) / 19.0 >= 1.5 and float(en36) / 19.0 <= 1.53
+	var sb_b36 := main.banner_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	var sb_n36 := main.notify_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	var ev_panel_ok36: bool = sb_b36 != null and sb_n36 != null and absf(sb_b36.bg_color.a - 0.72) < 0.001 and absf(sb_b36.bg_color.r - 0.0784) < 0.002 and absf(sb_b36.bg_color.g - 0.0627) < 0.002 and absf(sb_b36.bg_color.b - 0.1216) < 0.002 and sb_b36.content_margin_left >= 30.0 and sb_b36.content_margin_top >= 10.0 and sb_n36.content_margin_left >= 28.0 and sb_n36.content_margin_top >= 8.0 and sb_b36.corner_radius_top_left >= 8 and sb_b36.border_width_top >= 2
+	var ev_decor_ok36: bool = main.event_decor != null and main.event_decor.get_parent() == main.hud_layer
+	var ev_wrap_ok36: bool = main.banner_label.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and main.notify_label.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART and main.banner_label.get_theme_constant("line_spacing") >= 6 and main.notify_label.get_theme_constant("line_spacing") >= 4
+	var ev_lbl36 := Label.new()
+	ev_lbl36.add_theme_font_override("font", main.KOREAN_FONT)
+	ev_lbl36.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var ev_pnl36 := Panel.new()
+	main.add_child(ev_pnl36)
+	main.add_child(ev_lbl36)
+	var short_b36 := "떨어진 어보를 되찾았습니다!"
+	var long_b36 := "은둔자 장수가 합류했습니다! 장군이 각성 — 공격력 x1.6 · 사거리 +80 · 오늘 밤 붉은 달이 뜹니다"
+	var long_n36 := "약한 도깨비가 귀문에서 나타났습니다 — 활잡이로 막아내세요! 성벽 안으로 들어오기 전에 세자와 무관을 배치하세요."
+	var bot_s36: float = main._layout_event_message(ev_lbl36, ev_pnl36, short_b36, eb36, main.EVENT_BANNER_PAD_X, main.EVENT_BANNER_PAD_Y, main.EVENT_PANEL_MAX_W, main.EVENT_STACK_TOP, main.EVENT_BANNER_LINE_SPACING)
+	var short_box_ok36: bool = ev_pnl36.position.x >= 100.0 and ev_pnl36.position.x + ev_pnl36.size.x <= 1072.0 and bot_s36 <= 294.0 and ev_pnl36.size.y <= 129.0 and ev_lbl36.size.y <= float(main.KOREAN_FONT.get_height(eb36)) + 0.5
+	var bot_lb36: float = main._layout_event_message(ev_lbl36, ev_pnl36, long_b36, eb36, main.EVENT_BANNER_PAD_X, main.EVENT_BANNER_PAD_Y, main.EVENT_PANEL_MAX_W, main.EVENT_STACK_TOP, main.EVENT_BANNER_LINE_SPACING)
+	var long_box_ok36: bool = ev_pnl36.position.x >= 100.0 and ev_pnl36.position.x + ev_pnl36.size.x <= 1072.0 and bot_lb36 <= 294.0 and ev_pnl36.size.y <= 129.0 and ev_lbl36.size.y >= float(main.KOREAN_FONT.get_height(eb36)) * 2.0 - 0.5 and ev_lbl36.position.x >= ev_pnl36.position.x and ev_lbl36.position.x + ev_lbl36.size.x <= ev_pnl36.position.x + ev_pnl36.size.x + 0.5 and ev_lbl36.position.y + ev_lbl36.size.y <= ev_pnl36.position.y + ev_pnl36.size.y + 0.5
+	var bot_ln36: float = main._layout_event_message(ev_lbl36, ev_pnl36, long_n36, en36, main.EVENT_NOTIFY_PAD_X, main.EVENT_NOTIFY_PAD_Y, main.EVENT_PANEL_MAX_W - 40.0, main.EVENT_STACK_TOP, main.EVENT_NOTIFY_LINE_SPACING)
+	var long_n_ok36: bool = ev_pnl36.position.x >= 100.0 and ev_pnl36.position.x + ev_pnl36.size.x <= 1072.0 and bot_ln36 <= 294.0 and ev_pnl36.size.y <= 129.0 and ev_lbl36.size.y >= float(main.KOREAN_FONT.get_height(en36)) * 2.0 - 0.5
+	var c_day_b36: float = main.get_event_message_contrast(ev_st36["day_bg"], ev_st36["banner_text"])
+	var c_day_n36: float = main.get_event_message_contrast(ev_st36["day_bg"], ev_st36["notify_text"])
+	var c_night_b36: float = main.get_event_message_contrast(ev_st36["night_bg"], ev_st36["banner_text"])
+	var c_night_n36: float = main.get_event_message_contrast(ev_st36["night_bg"], ev_st36["notify_text"])
+	var ev_contrast_ok36: bool = c_day_b36 >= 4.5 and c_day_n36 >= 4.5 and c_night_b36 >= 4.5 and c_night_n36 >= 4.5
+	ev_pnl36.queue_free()
+	ev_lbl36.queue_free()
+	_assert(ev_font_ok36 and ev_ratio_ok36 and ev_panel_ok36 and ev_decor_ok36 and ev_wrap_ok36, "S36A-3(v4): 이벤트 메시지 1.5배 + 패널 — 배너 22→%d · 알림 19→%d(28.5 올림) · 패널 #14101F alpha %.2f · 안쪽 여백 %.0f/%.0f · 줄간격 %d/%d · 양끝 등불 %s · 자동 줄바꿈" % [eb36, en36, sb_b36.bg_color.a, sb_b36.content_margin_left, sb_b36.content_margin_top, main.banner_label.get_theme_constant("line_spacing"), main.notify_label.get_theme_constant("line_spacing"), str(ev_decor_ok36)])
+	_assert(short_box_ok36 and long_box_ok36 and long_n_ok36, "S36A-3: 이벤트 패널 레이아웃 — 1줄(%.0fpx·높이 %.0f) · 2줄 배너(%.0fpx·높이 %.0f≤129) · 2줄 알림(%.0fpx·높이 %.0f≤129) 모두 x100~1072 · 하단 ≤294(이야기 도감 버튼 위) · 글자 침범 0" % [main.EVENT_BANNER_PAD_X, bot_s36 - main.EVENT_STACK_TOP, ev_pnl36.size.x, bot_lb36 - main.EVENT_STACK_TOP, ev_pnl36.size.x, bot_ln36 - main.EVENT_STACK_TOP])
+	_assert(ev_contrast_ok36, "S36A-3: 이벤트 메시지 WCAG 대비 — 낮 배경 배너 %.1f:1·알림 %.1f:1 · 밤 배경 배너 %.1f:1·알림 %.1f:1 (모두 ≥ 4.5:1)" % [c_day_b36, c_day_n36, c_night_b36, c_night_n36])
+
+	# --- S36A-4. 인트로 중 HUD·이야기 도감 버튼·이벤트 패널 숨김 ---
+	main.begin_intro()
+	var intro_hide_ok36: bool = main.banner_panel != null and not main.banner_panel.visible and not main.notify_panel.visible and main.btn_codex != null and not main.btn_codex.visible and main.btn_worldmap != null and not main.btn_worldmap.visible
+	var intro_nodes36: Array = main._intro_hud_nodes()
+	var intro_nodes_ok36: bool = intro_nodes36.has(main.banner_panel) and intro_nodes36.has(main.notify_panel) and intro_nodes36.has(main.btn_codex)
+	main.skip_intro()
+	var restore_ok36: bool = main.banner_panel != null and not main.banner_panel.visible and main.btn_codex != null and main.btn_codex.visible
+	_assert(intro_hide_ok36 and intro_nodes_ok36 and restore_ok36, "S36A-4: 인트로 중 HUD 숨김 — 이벤트 패널·이야기 도감 버튼·월드맵 숨김(장면 위 UI 겹침 0) · 인트로 종료 후 버튼 복원·빈 패널은 숨김 유지")
+
+	# --- S36A-5(v4). 팔레트 토큰 · 한 장면 한 색온도 · 5층 · 1px 금빛 림라이트 ---
+	var tok36: Dictionary = main.get_design_tokens()
+	var tok_ok36: bool = tok36["hanji_top"].to_html(false) == "f2d8a7" and tok36["hanji_bot"].to_html(false) == "e8a56b" and tok36["night_top"].to_html(false) == "16213e" and tok36["night_bot"].to_html(false) == "0b1026" and tok36["lantern_gold"].to_html(false) == "ffc46b" and tok36["gate_purple"].to_html(false) == "8b5cf6" and tok36["panel_bg"].to_html(false) == "14101f" and is_equal_approx(float(tok36["panel_alpha"]), 0.72)
+	var grad_ok36 := true
+	for sc36 in ["_intro_scene_peaceful_palace", "_intro_scene_rebellion_exile", "_intro_scene_hanyang_ruins", "_intro_scene_general_seal", "_intro_scene_exile_shore", "_intro_scene_base_enter"]:
+		var gi36: int = gs_src36.find("func " + sc36 + "(")
+		var gj36: int = gs_src36.find("\nfunc ", gi36 + 5)
+		var gbody36: String = gs_src36.substr(gi36, gj36 - gi36)
+		if not gbody36.contains("_intro_grad(") or not gbody36.contains("TOKEN_"):
+			grad_ok36 = false
+	var rim_ok36: bool = main.READ_RIM_DAY.to_html(false) == "ffc46b" and gs_src36.contains("_draw_sheet_rim(ux + off_x, gy + off_y - dh * rim_frac, rim_hw, 1.0, 0.95)") and gs_src36.contains("thick: float = 1.0")
+	var frame_ok36: bool = gs_src36.contains("func _intro_dark_frame(") and gs_src36.contains("0.18\n")
+	_assert(tok_ok36 and grad_ok36 and rim_ok36, "S36A-5(v4): 디자인 토큰 — 한지 #F2D8A7→#E8A56B · 밤 #16213E→#0B1026 · 등불 #FFC46B · 귀문 #8B5CF6 · 패널 #14101F 72%% · 인트로 6장면 그라데이션 모두 토큰 사용 · 낮 림라이트 %s 1px" % [main.READ_RIM_DAY.to_html(false)])
+
 	main.restart_game()
 
 	main.queue_free()
